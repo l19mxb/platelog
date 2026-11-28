@@ -94,22 +94,24 @@ $result = @{generated=$generated;default=$default;managed=$managed;renewed=$rene
     old_key_preserved=$true;windows_store_unchanged=$true;default_menu=$preferred;fallback_menu=$fallback;chosen_days=$chosen;
     rsa_bits=$keyBits;invalid_names_rejected=$invalid.Count;key_runtime_read_only=$true;invalid_certificates=$rejected;ps_version=$PSVersionTable.PSVersion.ToString()}
 $launchRoot = Join-Path $root 'launcher'
-foreach ($directory in 'app','setup','.venv\Scripts','config','data') { $null = New-Item -ItemType Directory -Path (Join-Path $launchRoot $directory) -Force }
+foreach ($directory in 'app\platelog','setup','config','data') { $null = New-Item -ItemType Directory -Path (Join-Path $launchRoot $directory) -Force }
 $launcherSource = Join-Path $Source 'Start-PlateLog.ps1'
 if (!(Test-Path -LiteralPath $launcherSource)) { $launcherSource = Join-Path (Split-Path -Parent $Source) 'Start-PlateLog.ps1' }
 Copy-Item -LiteralPath $launcherSource -Destination (Join-Path $launchRoot 'Start-PlateLog.ps1')
 Copy-Item -LiteralPath (Join-Path $Source 'CertificateSetup.ps1') -Destination (Join-Path $launchRoot 'setup\CertificateSetup.ps1')
-Add-Type -Language CSharp -OutputType ConsoleApplication -OutputAssembly (Join-Path $launchRoot '.venv\Scripts\python.exe') -TypeDefinition @'
-using System;
-public static class PlateLogNativeLogProbe {
-    public static int Main(string[] args) {
-        Console.Error.WriteLine("SYNTHETIC_INFORMATIONAL_SERVER_LOG");
-        System.Threading.Thread.Sleep(100);
-        Console.WriteLine("SYNTHETIC_SERVER_COMPLETED");
-        return Environment.GetEnvironmentVariable("PLATELOG_NATIVE_PROBE_EXIT") == "7" ? 7 : 0;
-    }
-}
+& $Python -I -B -m venv --without-pip (Join-Path $launchRoot '.venv')
+if ($LASTEXITCODE) { throw 'Could not create the launcher fixture with the approved Python runtime.' }
+[IO.File]::WriteAllText((Join-Path $launchRoot 'app\platelog\__init__.py'),'',[Text.Encoding]::ASCII)
+$probeSource = @'
+import os
+import sys
+import time
+print("SYNTHETIC_INFORMATIONAL_SERVER_LOG", file=sys.stderr, flush=True)
+time.sleep(0.1)
+print("SYNTHETIC_SERVER_COMPLETED", flush=True)
+sys.exit(7 if os.environ.get("PLATELOG_NATIVE_PROBE_EXIT") == "7" else 0)
 '@
+[IO.File]::WriteAllText((Join-Path $launchRoot 'app\platelog\__main__.py'),$probeSource,[Text.Encoding]::ASCII)
 $launchConfig = Join-Path $launchRoot 'config'
 $launchSettings = Join-Path $launchConfig 'installation.json'
 Write-PlateLogJson $launchSettings @{SchemaVersion=1;PackageDirectory=$launchRoot;ConfigurationDirectory=$launchConfig;DataDirectory=(Join-Path $launchRoot 'data');SiteName='test.example.internal';ListenAddress='127.0.0.1';StaffPort=12345;CameraPort=12346}
