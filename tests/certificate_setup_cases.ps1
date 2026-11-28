@@ -93,4 +93,36 @@ if (!$runtimeRules.Count -or @($runtimeRules | Where-Object { $_.FileSystemRight
 $result = @{generated=$generated;default=$default;managed=$managed;renewed=$renewed;failed_validation_preserved=$true;
     old_key_preserved=$true;windows_store_unchanged=$true;default_menu=$preferred;fallback_menu=$fallback;chosen_days=$chosen;
     rsa_bits=$keyBits;invalid_names_rejected=$invalid.Count;key_runtime_read_only=$true;invalid_certificates=$rejected;ps_version=$PSVersionTable.PSVersion.ToString()}
+$launchRoot = Join-Path $root 'launcher'
+foreach ($directory in 'app','setup','.venv\Scripts','config','data') { $null = New-Item -ItemType Directory -Path (Join-Path $launchRoot $directory) -Force }
+$launcherSource = Join-Path $Source 'Start-PlateLog.ps1'
+if (!(Test-Path -LiteralPath $launcherSource)) { $launcherSource = Join-Path (Split-Path -Parent $Source) 'Start-PlateLog.ps1' }
+Copy-Item -LiteralPath $launcherSource -Destination (Join-Path $launchRoot 'Start-PlateLog.ps1')
+Copy-Item -LiteralPath (Join-Path $Source 'CertificateSetup.ps1') -Destination (Join-Path $launchRoot 'setup\CertificateSetup.ps1')
+Add-Type -Language CSharp -OutputType ConsoleApplication -OutputAssembly (Join-Path $launchRoot '.venv\Scripts\python.exe') -TypeDefinition @'
+using System;
+public static class PlateLogNativeLogProbe {
+    public static int Main(string[] args) {
+        Console.Error.WriteLine("SYNTHETIC_INFORMATIONAL_SERVER_LOG");
+        System.Threading.Thread.Sleep(100);
+        Console.WriteLine("SYNTHETIC_SERVER_COMPLETED");
+        return Environment.GetEnvironmentVariable("PLATELOG_NATIVE_PROBE_EXIT") == "7" ? 7 : 0;
+    }
+}
+'@
+$launchConfig = Join-Path $launchRoot 'config'
+$launchSettings = Join-Path $launchConfig 'installation.json'
+Write-PlateLogJson $launchSettings @{SchemaVersion=1;PackageDirectory=$launchRoot;ConfigurationDirectory=$launchConfig;DataDirectory=(Join-Path $launchRoot 'data');SiteName='test.example.internal';ListenAddress='127.0.0.1';StaffPort=12345;CameraPort=12346}
+Write-PlateLogJson (Join-Path $launchConfig 'certificate.json') @{SchemaVersion=1;ServerName='test.example.internal';CertificatePath='synthetic-unused.pem';PrivateKeyPath='synthetic-unused-key.pem'}
+$previousMode = [Environment]::GetEnvironmentVariable('PLATELOG_NATIVE_PROBE_EXIT')
+$launchSuccess = $false; $launchFailure = $false; $launchError = ''
+try {
+    [Environment]::SetEnvironmentVariable('PLATELOG_NATIVE_PROBE_EXIT','0','Process')
+    try { & (Join-Path $launchRoot 'Start-PlateLog.ps1') -SettingsPath $launchSettings *>> (Join-Path $launchRoot 'success.log'); $launchSuccess = $true }
+    catch { $launchError = $_.Exception.Message }
+    [Environment]::SetEnvironmentVariable('PLATELOG_NATIVE_PROBE_EXIT','7','Process')
+    try { & (Join-Path $launchRoot 'Start-PlateLog.ps1') -SettingsPath $launchSettings *>> (Join-Path $launchRoot 'failure.log') }
+    catch { $launchFailure = $_.Exception.Message -like 'PlateLog exited with an error.*' }
+} finally { [Environment]::SetEnvironmentVariable('PLATELOG_NATIVE_PROBE_EXIT',$previousMode,'Process') }
+$result.launcher_logging = @{stderr_survived=$launchSuccess;nonzero_exit_rejected=$launchFailure;error=$launchError;completed=((Get-Content -LiteralPath (Join-Path $launchRoot 'success.log') -Raw) -like '*SYNTHETIC_SERVER_COMPLETED*')}
 Write-PlateLogJson (Join-Path $root 'cases.json') $result

@@ -15,6 +15,7 @@ APP_FILES = (
     "docs/SOC2-READINESS.md", "docs/HARDENING.md", "docs/security-evidence-2026-11-26.json",
     "docs/CERTIFICATES.md", "deploy/pilot/README.md",
     "deploy/pilot/CertificateSetup.ps1", "deploy/pilot/check_certificate.py", "deploy/pilot/bootstrap_admin.py",
+    "deploy/pilot/Start-PlateLog.ps1",
     "docs/images/register.png", "docs/images/register-search.png", "docs/images/demo-l19mxb.jpg",
     "docs/images/admin-csv-folder.png",
     "examples/Send-AxisEvent.ps1",

@@ -76,6 +76,12 @@ class CertificateSetupTests(unittest.TestCase):
     def test_unsafe_server_names_are_rejected(self):
         self.assertEqual(self.cases["invalid_names_rejected"], 5)
 
+    def test_launcher_allows_informational_stderr_and_rejects_failed_exit(self):
+        result = self.cases["launcher_logging"]
+        self.assertTrue(result["stderr_survived"], result["error"])
+        self.assertTrue(result["completed"])
+        self.assertTrue(result["nonzero_exit_rejected"])
+
     def test_expired_future_missing_san_and_wrong_purpose_are_rejected(self):
         self.assertEqual(self.cases["invalid_certificates"], {name: True for name in ("expired", "future", "missing-san", "wrong-purpose")})
 

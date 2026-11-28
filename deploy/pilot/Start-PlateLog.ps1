@@ -19,8 +19,16 @@ $arguments = @('-E','-s','-B','-m','platelog','pilot','--host',$settings.ListenA
     '--port',[string]$settings.StaffPort,'--allowed-host',$settings.SiteName,'--data-dir',$settings.DataDirectory,
     '--tls-cert',$certificate.CertificatePath,'--tls-key',$certificate.PrivateKeyPath)
 if ($EnableCamera) { $arguments += @('--camera-transport','https','--camera-port',[string]$settings.CameraPort) }
+$python = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '.venv\Scripts\python.exe') -ErrorAction Stop).ProviderPath
+$previousPreference = $ErrorActionPreference
+$nativeExitCode = $null
 Push-Location -LiteralPath (Join-Path $PSScriptRoot 'app')
 try {
-    & (Join-Path $PSScriptRoot '.venv\Scripts\python.exe') @arguments
-    if ($LASTEXITCODE -ne 0) { throw 'PlateLog exited with an error. Check the service logs or download diagnostics.' }
-} finally { Pop-Location }
+    # Windows PowerShell 5.1 treats redirected stderr as error records, including
+    # normal Uvicorn INFO messages. Keep forwarding logs and use the exit status
+    # to distinguish a server failure from an informational message.
+    $ErrorActionPreference = 'Continue'
+    & $python @arguments
+    $nativeExitCode = $LASTEXITCODE
+} finally { $ErrorActionPreference = $previousPreference; Pop-Location }
+if ($null -eq $nativeExitCode -or $nativeExitCode -ne 0) { throw 'PlateLog exited with an error. Check the service logs or download diagnostics.' }
