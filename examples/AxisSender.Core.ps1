@@ -15,11 +15,21 @@ function Get-AxisSenderPairing([string]$Path) {
     } catch { throw 'The paired Tester configuration is invalid. Download Tester again from PlateLog Admin.' }
 }
 
+function New-AxisSenderCredential([string]$Username,[string]$Password) {
+    # Avoid module auto-loading: a Windows PowerShell process can inherit PS7 module paths.
+    $secret=[Security.SecureString]::new()
+    try {
+        for($index=0;$index-lt$Password.Length;$index++) { $secret.AppendChar($Password[$index]) }
+        $secret.MakeReadOnly()
+        return [pscredential]::new($Username,$secret)
+    } catch { $secret.Dispose();throw }
+}
+
 function Get-AxisSenderPairedCredential($Pairing,[string]$Uri) {
     if(!$Pairing -or ![string]::Equals($Pairing.Uri,(Get-AxisSenderUri $Uri).AbsoluteUri,[StringComparison]::Ordinal)) {
         throw 'The paired Tester sends only to its configured PlateLog endpoint. Download a new Tester to change servers.'
     }
-    return [pscredential]::new($Pairing.Username,(ConvertTo-SecureString $Pairing.Password -AsPlainText -Force))
+    return New-AxisSenderCredential $Pairing.Username $Pairing.Password
 }
 
 function Get-AxisSenderUri([string]$Value) {

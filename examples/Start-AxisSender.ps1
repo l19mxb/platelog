@@ -28,6 +28,12 @@ function Set-AxisSenderStatus([string]$Text,[switch]$ErrorStatus) {
     $script:AxisSenderUi.Status.Text=$Text
     $script:AxisSenderUi.Status.ForeColor=$(if($ErrorStatus){[Drawing.Color]::Firebrick}else{[Drawing.Color]::FromArgb(29,68,89)})
 }
+function Reset-AxisSenderDocument([string]$Reason='Details changed. Preview or Send to build the updated payload.') {
+    $u=$script:AxisSenderUi
+    $u.Document=$null
+    $u.Preview.Clear()
+    $u.PreviewNote.Text=$Reason
+}
 function Update-AxisSenderPreview {
     $ui=$script:AxisSenderUi
     if (!$ui.Document) { return }
@@ -43,15 +49,16 @@ function Set-AxisSenderImage([string]$Path) {
     $u=$script:AxisSenderUi
     if($u.Picture.Image){$u.Picture.Image.Dispose()}
     $u.Picture.Image=$copy;$u.ImagePath=$photo.Path;$u.ImageName.Text=[IO.Path]::GetFileName($photo.Path)
-    $u.Tips.SetToolTip($u.ImageName,$photo.Path);$u.Document=$null
+    $u.Tips.SetToolTip($u.ImageName,$photo.Path);Reset-AxisSenderDocument
 }
 function Clear-AxisSenderImage {
     $u=$script:AxisSenderUi
     if($u.Picture.Image){$u.Picture.Image.Dispose();$u.Picture.Image=$null}
-    $u.ImagePath='';$u.ImageName.Text='No image selected';$u.Document=$null
+    $u.ImagePath='';$u.ImageName.Text='No image selected';Reset-AxisSenderDocument
 }
 function New-AxisSenderFormDocument {
     $ui=$script:AxisSenderUi
+    Reset-AxisSenderDocument
     if($ui.RandomImage.Checked -and ($ui.RandomImageNeedsPick -or !$ui.ImagePath)) {
         $ui.Document=$null
         $path=Get-AxisSenderRandomJpegPath $ui.ImageDirectory $ui.LastRandomImagePath
@@ -78,8 +85,9 @@ function Set-AxisSenderBusy([bool]$Busy) {
 function Set-AxisSenderRandomFields {
     $u=$script:AxisSenderUi;$v=Get-AxisSenderRandomVehicle
     $u.Registration.Text=$v.Registration;$u.Make.Text=$v.Make;$u.Model.Text=$v.Model;$u.Colour.Text=$v.Colour
-    $u.Now.Checked=$true;$u.Timestamp.Value=[DateTime]::Now;$u.Document=$null
-    Set-AxisSenderStatus 'Random sample filled. Preview or edit it, then Send.'
+    $u.Now.Checked=$true;$u.Timestamp.Value=[DateTime]::Now
+    $null=New-AxisSenderFormDocument
+    Set-AxisSenderStatus 'Random sample ready. Review the payload or edit the fields, then Send.'
 }
 function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     $ui=[pscustomobject]@{Form=$null;Document=$null;Operation=$null;ImagePath='';LastClock='';Fields=@{};
@@ -186,12 +194,12 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     $basic.Add_CheckedChanged({$u=$script:AxisSenderUi;$u.User.Enabled=$u.Basic.Checked;$u.Password.Enabled=$u.Basic.Checked})
     $now.Add_CheckedChanged({$u=$script:AxisSenderUi;$u.Timestamp.Enabled=!$u.Now.Checked})
     foreach($fieldControl in @($ui.Registration,$ui.Make,$ui.Model,$ui.Colour)){
-        $fieldControl.Add_TextChanged({$u=$script:AxisSenderUi;if(!$u.Operation){$u.Document=$null;$u.PreviewNote.Text='Details changed. Preview or Send to build the updated payload.'}})
+        $fieldControl.Add_TextChanged({$u=$script:AxisSenderUi;if(!$u.Operation){Reset-AxisSenderDocument}})
     }
-    $now.Add_CheckedChanged({$script:AxisSenderUi.Document=$null})
-    $picker.Add_ValueChanged({$u=$script:AxisSenderUi;if(!$u.Now.Checked -and !$u.Operation){$u.Document=$null;$u.PreviewNote.Text='Timestamp changed. Preview or Send to build the updated payload.'}})
+    $now.Add_CheckedChanged({Reset-AxisSenderDocument 'Timestamp changed. Preview or Send to build the updated payload.'})
+    $picker.Add_ValueChanged({$u=$script:AxisSenderUi;if(!$u.Now.Checked -and !$u.Operation){Reset-AxisSenderDocument 'Timestamp changed. Preview or Send to build the updated payload.'}})
     $full.Add_CheckedChanged({try{Update-AxisSenderPreview}catch{Set-AxisSenderStatus $_.Exception.Message -ErrorStatus}})
-    $ui.Random.Add_Click({Set-AxisSenderRandomFields})
+    $ui.Random.Add_Click({try{Set-AxisSenderRandomFields}catch{Set-AxisSenderStatus $_.Exception.GetBaseException().Message -ErrorStatus}})
     $randomImage.Add_CheckedChanged({
         $u=$script:AxisSenderUi;Clear-AxisSenderImage;$u.RandomImageNeedsPick=$u.RandomImage.Checked
         $u.ImageFolderButton.Enabled=$u.RandomImage.Checked;$u.Browse.Enabled=!$u.RandomImage.Checked
@@ -226,12 +234,16 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
         try{
             $u=$script:AxisSenderUi;$null=Get-AxisSenderUri $u.Url.Text;$credential=$null
             if($u.Pairing){$credential=Get-AxisSenderPairedCredential $u.Pairing $u.Url.Text}
-            elseif($u.Basic.Checked){if(!$u.User.Text -or !$u.Password.Text){throw 'Enter the camera username and password, or turn off HTTP Basic.'};$credential=[pscredential]::new($u.User.Text,(ConvertTo-SecureString $u.Password.Text -AsPlainText -Force))}
+            elseif($u.Basic.Checked){if(!$u.User.Text -or !$u.Password.Text){throw 'Enter the camera username and password, or turn off HTTP Basic.'};$credential=New-AxisSenderCredential $u.User.Text $u.Password.Text}
             $document=New-AxisSenderFormDocument;$u.Tabs.SelectedIndex=0
             $u.Operation=Start-AxisSenderPost -Uri $u.Url.Text -Document $document -Credential $credential;$credential=$null
             if($u.RandomImage.Checked){$u.RandomImageNeedsPick=$true}
             Set-AxisSenderBusy $true;Set-AxisSenderStatus ('Sending '+$document.Registration+' at '+$document.Timestamp.ToString('yyyy-MM-dd HH:mm:ss zzz')+'...')
-        }catch{Set-AxisSenderStatus $_.Exception.GetBaseException().Message -ErrorStatus}
+        }catch{
+            $message=$_.Exception.GetBaseException().Message
+            $script:AxisSenderUi.Response.Text=$message;$script:AxisSenderUi.Tabs.SelectedIndex=1
+            Set-AxisSenderStatus $(if($message.Length-gt180){'Could not start sending. See the Response tab for error details.'}else{$message}) -ErrorStatus
+        }
     })
     $ui.Cancel.Add_Click({if($script:AxisSenderUi.Operation){$script:AxisSenderUi.Operation.Cancellation.Cancel();Set-AxisSenderStatus 'Cancellation requested. Delivery may already have occurred; check PlateLog before sending again.'}})
     $timer=[Windows.Forms.Timer]::new();$timer.Interval=200;$ui|Add-Member Timer $timer

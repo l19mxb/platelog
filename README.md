@@ -29,7 +29,7 @@ The bundle includes runtime versions, safe configuration summaries, event counts
 
 Open **Admin → Axis cameras → Tester (built in) → Download Tester**. Extract the ZIP and double-click **Start-AxisSender.cmd**. The PlateLog server and Tester credentials are already configured. It requires **Windows PowerShell 5.1**, with **no Administrator access or Python installation**.
 
-Enter a rego, make, model and colour, or select **Random vehicle**. The timestamp defaults to **now at send time**; a manual date/time is also available. Optionally choose a JPEG, inspect the JSON and select **Send event**. [Sender instructions](examples/AXIS-SENDER.txt)
+Enter a rego, make, model and colour, or select **Random vehicle** to fill the fields and refresh the JSON preview. Editing a field clears the previous preview; select **Preview payload** to inspect your changes. The timestamp defaults to **now at send time**; a manual date/time is also available. Optionally choose a JPEG, inspect the JSON and select **Send event**. [Sender instructions](examples/AXIS-SENDER.txt)
 
 Tick **Attach a random JPG** to use the ten bundled generic vehicle photos, all with blank number plates. **Choose folder** selects another folder of JPG/JPEG files. Preview shows the photo that will be sent; the next event selects another image. The photo option does not change the vehicle fields or registration you enter. Leave it unticked to choose one JPEG manually or send without a photo.
 

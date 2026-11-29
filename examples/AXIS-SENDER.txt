@@ -35,7 +35,9 @@ Untick it to choose a historical timestamp in this PC's Windows time zone.
 The payload sends UTC epoch milliseconds. Every Send creates a new simulated
 camera track and counter so repeated tests become separate vehicle passages.
 
-Random vehicle fills the vehicle fields and current timestamp. It sends nothing.
+Random vehicle fills the vehicle fields and current timestamp and refreshes the
+payload preview. It sends nothing. Editing a field clears the previous preview;
+select Preview payload to inspect the edited JSON, or Send to build and send it.
 PlateLog determines registered/unregistered status from its imported vehicle list.
 L19MXB / Subaru / WRX Sportswagon / Black is the initial demo entry.
 

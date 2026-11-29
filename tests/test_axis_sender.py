@@ -26,10 +26,39 @@ if not CERTIFICATE.exists():
 PS51 = Path(os.environ.get('SystemRoot', 'C:/Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
 
 DRIVER = r'''
-param([string]$Examples,[string]$Certificate,[string]$Root,[string]$Photo,[string]$Uri,[switch]$Post,[switch]$WithCredentials,[switch]$RandomImagePost)
+param([string]$Examples,[string]$Certificate,[string]$Root,[string]$Photo,[string]$Uri,[switch]$Post,[switch]$WithCredentials,[switch]$RandomImagePost,[switch]$CredentialProbe)
 $ErrorActionPreference='Stop'
 . (Join-Path $Examples 'AxisSender.Core.ps1')
 function Save-Value($Name,$Value){[IO.File]::WriteAllText((Join-Path $Root $Name),($Value|ConvertTo-Json -Depth 8),[Text.UTF8Encoding]::new($false))}
+if($CredentialProbe){
+    # These processes deliberately inherit the launcher's PSModulePath, like the desktop tester.
+    # Block the old cmdlet too, so this regression stays effective on PS5.1-only CI hosts.
+    function ConvertTo-SecureString { throw 'Do not auto-load a credential module in the sender.' }
+    . (Join-Path $Examples 'Start-AxisSender.ps1') -NoShow
+    $pair=[pscustomobject]@{Uri='https://localhost:8766/api/axis/platelog-tester/events';Username='platelog-tester';Password=('A'*43)}
+    $checks=@()
+    function Start-AxisSenderPost {
+        param($Uri,$Document,$Credential)
+        $script:Probe=@{called=$true;username=$Credential.UserName;password_correct=($Credential.GetNetworkCredential().Password-eq('A'*43));
+            registration=$Document.Registration;preview_matches=(($script:AxisSenderUi.Preview.Text|ConvertFrom-Json).plateASCII-eq$Document.Registration);
+            secret_excluded=(!$Document.Json.Contains('A'*43))}
+        throw 'POST intercepted by the isolated credential test; no event was sent.'
+    }
+    foreach($paired in @($true,$false)){
+        $window=New-AxisSenderWindow $pair.Uri $(if($paired){$pair}else{$null})
+        try{
+            $window.Form.Show();[Windows.Forms.Application]::DoEvents()
+            if(!$paired){$window.Basic.Checked=$true;$window.User.Text='manual-camera';$window.Password.Text='A'*43}
+            $window.Registration.Text='INHERIT7'
+            $script:Probe=@{called=$false}
+            $window.Send.PerformClick();[Windows.Forms.Application]::DoEvents()
+            $checks+=@{paired=$paired;probe=$script:Probe;no_request=($null-eq$window.Operation);
+                status=$window.Status.Text}
+        }finally{$window.Form.Close();$window.Form.Dispose()}
+    }
+    Save-Value 'credential-probe.json' @{checks=$checks;module_path=$env:PSModulePath}
+    exit
+}
 if($Post){
     if($RandomImagePost){
         . (Join-Path $Examples 'Start-AxisSender.ps1') -NoShow -Uri $Uri
@@ -88,13 +117,20 @@ try{
     $default=$window.Document.Registration
     Set-AxisSenderRandomFields
     $random=$window.Registration.Text
+    $randomPreviewMatches=(($window.Preview.Text|ConvertFrom-Json).plateASCII-eq$random)
     $null=New-AxisSenderFormDocument
     $window.Registration.Text='EDIT999'
     $invalidated=$null-eq$window.Document
+    $oldPreviewCleared=![bool]$window.Preview.Text
     $rebuilt=New-AxisSenderFormDocument
     $gui=@{default=$default;random=$random;make=$window.Make.Text;model=$window.Model.Text;colour=$window.Colour.Text;
         now=$window.Now.Checked;password_masked=$window.Password.UseSystemPasswordChar;no_request=($null-eq$window.Operation);
-        changed_preview_invalidated=$invalidated;rebuilt_plate=$rebuilt.Registration}
+        changed_preview_invalidated=$invalidated;old_preview_cleared=$oldPreviewCleared;
+        random_preview_matches=$randomPreviewMatches;rebuilt_plate=$rebuilt.Registration}
+    $window.Registration.Text='!!!'
+    $invalidRejected=$false;try{$null=New-AxisSenderFormDocument}catch{$invalidRejected=$true}
+    $gui.invalid_preview_cleared=($invalidRejected-and$null-eq$window.Document-and![bool]$window.Preview.Text)
+    $window.Registration.Text='EDIT999'
     $window.RandomImage.Checked=$true
     $imageDoc=New-AxisSenderFormDocument;$imagePath=$imageDoc.Image.Path
     $sameImage=New-AxisSenderFormDocument
@@ -155,8 +191,8 @@ class AxisSenderTests(unittest.TestCase):
         cls.cases = json.loads((cls.root / 'cases.json').read_text())
 
     @classmethod
-    def run_ps(cls, *extra):
-        environment = {k: v for k, v in os.environ.items() if k.casefold() != 'psmodulepath'}
+    def run_ps(cls, *extra, inherit_module_path=False):
+        environment = dict(os.environ) if inherit_module_path else {k: v for k, v in os.environ.items() if k.casefold() != 'psmodulepath'}
         result = subprocess.run([str(PS51), '-NoProfile', '-STA', '-ExecutionPolicy', 'RemoteSigned', '-File', str(cls.driver),
                                  '-Examples', str(EXAMPLES), '-Certificate', str(CERTIFICATE), '-Root', str(cls.root), '-Photo', str(cls.photo), *extra],
                                 capture_output=True, timeout=90, env=environment)
@@ -207,7 +243,23 @@ class AxisSenderTests(unittest.TestCase):
         self.assertRegex(gui['random'], r'^[A-Z]{3}\d{3}$')
         self.assertTrue(gui['now'] and gui['password_masked'] and gui['no_request'])
         self.assertTrue(gui['changed_preview_invalidated'])
+        self.assertTrue(gui['old_preview_cleared'])
+        self.assertTrue(gui['random_preview_matches'])
+        self.assertTrue(gui['invalid_preview_cleared'])
         self.assertEqual(gui['rebuilt_plate'], 'EDIT999')
+
+    def test_paired_and_manual_send_credential_loading_with_inherited_module_path(self):
+        self.run_ps('-CredentialProbe', inherit_module_path=True)
+        result = json.loads((self.root / 'credential-probe.json').read_text())
+        self.assertEqual(len(result['checks']), 2)
+        for check in result['checks']:
+            self.assertTrue(check['no_request'])
+            self.assertIn('POST intercepted by the isolated credential test', check['status'])
+            probe = check['probe']
+            for field in ('called', 'password_correct', 'preview_matches', 'secret_excluded'):
+                self.assertTrue(probe[field], (field, check))
+            self.assertEqual(probe['registration'], 'INHERIT7')
+            self.assertEqual(probe['username'], 'platelog-tester' if check['paired'] else 'manual-camera')
 
     def test_post_to_isolated_real_camera_receiver(self):
         import uvicorn
