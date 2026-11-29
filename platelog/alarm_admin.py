@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from .admin_ui import field
 from .alarms import ALARM_ACTIONS, ALARM_MODES, ALARM_TRIGGERS, MAX_COMMAND_LENGTH, SECRET_PREFIX, pulse_path
 from .email_alerts import DEFAULT_SUBJECT, SECURITY_LABELS, SMTP_SECRET_PREFIX
+from .tester import TESTER_CAMERA
 
 RESULTS = {"registered": "Registered", "unregistered": "Unregistered", "held": "Held", "logged": "Would send",
            "dispatching": "Unconfirmed", "accepted": "Accepted", "failed": "Failed", "unconfirmed": "Unconfirmed", "partial": "Partial"}
@@ -57,6 +58,7 @@ def rule_editor(csrf: str, camera_control: str, fields: dict, *, editing: bool) 
 
 def alarm_table(csrf: str, cameras: list[Row], rules: list[Row], selected: str | None,
                 draft: dict[str, str] | None) -> str:
+    cameras = [camera for camera in cameras if camera["id"] != TESTER_CAMERA]
     saved = {rule["camera"]: rule for rule in rules}
     rows = []
     for rule in rules:

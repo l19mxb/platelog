@@ -1,6 +1,27 @@
 #Requires -Version 5.1
 # Shared sender logic. Loading this file sends no requests and changes no settings.
 
+function Get-AxisSenderPairing([string]$Path) {
+    if (!(Test-Path -LiteralPath $Path)) { return $null }
+    $file=Get-Item -LiteralPath $Path -ErrorAction Stop
+    if($file.PSIsContainer -or $file.Length -gt 16384) { throw 'The paired Tester configuration is invalid. Download Tester again from PlateLog Admin.' }
+    try {
+        $config=[IO.File]::ReadAllText($file.FullName,[Text.Encoding]::UTF8) | ConvertFrom-Json -ErrorAction Stop
+        $target=Get-AxisSenderUri ([string]$config.uri)
+        if($config.version -ne 1 -or $config.camera_id -cne 'platelog-tester' -or
+           $config.username -cne 'platelog-tester' -or $config.password -cnotmatch '^[A-Za-z0-9_-]{43}$' -or
+           $target.Scheme -ne 'https' -or $target.AbsolutePath -cne '/api/axis/platelog-tester/events') { throw 'Invalid pairing' }
+        return [pscustomobject]@{Uri=$target.AbsoluteUri;Username=[string]$config.username;Password=[string]$config.password}
+    } catch { throw 'The paired Tester configuration is invalid. Download Tester again from PlateLog Admin.' }
+}
+
+function Get-AxisSenderPairedCredential($Pairing,[string]$Uri) {
+    if(!$Pairing -or ![string]::Equals($Pairing.Uri,(Get-AxisSenderUri $Uri).AbsoluteUri,[StringComparison]::Ordinal)) {
+        throw 'The paired Tester sends only to its configured PlateLog endpoint. Download a new Tester to change servers.'
+    }
+    return [pscredential]::new($Pairing.Username,(ConvertTo-SecureString $Pairing.Password -AsPlainText -Force))
+}
+
 function Get-AxisSenderUri([string]$Value) {
     $target = $null
     if (![uri]::TryCreate($Value.Trim(),[UriKind]::Absolute,[ref]$target) -or

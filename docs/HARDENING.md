@@ -60,6 +60,8 @@ Test registered/unregistered matches, wrong camera, duplicates, corrected and st
 
 ## 6. Handle diagnostic files and operating evidence
 
+The permanent Tester camera accepts only its installation-specific credential. **Admin → Axis cameras → Download Tester** packages that credential with the PowerShell GUI. Restrict camera HTTPS ingress to approved camera addresses and test workstations; keep paired downloads within the test team. Tester credentials provide no staff, Admin or other camera access. The server keeps them in `tester-credentials.json` in the protected data directory; include it in the protected complete-data backup. It is excluded from diagnostic exports. Tester passes appear in normal counts and exports under `platelog-tester`, and cannot run relay/email rules. Use camera filters when reviewing operational data.
+
 Use **Admin → Diagnostics** for 1, 2, 3 days or all retained history. The [command-line exporter](../IT-COMMANDS.md#download-diagnostics) works when the web app cannot start.
 
 Detailed logs retain up to **30 days or 8 MiB**, whichever is reached first, and begin with the diagnostics release. Collection limits each activity file to 5,000 entries and bundle input to 12 MiB. Check `health.json` for missing, unreadable or limited history. Collection contacts no camera, relay, mail server or upload service.

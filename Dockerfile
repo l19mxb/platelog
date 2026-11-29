@@ -5,6 +5,8 @@ WORKDIR /app
 COPY requirements.txt .
 RUN python -m pip install --no-cache-dir --only-binary=:all: -r requirements.txt
 COPY platelog ./platelog
+COPY examples ./examples
+COPY LICENSE ./LICENSE
 USER 65532:65532
 EXPOSE 8765 8766
 HEALTHCHECK --interval=5s --timeout=3s --start-period=15s --retries=3 \

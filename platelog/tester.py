@@ -1,0 +1,100 @@
+"""Permanent synthetic camera and an administrator-paired PowerShell sender."""
+
+import hashlib
+import io
+import json
+import os
+import re
+import secrets
+import stat
+import tempfile
+from pathlib import Path
+from urllib.parse import urlsplit
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from .credentials import password_verifier
+
+TESTER_CAMERA = "platelog-tester"
+TESTER_NAME = "Tester (built in)"
+CONNECTION_FILE = "PlateLog-Tester.json"
+SENDER_FILES = ("Start-AxisSender.ps1", "AxisSender.Core.ps1", "Start-AxisSender.cmd", "AXIS-SENDER.txt")
+
+
+def tester_credentials(directory: Path) -> dict[str, str]:
+    """Keep a site-specific, tester-only credential outside the database and diagnostics."""
+    path = directory / "tester-credentials.json"
+    if not path.exists():
+        password = secrets.token_urlsafe(32)
+        data = json.dumps({"username": TESTER_CAMERA, "password": password,
+                           "verifier": password_verifier(password)}).encode()
+        descriptor, temporary = tempfile.mkstemp(prefix=".tester-", dir=directory)
+        try:
+            with os.fdopen(descriptor, "wb") as output:
+                output.write(data)
+                output.flush()
+                os.fsync(output.fileno())
+            try:
+                # Publish a complete file without replacing another process's key.
+                os.link(temporary, path)
+            except FileExistsError:
+                pass
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(descriptor, "rb") as source:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 2048:
+            raise ValueError("The Tester credential file is invalid.")
+        if os.name != "nt" and info.st_mode & 0o077:
+            raise ValueError("The Tester credential file must be readable only by the service account.")
+        try:
+            config = json.load(source)
+        except (ValueError, UnicodeError) as exc:
+            raise ValueError("The Tester credential file is invalid.") from exc
+    if (not isinstance(config, dict) or config.get("username") != TESTER_CAMERA
+            or not re.fullmatch(r"[A-Za-z0-9_-]{43}", str(config.get("password", "")))
+            or not re.fullmatch(r"[a-f0-9]{32}:[a-f0-9]{128}", str(config.get("verifier", "")))):
+        raise ValueError("The Tester credential file is invalid.")
+    return config
+
+
+def tester_uri(hostname: str, port: int) -> str:
+    host = f"[{hostname}]" if ":" in hostname else hostname
+    target = f"https://{host}:{port}/api/axis/{TESTER_CAMERA}/events"
+    parsed = urlsplit(target)
+    if (not hostname or parsed.hostname != hostname or parsed.username or parsed.password
+            or parsed.query or parsed.fragment or not 1 <= port <= 65535):
+        raise ValueError("Use the PlateLog server's HTTPS DNS name to download its Tester.")
+    return target
+
+
+def build_tester_bundle(directory: Path, uri: str, *, examples: Path | None = None) -> bytes:
+    parsed = urlsplit(uri)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+            or parsed.path != f"/api/axis/{TESTER_CAMERA}/events" or parsed.query or parsed.fragment):
+        raise ValueError("The Tester requires its dedicated HTTPS camera endpoint.")
+    # Source checkout/Docker/legacy ZIP, then the native Windows handover layout.
+    root = Path(__file__).resolve().parents[1]
+    candidates = [examples] if examples is not None else [root / "examples", root.parent / "examples"]
+    assets = next((path for path in candidates if all((path / name).is_file() for name in SENDER_FILES)), None)
+    if assets is None:
+        raise OSError("The installed sender files are unavailable. Update the complete PlateLog package.")
+    credential = tester_credentials(directory)
+    files = {name: (assets / name).read_bytes() for name in SENDER_FILES}
+    files["LICENSE"] = (root / "LICENSE").read_bytes()
+    files[CONNECTION_FILE] = json.dumps({"version": 1, "camera_id": TESTER_CAMERA, "uri": uri,
+        "username": credential["username"], "password": credential["password"]}, indent=2).encode()
+    files["TESTER-START-HERE.txt"] = (
+        "PlateLog Tester\n\nExtract this folder and double-click Start-AxisSender.cmd.\n"
+        "The server and dedicated Tester credential are already configured. No sign-in is needed.\n"
+        "Enter vehicle details or choose Random vehicle, optionally choose a JPEG, then Send event.\n"
+        "Passes appear under platelog-tester. This camera cannot run relay or email rules.\n"
+        "This folder contains a credential for this installation's Tester camera. Keep it within your test team.\n"
+        "It does not provide staff, administrator or other camera access.\n"
+    ).encode()
+    files["SHA256SUMS.txt"] = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in sorted(files.items())).encode()
+    output = io.BytesIO()
+    with ZipFile(output, "w", ZIP_DEFLATED) as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    return output.getvalue()

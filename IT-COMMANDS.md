@@ -125,3 +125,5 @@ Change `--days 1` to `2`, `3` or `all`. Detailed logs keep up to **30 days or 8 
 **CSV imports:** **Replace entire list** is the default. Preview the changes and confirm replacement before applying. Scheduled refreshes also replace the list.
 
 `START-HERE.md` and `HARDENING.md` inside the ZIP cover full deployment, live acceptance and rollback.
+
+**Test sender:** use **Admin → Axis cameras → Tester (built in) → Download Tester**. Extract the ZIP and run **Start-AxisSender.cmd**. Its server and dedicated credential are already configured. Allow camera HTTPS from the approved test workstation and retain certificate trust. The Tester stays enabled, cannot be deleted, and cannot run relay/email rules. Its passes remain in normal logs and reports under `platelog-tester`.

@@ -1,7 +1,8 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
-    [string]$Uri='https://platelog.example.internal:8766/api/axis/entry/events',
+    [string]$Uri='',
+    [string]$ConnectionFile=(Join-Path $PSScriptRoot 'PlateLog-Tester.json'),
     [switch]$NoShow,
     [string]$RenderPath
 )
@@ -59,11 +60,12 @@ function Set-AxisSenderRandomFields {
     $u.Now.Checked=$true;$u.Timestamp.Value=[DateTime]::Now;$u.Document=$null
     Set-AxisSenderStatus 'Random sample filled. Preview or edit it, then Send.'
 }
-function New-AxisSenderWindow([string]$ReceiverUri) {
+function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     $ui=[pscustomobject]@{Form=$null;Document=$null;Operation=$null;ImagePath='';LastClock='';Fields=@{}}
     $script:AxisSenderUi=$ui
+    $ui|Add-Member Pairing $Pairing
     $form=[Windows.Forms.Form]::new();$ui.Form=$form
-    $form.Text='PlateLog - AXIS event sender';$form.StartPosition='CenterScreen';$form.Size=[Drawing.Size]::new(1080,858)
+    $form.Text=$(if($Pairing){'PlateLog Tester'}else{'PlateLog - AXIS event sender'});$form.StartPosition='CenterScreen';$form.Size=[Drawing.Size]::new(1080,858)
     $form.MinimumSize=[Drawing.Size]::new(920,800);$form.Font=[Drawing.Font]::new('Segoe UI',9.5);$form.AutoScaleMode='Dpi'
     $form.BackColor=[Drawing.Color]::FromArgb(244,247,250)
     $tips=[Windows.Forms.ToolTip]::new();$tips.AutoPopDelay=15000;$tips.InitialDelay=400;$ui|Add-Member Tips $tips
@@ -86,6 +88,16 @@ function New-AxisSenderWindow([string]$ReceiverUri) {
     $tips.SetToolTip($user,'Camera username from Admin > Axis cameras. This is separate from Windows, staff and website Admin sign-in.')
     $note=New-AxisSenderLabel 'Camera credentials only. HTTPS uses normal Windows certificate trust.';$grid.Controls.Add($note,0,3);$grid.SetColumnSpan($note,4)
     $connection.Controls.Add($grid);$root.Controls.Add($connection,0,1)
+    if($Pairing) {
+        $connection.Text='PlateLog connection - configured automatically'
+        $grid.Controls.Clear()
+        $server=New-AxisSenderText (([uri]$ReceiverUri).GetLeftPart([UriPartial]::Authority));$server.ReadOnly=$true
+        $grid.Controls.Add((New-AxisSenderLabel 'PlateLog server'),0,0);$grid.Controls.Add($server,1,0);$grid.SetColumnSpan($server,3)
+        $pairedNote=New-AxisSenderLabel 'Tester (built in). Ready to send; no username or password to enter.'
+        $grid.Controls.Add($pairedNote,0,1);$grid.SetColumnSpan($pairedNote,4)
+        $tips.SetToolTip($server,'This sender is paired with the permanent Tester camera. Its connection details are supplied automatically by PlateLog Admin > Axis cameras > Download Tester.')
+        $root.RowStyles[1].Height=104
+    }
     $body=[Windows.Forms.TableLayoutPanel]::new();$body.Dock='Fill';$body.ColumnCount=2;$body.RowCount=1
     [void]$body.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Absolute',390));[void]$body.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100))
     $vehicle=[Windows.Forms.GroupBox]::new();$vehicle.Text='Vehicle pass';$vehicle.Dock='Fill';$vehicle.Padding=[Windows.Forms.Padding]::new(12,24,12,12);$vehicle.Margin=[Windows.Forms.Padding]::new(0,8,12,0);$ui|Add-Member Vehicle $vehicle
@@ -167,7 +179,8 @@ function New-AxisSenderWindow([string]$ReceiverUri) {
     $ui.Send.Add_Click({
         try{
             $u=$script:AxisSenderUi;$null=Get-AxisSenderUri $u.Url.Text;$credential=$null
-            if($u.Basic.Checked){if(!$u.User.Text -or !$u.Password.Text){throw 'Enter the camera username and password, or turn off HTTP Basic.'};$credential=[pscredential]::new($u.User.Text,(ConvertTo-SecureString $u.Password.Text -AsPlainText -Force))}
+            if($u.Pairing){$credential=Get-AxisSenderPairedCredential $u.Pairing $u.Url.Text}
+            elseif($u.Basic.Checked){if(!$u.User.Text -or !$u.Password.Text){throw 'Enter the camera username and password, or turn off HTTP Basic.'};$credential=[pscredential]::new($u.User.Text,(ConvertTo-SecureString $u.Password.Text -AsPlainText -Force))}
             $document=New-AxisSenderFormDocument;$u.Tabs.SelectedIndex=0
             $u.Operation=Start-AxisSenderPost -Uri $u.Url.Text -Document $document -Credential $credential;$credential=$null
             Set-AxisSenderBusy $true;Set-AxisSenderStatus ('Sending '+$document.Registration+' at '+$document.Timestamp.ToString('yyyy-MM-dd HH:mm:ss zzz')+'...')
@@ -197,7 +210,12 @@ function New-AxisSenderWindow([string]$ReceiverUri) {
 }
 
 if (!$NoShow) {
-    $sender=New-AxisSenderWindow $Uri
+    $pairing=Get-AxisSenderPairing $ConnectionFile
+    if($pairing) {
+        if($Uri -and ![string]::Equals((Get-AxisSenderUri $Uri).AbsoluteUri,$pairing.Uri,[StringComparison]::Ordinal)) { throw 'This Tester is paired with a fixed PlateLog endpoint. Download a new Tester to change servers.' }
+        $Uri=$pairing.Uri
+    } elseif(!$Uri) { $Uri='https://platelog.example.internal:8766/api/axis/platelog-tester/events' }
+    $sender=New-AxisSenderWindow $Uri $pairing
     try {
         if ($RenderPath) {
             $sender.Form.Show();[Windows.Forms.Application]::DoEvents()

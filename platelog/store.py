@@ -15,6 +15,7 @@ from .axis import Event, plate_key
 from .email_alerts import DEFAULT_SMTP, DEFAULT_SUBJECT, parse_smtp_settings, smtp_ready
 from .diagnostics import record_event
 from .vehicle_import import PlateImport
+from .tester import TESTER_CAMERA, tester_credentials
 
 TRACK_WINDOW_MS = 60_000
 DEFAULT_RETENTION = {"enabled": True, "passage_days": 360, "photo_days": 90}
@@ -300,15 +301,21 @@ class Store:
             row = db.execute("SELECT received_ms FROM packets ORDER BY rowid DESC LIMIT 1").fetchone()
             return row[0] if row else None
 
-    def cameras(self) -> list[sqlite3.Row]:
+    def cameras(self) -> list[sqlite3.Row | dict[str, str]]:
         with closing(self.connect()) as db:
-            return db.execute("SELECT id, mode, username FROM camera_settings ORDER BY id").fetchall()
+            rows = db.execute("SELECT id, mode, username FROM camera_settings WHERE id!=? ORDER BY id", (TESTER_CAMERA,)).fetchall()
+        return [*rows, {"id": TESTER_CAMERA, "mode": "basic", "username": TESTER_CAMERA}]
 
-    def camera(self, camera_id: str) -> sqlite3.Row | None:
+    def camera(self, camera_id: str) -> sqlite3.Row | dict[str, str] | None:
+        if camera_id == TESTER_CAMERA:
+            credential = tester_credentials(self.database.parent)
+            return {"mode": "basic", "username": credential["username"], "verifier": credential["verifier"]}
         with closing(self.connect()) as db:
             return db.execute("SELECT mode, username, verifier FROM camera_settings WHERE id=?", (camera_id,)).fetchone()
 
     def save_camera(self, camera_id: str, mode: str, username: str, verifier: str) -> None:
+        if camera_id == TESTER_CAMERA:
+            raise ValueError("Tester is a built-in camera. It stays enabled and cannot be deleted or reconfigured. Download its paired sender instead.")
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             current = db.execute("SELECT username, verifier FROM camera_settings WHERE id=?", (camera_id,)).fetchone()
@@ -353,6 +360,8 @@ class Store:
             self._audit(db, "SMTP settings saved")
 
     def save_alarm_rule(self, camera: str, rule: AlarmRule) -> None:
+        if camera == TESTER_CAMERA:
+            raise ValueError("Tester events cannot trigger relay commands or email rules.")
         values = (rule.mode, rule.trigger, rule.module, rule.virtual_input, rule.pulse_seconds,
                   rule.username, rule.secret_name, rule.action, rule.email_recipients, rule.email_subject)
         with closing(self.connect()) as db, db:
@@ -403,7 +412,9 @@ class Store:
                                     ORDER BY {PACKET_ORDER} LIMIT 1""", (run["passage_id"],)).fetchone()
             smtp = db.execute("SELECT value FROM settings WHERE name='smtp_settings'").fetchone()
             smtp_config = json.loads(smtp[0]) if smtp else DEFAULT_SMTP.copy()
-            if run["revision"] != run["rule_revision"] or run["mode"] == "off" or run["source_mode"] == "disabled":
+            if run["camera"] == TESTER_CAMERA:
+                result, detail = "held", "Tester events cannot trigger relay commands or email rules."
+            elif run["revision"] != run["rule_revision"] or run["mode"] == "off" or run["source_mode"] == "disabled":
                 result, detail = "held", "Alarm rule or source camera is disabled or changed."
             elif not db.execute("SELECT 1 FROM registered_plates LIMIT 1").fetchone():
                 result, detail = "held", "Load a registered vehicle list before evaluating alarms."
@@ -783,7 +794,7 @@ class Store:
                 )
                 self._snapshot_registration(db, passage, new_passage)
                 due_ms = received_ms + SETTLE_MS
-                if new_passage:
+                if new_passage and camera != TESTER_CAMERA:
                     db.execute("""INSERT INTO alarm_runs (passage_id, camera, revision, due_ms, plate)
                                   SELECT ?, camera, revision, ?, ? FROM alarm_rules WHERE camera=? AND mode!='off'""",
                                (passage, due_ms, event.plate, camera))

@@ -27,11 +27,13 @@ The bundle includes runtime versions, safe configuration summaries, event counts
 
 ## PowerShell GUI test sender
 
-On Windows, double-click [Start-AxisSender.cmd](examples/Start-AxisSender.cmd) from a local checkout or extracted sender ZIP. It requires **Windows PowerShell 5.1**, with **no Administrator access or Python installation**.
+Open **Admin → Axis cameras → Tester (built in) → Download Tester**. Extract the ZIP and double-click **Start-AxisSender.cmd**. The PlateLog server and Tester credentials are already configured. It requires **Windows PowerShell 5.1**, with **no Administrator access or Python installation**.
 
-Copy the camera POST URL from **Admin → Axis cameras**. Enter a rego, make, model and colour, or select **Random vehicle**. The timestamp defaults to **now at send time**; a manual date/time is also available. Optionally choose a JPEG, inspect the JSON and select **Send event**. Camera credentials are separate from staff/Admin sign-in. [Sender instructions](examples/AXIS-SENDER.txt)
+Enter a rego, make, model and colour, or select **Random vehicle**. The timestamp defaults to **now at send time**; a manual date/time is also available. Optionally choose a JPEG, inspect the JSON and select **Send event**. [Sender instructions](examples/AXIS-SENDER.txt)
 
-The sender uses the supplied AXIS Q1700-LE JSON structure and embeds the selected photo. Copy/Save includes the full image; credentials are excluded. HTTPS certificate validation stays enabled. There are no automatic retries. Use a test receiver or account for any enabled live alarm rules before sending simulated passages.
+The protected `platelog-tester` camera stays enabled and cannot be deleted or edited. Test passes appear in the log, graphs and exports under that camera and follow normal retention. They cannot trigger relay commands or email rules. Registered/unregistered status still comes from the imported list.
+
+The sender uses the supplied AXIS Q1700-LE JSON structure and embeds the selected photo. Copy/Save includes the full image; credentials are excluded. HTTPS certificate validation stays enabled. There are no automatic retries. The downloaded folder contains this site's Tester-only credential: keep it within the test team. The source checkout also supports manually configured camera endpoints for advanced testing.
 
 ![PowerShell sender with vehicle fields, image picker, timestamp and JSON preview](docs/images/axis-sender.png)
 

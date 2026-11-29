@@ -84,6 +84,8 @@ The three advisories below describe 12 Low-severity issues affecting the 3.5 fam
 
 ## Trust Services Criteria mapping
 
+**29 November Tester boundary:** the permanent `platelog-tester` source uses a random installation-specific credential, supplied only through an Admin/CSRF-protected HTTPS download. It cannot be disabled/reconfigured through the application or assigned relay/email actions; its events still enter normal logs, counts and exports. The paired folder contains that limited credential and must remain with approved testers. The server key file is protected with the data directory and excluded from support ZIPs. Network ingress restrictions and test-data/report handling remain site controls. Regression coverage is in `test_tester.py` and `test_axis_sender.py`; this feature note is not a new independent SOC 2 audit or an assertion of workplace certification.
+
 | Criteria | Application evidence | Workplace evidence still required |
 | --- | --- | --- |
 | CC1–CC5 | Source inventory, this assessment and test records. | Named primary/backup owners, risk acceptance, trial duration and review cadence. |

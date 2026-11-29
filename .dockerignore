@@ -5,3 +5,9 @@
 !platelog/*.py
 !platelog/fixtures/
 !platelog/fixtures/*.jpg
+!examples/
+!examples/Start-AxisSender.ps1
+!examples/AxisSender.Core.ps1
+!examples/Start-AxisSender.cmd
+!examples/AXIS-SENDER.txt
+!LICENSE

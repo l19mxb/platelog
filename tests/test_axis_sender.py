@@ -83,11 +83,25 @@ try{
         now=$window.Now.Checked;password_masked=$window.Password.UseSystemPasswordChar;no_request=($null-eq$window.Operation);
         changed_preview_invalidated=$invalidated;rebuilt_plate=$rebuilt.Registration}
 }finally{$window.Timer.Stop();$window.Timer.Dispose();$window.Tips.Dispose();$window.Form.Dispose()}
+$pairPath=Join-Path $Root 'PlateLog-Tester.json'
+@{version=1;camera_id='platelog-tester';uri='https://localhost:8766/api/axis/platelog-tester/events';username='platelog-tester';password=('A'*43)} |
+    ConvertTo-Json | Set-Content -LiteralPath $pairPath -Encoding UTF8
+$pairing=Get-AxisSenderPairing $pairPath
+$pairedWindow=New-AxisSenderWindow $pairing.Uri $pairing
+try{
+    $pairedCredential=Get-AxisSenderPairedCredential $pairing $pairing.Uri
+    $otherRejected=$false
+    try{$null=Get-AxisSenderPairedCredential $pairing 'https://other.invalid:8766/api/axis/platelog-tester/events'}catch{$otherRejected=$true}
+    $pairedGui=@{username=$pairedCredential.UserName;credential_correct=($pairedCredential.GetNetworkCredential().Password-eq('A'*43));
+        no_manual_credentials=($null-eq$pairedWindow.User.Parent-and$null-eq$pairedWindow.Password.Parent-and$null-eq$pairedWindow.Basic.Parent);
+        no_secret_in_payload=(!$pairedWindow.Document.Json.Contains('A'*43));other_server_rejected=$otherRejected;
+        no_request=($null-eq$pairedWindow.Operation);title=$pairedWindow.Form.Text}
+}finally{$pairedWindow.Timer.Stop();$pairedWindow.Timer.Dispose();$pairedWindow.Tips.Dispose();$pairedWindow.Form.Dispose();$pairedCredential=$null}
 . $Certificate
 $certRoot=New-PlateLogOwnedDirectory (Join-Path $Root 'tls') (Get-PlateLogRuntimeSid 'S-1-5-19')
 $cert=New-PlateLogSelfSignedCertificate $certRoot 'localhost' @('127.0.0.1') 1
 Save-Value 'cases.json' @{rejected=$rejected;samples=$samples;gui=$gui;certificate=$cert;
-    preview=(Get-AxisSenderPreview $full);wire_unchanged=$full.Json;timestamp=$time.ToUnixTimeMilliseconds()}
+    preview=(Get-AxisSenderPreview $full);wire_unchanged=$full.Json;timestamp=$time.ToUnixTimeMilliseconds();paired_gui=$pairedGui}
 '''
 
 
@@ -191,6 +205,13 @@ class AxisSenderTests(unittest.TestCase):
             server.should_exit = True
             worker.join(10)
             listener.close()
+
+    def test_paired_sender_needs_no_manual_credentials_and_cannot_send_them_elsewhere(self):
+        result = self.cases['paired_gui']
+        self.assertEqual(result['username'], 'platelog-tester')
+        self.assertEqual(result['title'], 'PlateLog Tester')
+        for field in ('credential_correct', 'no_manual_credentials', 'no_secret_in_payload', 'other_server_rejected', 'no_request'):
+            self.assertTrue(result[field], field)
 
     def test_redirect_is_not_followed(self):
         hits = []

@@ -3,15 +3,24 @@ PlateLog AXIS event sender
 
 Windows PowerShell 5.1 GUI. No installation, Administrator access or Python is needed.
 
-1. Extract the sender ZIP to a folder.
-2. Double-click Start-AxisSender.cmd.
-3. Copy the camera POST URL from PlateLog Admin > Axis cameras.
-   Example: https://platelog.example.internal:8766/api/axis/entry/events
-4. Enable HTTP Basic only if that camera requires credentials. Use the CAMERA
-   username/password, which are separate from Windows and website sign-in.
-5. Enter a rego, make, model and colour, or select Random vehicle.
-6. Optionally choose a JPEG (maximum 3 MB and 12 megapixels).
-7. Select Preview payload, then Send event. See the Response tab for the outcome.
+1. In PlateLog Admin > Axis cameras, choose Download Tester on Tester (built in).
+2. Extract the ZIP and double-click Start-AxisSender.cmd.
+3. Enter a rego, make, model and colour, or select Random vehicle.
+4. Optionally choose a JPEG (maximum 3 MB and 12 megapixels).
+5. Select Preview payload, then Send event. See the Response tab for the outcome.
+
+The downloaded Tester already knows the server and its dedicated credential.
+There is no URL, username or password to enter. Keep PlateLog-Tester.json beside
+the scripts. It is paired with one installation; download again if the server
+DNS name or camera HTTPS port changes. HTTPS trust is still required.
+
+Tester (platelog-tester) is permanent and always enabled. It cannot be deleted,
+disabled or given relay/email rules. Its passes are retained in the normal log,
+graphs and exports, identified by that camera ID.
+
+A source checkout without PlateLog-Tester.json provides the advanced sender:
+copy a camera POST URL from Admin > Axis cameras and enter its credentials.
+Events sent to ordinary cameras can run their configured live alarm rules.
 
 Current time is the default and is refreshed immediately before every send.
 Untick it to choose a historical timestamp in this PC's Windows time zone.
@@ -30,14 +39,17 @@ unknown until a subsequent Axis Update/Lost event, as for a real camera.
 The preview hides the long image data by default. Tick Show full image base64
 to see it. Copy JSON and Save JSON always contain the complete actual image.
 Saved payloads contain the selected photo; keep personal images out of public Git.
-Camera credentials are never included in the JSON or saved to disk.
+Camera credentials are never included in event JSON. The paired download stores
+a Tester-only credential in PlateLog-Tester.json. Keep that folder within your
+test team; it provides no staff, Admin or other camera access. Do not put paired
+downloads or tester-credentials.json in public Git or support uploads.
 
 HTTPS uses normal Windows certificate trust. Use the certificate's DNS name and
 IT's workstation certificate setup if trust is missing. No certificate-validation
 bypass is provided. Sending credentials requires HTTPS. Redirects are not followed.
 
-Test events can activate enabled live alarm rules. Send only to your intended
-test receiver. There are no automatic retries. If a send times out or is cancelled,
+The built-in Tester cannot run relay or email rules. There are no automatic
+retries. If a send times out or is cancelled,
 delivery may already have occurred: check PlateLog before sending a new passage.
 
 To start from a console, run in the extracted folder:

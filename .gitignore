@@ -11,3 +11,5 @@ __pycache__/
 /vendor/
 /wheels/
 /PlateLog-Windows-x64-Offline.zip*
+**/PlateLog-Tester.json
+**/tester-credentials.json

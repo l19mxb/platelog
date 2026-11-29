@@ -45,6 +45,7 @@ from .diagnostics import DOWNLOAD_LOCK, RANGES as DIAGNOSTIC_RANGES, build_suppo
 from .email_alerts import DEFAULT_SMTP, SMTP_SECRET_PREFIX, parse_smtp_settings, test_smtp_connection
 from .import_review import review_content, review_url, skipped_csv
 from .receiver import CAMERA_ID_PATTERN, CAMERAS, ID_PATTERN
+from .tester import TESTER_CAMERA, TESTER_NAME, build_tester_bundle, tester_uri
 from .register_stats import render_stats
 from .registered_refresh import refresh_due_registrations, refresh_schedule, refresh_status, save_refresh_schedule
 from .store import RegistrationChanged, Store
@@ -743,12 +744,19 @@ class CameraFormError:
     password_invalid: bool = False
 
 
-def camera_table(rows: list[Row], selected: str | None) -> str:
+def camera_table(rows: list[Row], selected: str | None, csrf: str = "", *, tester_available: bool = False) -> str:
     if not rows:
         return '<p class="muted">No cameras have been added.</p>'
     entries = []
     for row in rows:
         camera_id = escape(row["id"])
+        if row["id"] == TESTER_CAMERA:
+            action = (f'<form method="post" action="/admin/tester/download"><input type="hidden" name="csrf" value="{escape(csrf)}">'
+                      '<button type="submit">Download Tester</button></form>') if tester_available else '<span class="muted">HTTPS camera listener required</span>'
+            entries.append(f'''<tr><th scope="row">{TESTER_NAME}</th><td><code>/api/axis/{TESTER_CAMERA}/events</code></td>
+                <td>Enabled · paired automatically</td><td>Automatic</td><td>{action}
+                <small class="muted" title="This built-in camera stays enabled and cannot be deleted. Its paired sender supplies its own credentials. Test passes cannot trigger relay or email rules.">Protected test camera</small></td></tr>''')
+            continue
         camera_url = urlencode({"section": "axis-cameras", "camera": row["id"]})
         mode = row["mode"]
         username = escape(row["username"]) if mode == "basic" and row["username"] else "—"
@@ -765,6 +773,8 @@ def camera_table(rows: list[Row], selected: str | None) -> str:
 
 def camera_form(csrf: str, camera_id: str = "", mode: str = "disabled", username: str = "", *,
                 error: CameraFormError | None = None) -> str:
+    if camera_id == TESTER_CAMERA:
+        return '<section id="camera-editor"><h4>Tester (built in)</h4><p>Always enabled. This camera cannot be deleted or reconfigured. Choose Download Tester to get a sender already paired with this installation. Test passes cannot trigger relay or email rules.</p></section>'
     if error:
         mode, username = error.mode, error.username
     options = "".join(f'<option value="{value}"{" selected" if value == mode else ""}>{label}</option>'
@@ -918,7 +928,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                  restart: Callable[[], None] | None, web_port: int | None,
                  change_web_port: Callable[[int], None] | None, display_zone: timezone | ZoneInfo,
                  camera_port: int | None, camera_online: bool, change_camera_port: Callable[[int], None] | None,
-                 pilot_camera_transport: str | None):
+                 pilot_camera_transport: str | None, tester_host: str | None = None):
     sessions: dict[str, tuple[float, str, str]] = {}
     staff_sessions: dict[str, tuple[float, str, str]] = {}
     login_attempts: list[float] = []
@@ -1105,7 +1115,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             elif pilot_camera_transport:
                 listener = f"Camera listener: {pilot_camera_transport.upper()} on port {camera_port}."
             hint = help_tip("camera-post-path", "Camera POST path", "Combine the server address and camera listener port with the POST path in this table. Configure HTTP POST in AXIS License Plate Verifier. The source camera uses the authentication shown in its row.")
-            content = f'<p>{listener} {hint}</p>{camera_table(rows, camera_selection)}{editor}'
+            tester_available = camera_online and pilot_camera_transport == "https"
+            content = f'<p>{listener} {hint}</p>{camera_table(rows, camera_selection, csrf, tester_available=tester_available)}{editor}'
             actions = '<a class="camera-add" href="/admin?section=axis-cameras&amp;camera=#camera-editor">Add camera</a>'
         elif section == "registered-vehicles":
             refresh = registered_refresh_form(store, csrf, zone, draft=refresh_draft, notice=refresh_notice)
@@ -1271,7 +1282,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
 
     def alarm_page(csrf: str, selected: str | None, *, draft: dict[str, str] | None = None,
                    message: str = "", status: int = 200, view: str = "rules", smtp_draft: dict | None = None) -> HTMLResponse:
-        cameras = store.cameras()
+        cameras = [camera for camera in store.cameras() if camera["id"] != TESTER_CAMERA]
         rules, recent = store.alarm_overview()
         stored_zone = store.setting("display_timezone")
         zone = ZoneInfo(stored_zone) if stored_zone else display_zone
@@ -1521,6 +1532,21 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             return dashboard(csrf, str(exc), 409, section="retention")
         return dashboard(csrf, f"Purged {passages} passages and {photos} photos.", section="retention")
 
+    @app.post("/admin/tester/download")
+    async def download_tester(request: Request):
+        csrf, _ = await authorized_form(request)
+        if not camera_online or pilot_camera_transport != "https" or request.url.scheme != "https":
+            return dashboard(csrf, "Download Tester requires staff HTTPS and an enabled HTTPS camera listener.", 400, section="axis-cameras")
+        try:
+            uri = tester_uri(tester_host or request.url.hostname, camera_port)
+            data = await run_in_threadpool(build_tester_bundle, store.database.parent, uri)
+        except (OSError, ValueError) as exc:
+            record_event(store.database.parent, "request.failed", "admin", level="error", error=exc, route="admin")
+            return dashboard(csrf, "The Tester download could not be created. Check the complete package, data-folder permissions and server DNS name.", 500, section="axis-cameras")
+        await run_in_threadpool(store.record_admin_activity, "Paired Tester sender downloaded")
+        return Response(data, media_type="application/zip", headers={"Content-Disposition": 'attachment; filename="PlateLog-Tester.zip"',
+            "Cache-Control": "no-store", "Pragma": "no-cache"})
+
     @app.post("/admin/cameras")
     async def save_camera(request: Request):
         csrf, fields = await authorized_form(request)
@@ -1533,6 +1559,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             error = CameraFormError(camera_id, mode, username, message, password_invalid)
             return dashboard(csrf, status=400, camera_error=error)
 
+        if camera_id == TESTER_CAMERA:
+            return reject("Tester is a built-in camera. It stays enabled and cannot be deleted or reconfigured.")
         if not re.fullmatch(CAMERA_ID_PATTERN, camera_id) or camera_id in CAMERAS:
             return reject("Use a unique camera ID with lowercase letters, digits, dashes or underscores.")
         if mode not in CAMERA_AUTH_LABELS:
@@ -1740,6 +1768,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
     require_register, register_sign_out_form = admin_routes(
         app, store, persistent, allow_http_admin, restart, web_port, change_web_port, display_zone,
         camera_port, camera_online, change_camera_port, pilot_camera_transport,
+        tester_host=allowed_host if allowed_host != "*" else None,
     )
     signed_in = [Depends(require_register)]
 

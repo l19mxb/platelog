@@ -27,12 +27,14 @@ APP_FILES = (
     "platelog/daily_csv.py", "platelog/import_review.py", "platelog/preview.py", "platelog/receiver.py",
     "platelog/register_stats.py", "platelog/registered_refresh.py", "platelog/simulator.py", "platelog/store.py",
     "platelog/vehicle_import.py",
+    "platelog/tester.py",
     "platelog/fixtures/entry.jpg", "platelog/fixtures/exit.jpg",
     "tests/test_alarms.py", "tests/test_audible.py", "tests/test_receiver.py", "tests/test_registered_vehicles.py", "tests/test_smtp.py",
     "tests/test_passage_history.py",
     "tests/test_diagnostics.py",
     "tests/test_certificate_setup.py", "tests/certificate_setup_cases.ps1",
     "tests/test_axis_sender.py",
+    "tests/test_tester.py",
 )
 VENDOR_FILES = (
     ("python-3.13.17-amd64.exe", "Python", "3.13.17",

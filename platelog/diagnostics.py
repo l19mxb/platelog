@@ -404,6 +404,8 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
             config["audible_alerts"] = {key: sounds[key] for key in ("registered", "unregistered")
                                         if isinstance(sounds, dict) and type(sounds.get(key)) is bool}
             config["cameras"] = []
+            config["tester"] = {"built_in": True, "enabled": True, "alarm_actions": False,
+                                "paired": (directory / "tester-credentials.json").is_file()}
             if "camera_settings" in names:
                 for row in db.execute("SELECT id,mode,(length(username)>0 AND length(verifier)>0) AS credential_set FROM camera_settings ORDER BY id LIMIT 1000"):
                     config["cameras"].append({"camera_ref": sink(directory).camera_ref(row["id"]),
