@@ -1,0 +1,152 @@
+#Requires -Version 5.1
+# Shared sender logic. Loading this file sends no requests and changes no settings.
+
+function Get-AxisSenderUri([string]$Value) {
+    $target = $null
+    if (![uri]::TryCreate($Value.Trim(),[UriKind]::Absolute,[ref]$target) -or
+        $target.Scheme -notin 'http','https' -or $target.UserInfo -or $target.Query -or $target.Fragment -or
+        $target.AbsolutePath -notmatch '/api/axis/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/events$') {
+        throw 'Copy the complete camera POST URL from Admin > Axis cameras, for example https://server:8766/api/axis/entry/events. Supply credentials separately.'
+    }
+    return $target
+}
+
+function Read-AxisSenderJpeg([string]$Path) {
+    $resolved = (Resolve-Path -LiteralPath $Path -ErrorAction Stop).ProviderPath
+    if ([IO.Path]::GetExtension($resolved).ToLowerInvariant() -notin '.jpg','.jpeg') { throw 'Choose a JPEG image (.jpg or .jpeg).' }
+    $file = [IO.File]::Open($resolved,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+    try {
+        if ($file.Length -lt 1 -or $file.Length -gt 3MB) { throw 'Choose a JPEG no larger than 3 MB.' }
+        $bytes = [byte[]]::new([int]$file.Length)
+        $position = 0
+        while ($position -lt $bytes.Length) {
+            $read = $file.Read($bytes,$position,$bytes.Length-$position)
+            if (!$read) { throw 'The selected image could not be read completely.' }
+            $position += $read
+        }
+    } finally { $file.Dispose() }
+    Add-Type -AssemblyName System.Drawing
+    $stream = [IO.MemoryStream]::new($bytes,$false)
+    $image = $null
+    try {
+        $image = [Drawing.Image]::FromStream($stream,$true,$true)
+        if ($image.RawFormat.Guid -ne [Drawing.Imaging.ImageFormat]::Jpeg.Guid) { throw 'The selected file is not a JPEG image.' }
+        if ([long]$image.Width*$image.Height -gt 12000000) { throw 'Choose a JPEG no larger than 12 megapixels.' }
+        return [pscustomobject]@{Path=$resolved;Bytes=$bytes;Width=$image.Width;Height=$image.Height}
+    } catch {
+        if ($_.Exception.Message -like 'Choose *' -or $_.Exception.Message -like 'The selected *') { throw }
+        throw 'The selected file is not a readable JPEG image.'
+    } finally { if ($image) { $image.Dispose() }; $stream.Dispose() }
+}
+
+function New-AxisSenderPayload {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Registration,[string]$Make='',[string]$Model='',[string]$Colour='',
+          [DateTimeOffset]$Timestamp=[DateTimeOffset]::Now,[string]$ImagePath='',
+          [string]$CarId=('sim-'+[Guid]::NewGuid().ToString('N')),
+          [string]$PacketCounter=([DateTime]::UtcNow.Ticks.ToString([Globalization.CultureInfo]::InvariantCulture)))
+    $plate = [regex]::Replace($Registration.Normalize([Text.NormalizationForm]::FormKC).ToUpperInvariant(),'[\s-]+','')
+    if ($plate -notmatch '^[A-Z0-9]{1,24}$') { throw 'Enter a registration of 1-24 letters or numbers. Spaces and hyphens are removed.' }
+    foreach ($item in @($Make,$Model,$Colour)) {
+        if ($item.Length -gt 128 -or $item -match '[\x00-\x1f\x7f]') { throw 'Make, model and colour must be 128 characters or fewer, without control characters.' }
+    }
+    if ($CarId.Length -gt 128 -or !$CarId -or $PacketCounter -notmatch '^\d{1,18}$') { throw 'Invalid simulated track identifier or packet counter.' }
+    $milliseconds = $Timestamp.ToUnixTimeMilliseconds()
+    if ($milliseconds -lt 0) { throw 'Choose a timestamp on or after 1 January 1970.' }
+    $photo = $null
+    if ($ImagePath) { $photo = Read-AxisSenderJpeg $ImagePath }
+    $event = [ordered]@{
+        packetCounter=$PacketCounter;capture_timestamp=[string]$milliseconds;frame_timestamp=[string]$milliseconds
+        capture_ts=([string]$milliseconds+'000000')
+        datetime=$Timestamp.ToString('yyyyMMdd HHmmssfff',[Globalization.CultureInfo]::InvariantCulture)
+        plateText=$plate;plateUnicode=$plate;plateUTF8=$plate;plateASCII=$plate
+        plateCountry='AUS';'plateISO3166-2'='AU-NSW';plateType='(null)';plateRegion='NSW';plateRegionCode='NSW'
+        plateList='';plateListMode='';plateListDescription='';plateConfidence='0.950000'
+        carState='new';roiID='1';geotag=[ordered]@{lat=0.0;lon=0.0}
+        imageType='plate';plateImageType='jpeg';plateImageSize=$(if($photo){[string]$photo.Bytes.Length}else{'0'})
+        carMoveDirection='in';timeProcessing='0';plateCoordinates=@(0,0,0,0);plateCoordinatesRelative=@(0,0,0,0)
+        carID=$CarId;GEOtarget='Camera';imagesURI=@();ImageArray=@()
+        imageFile='';imageFile2='';profileID='1'
+        vehicle_info=[ordered]@{view='front';type='CAR';make=$Make.Trim();model=$Model.Trim();color=$Colour.Trim()}
+        camera_info=[ordered]@{SerialNumber='020000000001';ProdShortName='AXIS Q1700-LE';IPAddress='192.0.2.1';MACAddress='020000000001'}
+        sensorProviderID='192.0.2.1'
+    }
+    if ($photo) {
+        $event.ImageArray=@([ordered]@{ImageType='';ImageFormat='jpg';BinaryImage=[Convert]::ToBase64String($photo.Bytes)})
+        $event.imageFile='localdata/images/simulated.jpg';$event.imageFile2=$event.imageFile
+    }
+    $json = $event | ConvertTo-Json -Depth 8 -Compress
+    $escaped = ($plate.ToCharArray() | ForEach-Object { '\u{0:X4}' -f [int]$_ }) -join ''
+    foreach ($field in 'plateText','plateUnicode') { $json=$json.Replace(('"{0}":"{1}"' -f $field,$plate),('"{0}":"{1}"' -f $field,$escaped)) }
+    $body = [Text.UTF8Encoding]::new($false).GetBytes($json)
+    if ($body.Length -gt 13MB) { throw 'The event exceeds PlateLog''s 13 MB request limit.' }
+    return [pscustomobject]@{Event=$event;Json=$json;Body=$body;Registration=$plate;Timestamp=$Timestamp;Image=$photo}
+}
+
+function Get-AxisSenderPreview($Document,[switch]$FullImage) {
+    $copy = $Document.Json | ConvertFrom-Json
+    if (!$FullImage -and $copy.ImageArray.Count) { $copy.ImageArray[0].BinaryImage='[JPEG base64 hidden in this preview. Copy JSON / Save JSON includes the complete image.]' }
+    return ($copy | ConvertTo-Json -Depth 8)
+}
+
+function Get-AxisSenderRandomVehicle {
+    $fleet = @(
+        @('Subaru','WRX Sportswagon'),@('Toyota','Corolla'),@('Toyota','Hilux'),@('Ford','Ranger'),
+        @('Mazda','CX-5'),@('Honda','Civic'),@('Hyundai','i30'),@('Kia','Sportage'),@('Tesla','Model 3'),@('Volkswagen','Golf')
+    )
+    $vehicle = $fleet[(Get-Random -Minimum 0 -Maximum $fleet.Count)]
+    $letters = -join (1..3 | ForEach-Object { [char](Get-Random -Minimum 65 -Maximum 91) })
+    $colours = @('Black','White','Silver','Grey','Blue','Red','Green')
+    return [pscustomobject]@{Registration=($letters+(Get-Random -Minimum 0 -Maximum 1000).ToString('D3'));
+        Make=$vehicle[0];Model=$vehicle[1];Colour=$colours[(Get-Random -Minimum 0 -Maximum $colours.Count)];Timestamp=[DateTimeOffset]::Now}
+}
+
+function Start-AxisSenderPost {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Uri,[Parameter(Mandatory)]$Document,[pscredential]$Credential)
+    $target = Get-AxisSenderUri $Uri
+    if ($Credential -and $target.Scheme -ne 'https') { throw 'Use HTTPS when sending camera credentials.' }
+    if ($Credential -and $Credential.UserName.Contains(':')) { throw 'HTTP Basic usernames cannot contain a colon.' }
+    Add-Type -AssemblyName System.Net.Http
+    $handler = [Net.Http.HttpClientHandler]::new()
+    $handler.AllowAutoRedirect=$false;$handler.UseDefaultCredentials=$false;$handler.UseCookies=$false
+    $client = [Net.Http.HttpClient]::new($handler,$true)
+    $client.Timeout=[TimeSpan]::FromSeconds(20);$client.MaxResponseContentBufferSize=65536
+    $request = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Post,$target)
+    $cancel = [Threading.CancellationTokenSource]::new()
+    try {
+        $request.Headers.ExpectContinue=$false
+        $request.Content=[Net.Http.ByteArrayContent]::new([byte[]]$Document.Body)
+        $request.Content.Headers.ContentType=[Net.Http.Headers.MediaTypeHeaderValue]::new('application/json')
+        $request.Content.Headers.ContentType.CharSet='utf-8'
+        if ($Credential) {
+            $pair = $Credential.UserName+':'+$Credential.GetNetworkCredential().Password
+            $bytes = [Text.Encoding]::UTF8.GetBytes($pair)
+            try { $encoded=[Convert]::ToBase64String($bytes) } finally { [Array]::Clear($bytes,0,$bytes.Length);$pair=$null }
+            $request.Headers.Authorization=[Net.Http.Headers.AuthenticationHeaderValue]::new('Basic',$encoded)
+            $encoded=$null
+        }
+        $task=$client.SendAsync($request,[Net.Http.HttpCompletionOption]::ResponseContentRead,$cancel.Token)
+        return [pscustomobject]@{Task=$task;Client=$client;Request=$request;Cancellation=$cancel;Document=$Document;Disposed=$false}
+    } catch { $request.Dispose();$client.Dispose();$cancel.Dispose();throw }
+}
+
+function Get-AxisSenderPostResult($Operation) {
+    if (!$Operation.Task.IsCompleted) { throw 'The request is still running.' }
+    $response = $Operation.Task.GetAwaiter().GetResult()
+    try {
+        $raw=$response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+        $parsed=$null
+        try { $parsed=$raw | ConvertFrom-Json -ErrorAction Stop } catch { }
+        $recognised=$parsed -and $parsed.PSObject.Properties['passage_id'] -and $parsed.PSObject.Properties['packet_id'] -and $parsed.PSObject.Properties['duplicate']
+        return [pscustomobject]@{Status=[int]$response.StatusCode;Accepted=([int]$response.StatusCode -eq 200 -and [bool]$recognised);
+            Response=$raw;Parsed=$parsed;Registration=$Operation.Document.Registration}
+    } finally { $response.Dispose() }
+}
+
+function Close-AxisSenderPost($Operation) {
+    if ($Operation -and !$Operation.Disposed) {
+        if (!$Operation.Task.IsCompleted) { $Operation.Cancellation.Cancel() }
+        $Operation.Request.Dispose();$Operation.Client.Dispose();$Operation.Cancellation.Dispose();$Operation.Disposed=$true
+    }
+}

@@ -25,6 +25,16 @@ Open **Admin → Diagnostics**, choose **Last 24 hours**, **Last 2 days**, **Las
 
 The bundle includes runtime versions, safe configuration summaries, event counts, job outcomes and structured errors with code locations. It excludes passwords, number plates, photos, raw payloads, addresses and file paths. Detailed logs start with this version and retain up to **30 days or 8 MiB**, whichever is reached first. **All** includes available retained history; the bundle reports unreadable or limited input. If the web page cannot start, use the [offline diagnostics command](IT-COMMANDS.md#download-diagnostics).
 
+## PowerShell GUI test sender
+
+On Windows, double-click [Start-AxisSender.cmd](examples/Start-AxisSender.cmd) from a local checkout or extracted sender ZIP. It requires **Windows PowerShell 5.1**, with **no Administrator access or Python installation**.
+
+Copy the camera POST URL from **Admin → Axis cameras**. Enter a rego, make, model and colour, or select **Random vehicle**. The timestamp defaults to **now at send time**; a manual date/time is also available. Optionally choose a JPEG, inspect the JSON and select **Send event**. Camera credentials are separate from staff/Admin sign-in. [Sender instructions](examples/AXIS-SENDER.txt)
+
+The sender uses the supplied AXIS Q1700-LE JSON structure and embeds the selected photo. Copy/Save includes the full image; credentials are excluded. HTTPS certificate validation stays enabled. There are no automatic retries. Use a test receiver or account for any enabled live alarm rules before sending simulated passages.
+
+![PowerShell sender with vehicle fields, image picker, timestamp and JSON preview](docs/images/axis-sender.png)
+
 ## Quick start
 
 The browser demo uses simulated captures to show vehicle photos, live plate search, date and time filters, Excel export with photos, and password-protected application settings.

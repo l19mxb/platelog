@@ -18,7 +18,9 @@ APP_FILES = (
     "deploy/pilot/Start-PlateLog.ps1",
     "docs/images/register.png", "docs/images/register-search.png", "docs/images/demo-l19mxb.jpg",
     "docs/images/admin-csv-folder.png",
+    "docs/images/axis-sender.png",
     "examples/Send-AxisEvent.ps1",
+    "examples/Start-AxisSender.ps1", "examples/AxisSender.Core.ps1", "examples/Start-AxisSender.cmd", "examples/AXIS-SENDER.txt",
     "deploy/windows/PlateLog.xml", "platelog/__init__.py", "platelog/__main__.py",
     "platelog/admin_ui.py", "platelog/alarm_admin.py", "platelog/alarms.py", "platelog/audible.py", "platelog/axis.py", "platelog/credentials.py",
     "platelog/email_alerts.py", "platelog/diagnostics.py",
@@ -30,6 +32,7 @@ APP_FILES = (
     "tests/test_passage_history.py",
     "tests/test_diagnostics.py",
     "tests/test_certificate_setup.py", "tests/certificate_setup_cases.ps1",
+    "tests/test_axis_sender.py",
 )
 VENDOR_FILES = (
     ("python-3.13.17-amd64.exe", "Python", "3.13.17",

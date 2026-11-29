@@ -1,0 +1,47 @@
+PlateLog AXIS event sender
+=========================
+
+Windows PowerShell 5.1 GUI. No installation, Administrator access or Python is needed.
+
+1. Extract the sender ZIP to a folder.
+2. Double-click Start-AxisSender.cmd.
+3. Copy the camera POST URL from PlateLog Admin > Axis cameras.
+   Example: https://platelog.example.internal:8766/api/axis/entry/events
+4. Enable HTTP Basic only if that camera requires credentials. Use the CAMERA
+   username/password, which are separate from Windows and website sign-in.
+5. Enter a rego, make, model and colour, or select Random vehicle.
+6. Optionally choose a JPEG (maximum 3 MB and 12 megapixels).
+7. Select Preview payload, then Send event. See the Response tab for the outcome.
+
+Current time is the default and is refreshed immediately before every send.
+Untick it to choose a historical timestamp in this PC's Windows time zone.
+The payload sends UTC epoch milliseconds. Every Send creates a new simulated
+camera track and counter so repeated tests become separate vehicle passages.
+
+Random vehicle fills the vehicle fields and current timestamp. It sends nothing.
+PlateLog determines registered/unregistered status from its imported vehicle list.
+L19MXB / Subaru / WRX Sportswagon / Black is the initial demo entry.
+
+The payload follows the supplied Q1700-LE JSON structure, including vehicle_info
+and an optional JPEG in ImageArray.BinaryImage. Source camera metadata uses the
+documentation address 192.0.2.1. It sends a New event; PlateLog keeps direction
+unknown until a subsequent Axis Update/Lost event, as for a real camera.
+
+The preview hides the long image data by default. Tick Show full image base64
+to see it. Copy JSON and Save JSON always contain the complete actual image.
+Saved payloads contain the selected photo; keep personal images out of public Git.
+Camera credentials are never included in the JSON or saved to disk.
+
+HTTPS uses normal Windows certificate trust. Use the certificate's DNS name and
+IT's workstation certificate setup if trust is missing. No certificate-validation
+bypass is provided. Sending credentials requires HTTPS. Redirects are not followed.
+
+Test events can activate enabled live alarm rules. Send only to your intended
+test receiver. There are no automatic retries. If a send times out or is cancelled,
+delivery may already have occurred: check PlateLog before sending a new passage.
+
+To start from a console, run in the extracted folder:
+  powershell.exe -NoProfile -STA -ExecutionPolicy RemoteSigned -File .\Start-AxisSender.ps1
+
+The older Send-AxisEvent.ps1 remains available for command-line captured-payload
+replay. This GUI builds editable sample vehicle data and sends one fresh event.

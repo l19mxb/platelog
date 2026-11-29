@@ -1,0 +1,208 @@
+#Requires -Version 5.1
+[CmdletBinding()]
+param(
+    [string]$Uri='https://platelog.example.internal:8766/api/axis/entry/events',
+    [switch]$NoShow,
+    [string]$RenderPath
+)
+$ErrorActionPreference='Stop'
+if ($env:OS -ne 'Windows_NT') { throw 'The sender GUI requires Windows.' }
+if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Start with Windows PowerShell: powershell.exe -NoProfile -STA -ExecutionPolicy RemoteSigned -File "Start-AxisSender.ps1"' }
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+. (Join-Path $PSScriptRoot 'AxisSender.Core.ps1')
+[Windows.Forms.Application]::EnableVisualStyles()
+
+function New-AxisSenderLabel([string]$Text) {
+    $label=[Windows.Forms.Label]::new();$label.Text=$Text;$label.AutoSize=$true;$label.Anchor='Left';$label.Margin=[Windows.Forms.Padding]::new(0,7,8,4)
+    return $label
+}
+function New-AxisSenderText([string]$Text='') {
+    $box=[Windows.Forms.TextBox]::new();$box.Text=$Text;$box.Dock='Fill';$box.Margin=[Windows.Forms.Padding]::new(0,4,0,4)
+    return $box
+}
+function Add-AxisSenderRow($Table,[string]$Label,$Control,[int]$Row) {
+    $Table.Controls.Add((New-AxisSenderLabel $Label),0,$Row);$Table.Controls.Add($Control,1,$Row)
+}
+function Set-AxisSenderStatus([string]$Text,[switch]$ErrorStatus) {
+    $script:AxisSenderUi.Status.Text=$Text
+    $script:AxisSenderUi.Status.ForeColor=$(if($ErrorStatus){[Drawing.Color]::Firebrick}else{[Drawing.Color]::FromArgb(29,68,89)})
+}
+function Update-AxisSenderPreview {
+    $ui=$script:AxisSenderUi
+    if (!$ui.Document) { return }
+    $ui.Preview.Text=Get-AxisSenderPreview $ui.Document -FullImage:$ui.FullImage.Checked
+    $imageText=$(if($ui.Document.Image){'{0:N0} image bytes' -f $ui.Document.Image.Bytes.Length}else{'no image'})
+    $ui.PreviewNote.Text=('AXIS JSON | {0:N0} UTF-8 bytes | {1}. Copy / Save includes the full image.' -f $ui.Document.Body.Length,$imageText)
+}
+function New-AxisSenderFormDocument {
+    $ui=$script:AxisSenderUi
+    if ($ui.Now.Checked) { $when=[DateTimeOffset]::Now }
+    else {
+        $local=[DateTime]::SpecifyKind($ui.Timestamp.Value,[DateTimeKind]::Unspecified)
+        if ([TimeZoneInfo]::Local.IsInvalidTime($local)) { throw 'This local time is skipped by daylight saving. Choose another time.' }
+        if ([TimeZoneInfo]::Local.IsAmbiguousTime($local)) { throw 'This local time occurs twice during daylight saving. Use Now or choose an unambiguous time.' }
+        $when=[DateTimeOffset]::new($local,[TimeZoneInfo]::Local.GetUtcOffset($local))
+    }
+    $ui.Document=New-AxisSenderPayload -Registration $ui.Registration.Text -Make $ui.Make.Text -Model $ui.Model.Text `
+        -Colour $ui.Colour.Text -Timestamp $when -ImagePath $ui.ImagePath
+    Update-AxisSenderPreview
+    return $ui.Document
+}
+function Set-AxisSenderBusy([bool]$Busy) {
+    $ui=$script:AxisSenderUi
+    $ui.Connection.Enabled=!$Busy;$ui.Vehicle.Enabled=!$Busy;$ui.Random.Enabled=!$Busy
+    $ui.Build.Enabled=!$Busy;$ui.Send.Enabled=!$Busy;$ui.FullImage.Enabled=!$Busy;$ui.Cancel.Enabled=$Busy
+}
+function Set-AxisSenderRandomFields {
+    $u=$script:AxisSenderUi;$v=Get-AxisSenderRandomVehicle
+    $u.Registration.Text=$v.Registration;$u.Make.Text=$v.Make;$u.Model.Text=$v.Model;$u.Colour.Text=$v.Colour
+    $u.Now.Checked=$true;$u.Timestamp.Value=[DateTime]::Now;$u.Document=$null
+    Set-AxisSenderStatus 'Random sample filled. Preview or edit it, then Send.'
+}
+function New-AxisSenderWindow([string]$ReceiverUri) {
+    $ui=[pscustomobject]@{Form=$null;Document=$null;Operation=$null;ImagePath='';LastClock='';Fields=@{}}
+    $script:AxisSenderUi=$ui
+    $form=[Windows.Forms.Form]::new();$ui.Form=$form
+    $form.Text='PlateLog - AXIS event sender';$form.StartPosition='CenterScreen';$form.Size=[Drawing.Size]::new(1080,858)
+    $form.MinimumSize=[Drawing.Size]::new(920,800);$form.Font=[Drawing.Font]::new('Segoe UI',9.5);$form.AutoScaleMode='Dpi'
+    $form.BackColor=[Drawing.Color]::FromArgb(244,247,250)
+    $tips=[Windows.Forms.ToolTip]::new();$tips.AutoPopDelay=15000;$tips.InitialDelay=400;$ui|Add-Member Tips $tips
+    $root=[Windows.Forms.TableLayoutPanel]::new();$root.Dock='Fill';$root.Padding=[Windows.Forms.Padding]::new(16);$root.ColumnCount=1;$root.RowCount=4
+    foreach($style in @([Windows.Forms.RowStyle]::new('Absolute',54),[Windows.Forms.RowStyle]::new('Absolute',180),[Windows.Forms.RowStyle]::new('Percent',100),[Windows.Forms.RowStyle]::new('Absolute',110))){[void]$root.RowStyles.Add($style)}
+    $form.Controls.Add($root)
+    $heading=[Windows.Forms.Label]::new();$heading.Dock='Fill';$heading.Text="AXIS event sender`nBuild a simulated vehicle pass, inspect the JSON, then send it to PlateLog."
+    $heading.Font=[Drawing.Font]::new('Segoe UI',11);$heading.ForeColor=[Drawing.Color]::FromArgb(29,68,89);$root.Controls.Add($heading,0,0)
+    $connection=[Windows.Forms.GroupBox]::new();$connection.Text='Camera receiver';$connection.Dock='Fill';$connection.Padding=[Windows.Forms.Padding]::new(12,20,12,8);$ui|Add-Member Connection $connection
+    $grid=[Windows.Forms.TableLayoutPanel]::new();$grid.Dock='Fill';$grid.ColumnCount=4;$grid.RowCount=4
+    foreach($style in @([Windows.Forms.ColumnStyle]::new('Absolute',106),[Windows.Forms.ColumnStyle]::new('Percent',50),[Windows.Forms.ColumnStyle]::new('Absolute',94),[Windows.Forms.ColumnStyle]::new('Percent',50))){[void]$grid.ColumnStyles.Add($style)}
+    $url=New-AxisSenderText $ReceiverUri;$ui|Add-Member Url $url
+    $grid.Controls.Add((New-AxisSenderLabel 'Camera URL'),0,0);$grid.Controls.Add($url,1,0);$grid.SetColumnSpan($url,3)
+    $tips.SetToolTip($url,'Copy the camera POST URL from Admin > Axis cameras. Use the camera listener (8766 by default), not the staff website port.')
+    $basic=[Windows.Forms.CheckBox]::new();$basic.Text='Use HTTP Basic camera credentials';$basic.AutoSize=$true;$basic.Anchor='Left';$ui|Add-Member Basic $basic;$grid.Controls.Add($basic,0,1);$grid.SetColumnSpan($basic,4)
+    $grid.Controls.Add((New-AxisSenderLabel 'Username'),0,2);$user=New-AxisSenderText;$ui|Add-Member User $user;$grid.Controls.Add($user,1,2)
+    $grid.Controls.Add((New-AxisSenderLabel 'Password'),2,2);$password=New-AxisSenderText;$password.UseSystemPasswordChar=$true;$ui|Add-Member Password $password;$grid.Controls.Add($password,3,2)
+    $user.Enabled=$false;$password.Enabled=$false
+    $tips.SetToolTip($basic,'Enable if this camera is configured for HTTP Basic in PlateLog. Credentials require HTTPS and are never saved or included in the JSON.')
+    $tips.SetToolTip($user,'Camera username from Admin > Axis cameras. This is separate from Windows, staff and website Admin sign-in.')
+    $note=New-AxisSenderLabel 'Camera credentials only. HTTPS uses normal Windows certificate trust.';$grid.Controls.Add($note,0,3);$grid.SetColumnSpan($note,4)
+    $connection.Controls.Add($grid);$root.Controls.Add($connection,0,1)
+    $body=[Windows.Forms.TableLayoutPanel]::new();$body.Dock='Fill';$body.ColumnCount=2;$body.RowCount=1
+    [void]$body.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Absolute',390));[void]$body.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100))
+    $vehicle=[Windows.Forms.GroupBox]::new();$vehicle.Text='Vehicle pass';$vehicle.Dock='Fill';$vehicle.Padding=[Windows.Forms.Padding]::new(12,24,12,12);$vehicle.Margin=[Windows.Forms.Padding]::new(0,8,12,0);$ui|Add-Member Vehicle $vehicle
+    $fields=[Windows.Forms.TableLayoutPanel]::new();$fields.Dock='Fill';$fields.ColumnCount=2;$fields.RowCount=9
+    [void]$fields.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Absolute',92));[void]$fields.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100))
+    foreach($item in @(@('Registration','L19MXB'),@('Make','Subaru'),@('Model','WRX Sportswagon'),@('Colour','Black'))){
+        $control=New-AxisSenderText $item[1];$ui|Add-Member $item[0] $control;$ui.Fields[$item[0]]=$control
+        Add-AxisSenderRow $fields $item[0] $control ($ui.Fields.Count-1)
+    }
+    $ui.Registration.CharacterCasing='Upper';$ui.Registration.MaxLength=32
+    foreach($control in @($ui.Make,$ui.Model,$ui.Colour)){$control.MaxLength=128}
+    $tips.SetToolTip($ui.Registration,'Required. Spaces and hyphens are removed. Registered/unregistered status is determined by PlateLog''s imported vehicle list, not this sender.')
+    $now=[Windows.Forms.CheckBox]::new();$now.Text='Use current time when sending';$now.Checked=$true;$now.AutoSize=$true;$ui|Add-Member Now $now
+    $fields.Controls.Add($now,0,4);$fields.SetColumnSpan($now,2)
+    $picker=[Windows.Forms.DateTimePicker]::new();$picker.Format='Custom';$picker.CustomFormat='yyyy-MM-dd HH:mm:ss';$picker.ShowUpDown=$true;$picker.Dock='Fill';$picker.Enabled=$false;$picker.MinDate=[datetime]'1970-01-01';$ui|Add-Member Timestamp $picker
+    Add-AxisSenderRow $fields 'Timestamp' $picker 5
+    $tips.SetToolTip($picker,'Windows local time. The payload sends UTC epoch milliseconds. Turn off current time to send a historical event.')
+    $zone=New-AxisSenderLabel ('Windows local: '+[TimeZoneInfo]::Local.Id+' (UTC'+[DateTimeOffset]::Now.ToString('zzz')+')');$zone.MaximumSize=[Drawing.Size]::new(340,0);$fields.Controls.Add($zone,0,6);$fields.SetColumnSpan($zone,2)
+    $imagePanel=[Windows.Forms.TableLayoutPanel]::new();$imagePanel.Dock='Fill';$imagePanel.ColumnCount=2;$imagePanel.RowCount=3
+    [void]$imagePanel.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Absolute',124));[void]$imagePanel.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100))
+    $picture=[Windows.Forms.PictureBox]::new();$picture.Dock='Fill';$picture.SizeMode='Zoom';$picture.BackColor=[Drawing.Color]::FromArgb(225,232,238);$picture.MinimumSize=[Drawing.Size]::new(110,82);$ui|Add-Member Picture $picture
+    $imagePanel.Controls.Add($picture,0,0);$imagePanel.SetRowSpan($picture,3)
+    $imageName=New-AxisSenderLabel 'No image selected';$imageName.MaximumSize=[Drawing.Size]::new(200,0);$ui|Add-Member ImageName $imageName;$imagePanel.Controls.Add($imageName,1,0)
+    $browse=[Windows.Forms.Button]::new();$browse.Text='Choose JPEG...';$browse.AutoSize=$true;$ui|Add-Member Browse $browse;$imagePanel.Controls.Add($browse,1,1)
+    $clear=[Windows.Forms.Button]::new();$clear.Text='Remove image';$clear.AutoSize=$true;$ui|Add-Member Clear $clear;$imagePanel.Controls.Add($clear,1,2)
+    $tips.SetToolTip($browse,'Optional JPEG: maximum 3 MB and 12 megapixels. The original image bytes are embedded in ImageArray.BinaryImage; PlateLog never fetches an image URL.')
+    $fields.Controls.Add($imagePanel,0,7);$fields.SetColumnSpan($imagePanel,2)
+    $info=New-AxisSenderLabel 'Each Send starts a new simulated passage. Image selection is optional.';$info.MaximumSize=[Drawing.Size]::new(340,0);$fields.Controls.Add($info,0,8);$fields.SetColumnSpan($info,2)
+    $vehicle.Controls.Add($fields);$body.Controls.Add($vehicle,0,0)
+    $right=[Windows.Forms.TableLayoutPanel]::new();$right.Dock='Fill';$right.ColumnCount=1;$right.RowCount=3;$right.Margin=[Windows.Forms.Padding]::new(0,8,0,0)
+    [void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',26));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',100));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',42))
+    $full=[Windows.Forms.CheckBox]::new();$full.Text='Show full image base64 in preview';$full.AutoSize=$true;$ui|Add-Member FullImage $full;$right.Controls.Add($full,0,0)
+    $tabs=[Windows.Forms.TabControl]::new();$tabs.Dock='Fill';$ui|Add-Member Tabs $tabs
+    foreach($tabName in @('Payload','Response')){
+        $tab=[Windows.Forms.TabPage]::new($tabName);$text=[Windows.Forms.TextBox]::new();$text.Multiline=$true;$text.ReadOnly=$true;$text.ScrollBars='Both';$text.WordWrap=$false;$text.Dock='Fill';$text.Font=[Drawing.Font]::new('Consolas',9)
+        $tab.Controls.Add($text);$tabs.TabPages.Add($tab);$ui|Add-Member $(if($tabName-eq'Payload'){'Preview'}else{'Response'}) $text
+    }
+    $right.Controls.Add($tabs,0,1);$previewNote=New-AxisSenderLabel 'Preview the payload before sending.';$previewNote.MaximumSize=[Drawing.Size]::new(580,0);$ui|Add-Member PreviewNote $previewNote;$right.Controls.Add($previewNote,0,2)
+    $body.Controls.Add($right,1,0);$root.Controls.Add($body,0,2)
+    $footer=[Windows.Forms.TableLayoutPanel]::new();$footer.Dock='Fill';$footer.ColumnCount=1;$footer.RowCount=3
+    foreach($style in @([Windows.Forms.RowStyle]::new('Absolute',44),[Windows.Forms.RowStyle]::new('Absolute',28),[Windows.Forms.RowStyle]::new('Percent',100))){[void]$footer.RowStyles.Add($style)}
+    $buttons=[Windows.Forms.FlowLayoutPanel]::new();$buttons.Dock='Fill';$buttons.WrapContents=$false;$buttons.AutoSize=$true
+    foreach($item in @(@('Random','Random vehicle'),@('Build','Preview payload'),@('Copy','Copy JSON'),@('Save','Save JSON...'),@('Send','Send event'),@('Cancel','Cancel send'))){
+        $button=[Windows.Forms.Button]::new();$button.Text=$item[1];$button.AutoSize=$true;$button.Padding=[Windows.Forms.Padding]::new(9,4,9,4);$ui|Add-Member $item[0] $button;$buttons.Controls.Add($button)
+    }
+    $ui.Send.BackColor=[Drawing.Color]::FromArgb(29,87,132);$ui.Send.ForeColor=[Drawing.Color]::White;$ui.Send.FlatStyle='Flat';$ui.Cancel.Enabled=$false
+    $tips.SetToolTip($ui.Random,'Fills a random registration, matching make/model, colour and current timestamp. Edit any field before sending. This button sends nothing.')
+    $tips.SetToolTip($ui.Send,'Send one simulated AXIS event. Enabled live alarm rules in PlateLog can run for test events. There are no automatic retries.')
+    $tips.SetToolTip($ui.Copy,'Copy the full JSON, including the image if selected. Camera credentials are never included.')
+    $footer.Controls.Add($buttons,0,0);$status=New-AxisSenderLabel 'Ready. No event has been sent.';$status.MaximumSize=[Drawing.Size]::new(1000,0);$ui|Add-Member Status $status;$footer.Controls.Add($status,0,1)
+    $clock=New-AxisSenderLabel ('PC clock: '+[DateTimeOffset]::Now.ToString('yyyy-MM-dd HH:mm:ss zzz'));$ui|Add-Member Clock $clock;$footer.Controls.Add($clock,0,2);$root.Controls.Add($footer,0,3)
+    $basic.Add_CheckedChanged({$u=$script:AxisSenderUi;$u.User.Enabled=$u.Basic.Checked;$u.Password.Enabled=$u.Basic.Checked})
+    $now.Add_CheckedChanged({$u=$script:AxisSenderUi;$u.Timestamp.Enabled=!$u.Now.Checked})
+    foreach($fieldControl in @($ui.Registration,$ui.Make,$ui.Model,$ui.Colour)){
+        $fieldControl.Add_TextChanged({$u=$script:AxisSenderUi;if(!$u.Operation){$u.Document=$null;$u.PreviewNote.Text='Details changed. Preview or Send to build the updated payload.'}})
+    }
+    $now.Add_CheckedChanged({$script:AxisSenderUi.Document=$null})
+    $picker.Add_ValueChanged({$u=$script:AxisSenderUi;if(!$u.Now.Checked -and !$u.Operation){$u.Document=$null;$u.PreviewNote.Text='Timestamp changed. Preview or Send to build the updated payload.'}})
+    $full.Add_CheckedChanged({try{Update-AxisSenderPreview}catch{Set-AxisSenderStatus $_.Exception.Message -ErrorStatus}})
+    $ui.Random.Add_Click({Set-AxisSenderRandomFields})
+    $ui.Build.Add_Click({try{$null=New-AxisSenderFormDocument;$script:AxisSenderUi.Tabs.SelectedIndex=0;Set-AxisSenderStatus 'Preview ready. Current time will be refreshed on Send.'}catch{Set-AxisSenderStatus $_.Exception.Message -ErrorStatus}})
+    $ui.Copy.Add_Click({try{if(!$script:AxisSenderUi.Document){$null=New-AxisSenderFormDocument};[Windows.Forms.Clipboard]::SetText($script:AxisSenderUi.Document.Json);Set-AxisSenderStatus 'Full JSON copied; credentials are excluded.'}catch{Set-AxisSenderStatus $_.Exception.Message -ErrorStatus}})
+    $ui.Save.Add_Click({
+        $dialog=[Windows.Forms.SaveFileDialog]::new()
+        try{if(!$script:AxisSenderUi.Document){$null=New-AxisSenderFormDocument};$dialog.Filter='AXIS event JSON (*.json)|*.json';$dialog.FileName='axis-event-'+$script:AxisSenderUi.Document.Registration+'.json'
+            if($dialog.ShowDialog($script:AxisSenderUi.Form)-eq'OK'){[IO.File]::WriteAllBytes($dialog.FileName,$script:AxisSenderUi.Document.Body);Set-AxisSenderStatus 'Full JSON saved, including the selected image. Credentials are excluded.'}
+        }catch{Set-AxisSenderStatus $_.Exception.Message -ErrorStatus}finally{$dialog.Dispose()}
+    })
+    $browse.Add_Click({
+        $dialog=[Windows.Forms.OpenFileDialog]::new();$dialog.Filter='JPEG images (*.jpg;*.jpeg)|*.jpg;*.jpeg';$dialog.Title='Choose the vehicle image'
+        try{if($dialog.ShowDialog($script:AxisSenderUi.Form)-eq'OK'){
+            $photo=Read-AxisSenderJpeg $dialog.FileName;$stream=[IO.MemoryStream]::new($photo.Bytes,$false);$loaded=$null
+            try{$loaded=[Drawing.Image]::FromStream($stream);$copy=[Drawing.Bitmap]::new($loaded)}finally{if($loaded){$loaded.Dispose()};$stream.Dispose()}
+            $u=$script:AxisSenderUi;if($u.Picture.Image){$u.Picture.Image.Dispose()};$u.Picture.Image=$copy;$u.ImagePath=$photo.Path;$u.ImageName.Text=[IO.Path]::GetFileName($photo.Path)
+            $u.Tips.SetToolTip($u.ImageName,$photo.Path);$u.Document=$null;Set-AxisSenderStatus ('Image selected: {0} x {1}, {2:N0} bytes.' -f $photo.Width,$photo.Height,$photo.Bytes.Length)
+        }}catch{Set-AxisSenderStatus $_.Exception.Message -ErrorStatus}finally{$dialog.Dispose()}
+    })
+    $clear.Add_Click({$u=$script:AxisSenderUi;if($u.Picture.Image){$u.Picture.Image.Dispose();$u.Picture.Image=$null};$u.ImagePath='';$u.ImageName.Text='No image selected';$u.Document=$null;Set-AxisSenderStatus 'The next event will be sent without an image.'})
+    $ui.Send.Add_Click({
+        try{
+            $u=$script:AxisSenderUi;$null=Get-AxisSenderUri $u.Url.Text;$credential=$null
+            if($u.Basic.Checked){if(!$u.User.Text -or !$u.Password.Text){throw 'Enter the camera username and password, or turn off HTTP Basic.'};$credential=[pscredential]::new($u.User.Text,(ConvertTo-SecureString $u.Password.Text -AsPlainText -Force))}
+            $document=New-AxisSenderFormDocument;$u.Tabs.SelectedIndex=0
+            $u.Operation=Start-AxisSenderPost -Uri $u.Url.Text -Document $document -Credential $credential;$credential=$null
+            Set-AxisSenderBusy $true;Set-AxisSenderStatus ('Sending '+$document.Registration+' at '+$document.Timestamp.ToString('yyyy-MM-dd HH:mm:ss zzz')+'...')
+        }catch{Set-AxisSenderStatus $_.Exception.GetBaseException().Message -ErrorStatus}
+    })
+    $ui.Cancel.Add_Click({if($script:AxisSenderUi.Operation){$script:AxisSenderUi.Operation.Cancellation.Cancel();Set-AxisSenderStatus 'Cancellation requested. Delivery may already have occurred; check PlateLog before sending again.'}})
+    $timer=[Windows.Forms.Timer]::new();$timer.Interval=200;$ui|Add-Member Timer $timer
+    $timer.Add_Tick({
+        $u=$script:AxisSenderUi;$clockText=[DateTimeOffset]::Now.ToString('yyyy-MM-dd HH:mm:ss zzz')
+        if($u.LastClock-ne$clockText){$u.LastClock=$clockText;$u.Clock.Text='PC clock: '+$clockText;if($u.Now.Checked -and !$u.Operation){$u.Timestamp.Value=[DateTime]::Now}}
+        if($u.Operation -and $u.Operation.Task.IsCompleted){
+            try{
+                $result=Get-AxisSenderPostResult $u.Operation;$u.Response.Text=$result.Response;$u.Tabs.SelectedIndex=1
+                if($result.Accepted){$detail=$(if($result.Parsed.duplicate){'duplicate recognised'}else{'new event accepted'});Set-AxisSenderStatus ($result.Registration+': '+$detail+' | passage '+$result.Parsed.passage_id)}
+                else{
+                    $hint=switch($result.Status){401{'Check the camera credentials.'}403{'Check that the camera is enabled in Admin.'}404{'Check the camera ID and camera listener port.'}413{'Choose a smaller JPEG.'}default{'Check the Response tab.'}}
+                    Set-AxisSenderStatus ('HTTP '+$result.Status+'. '+$hint) -ErrorStatus
+                }
+            }catch{$u.Response.Text=$_.Exception.GetBaseException().Message;Set-AxisSenderStatus 'Send was not confirmed. Check the URL, certificate trust and Response tab before sending again.' -ErrorStatus}
+            finally{Close-AxisSenderPost $u.Operation;$u.Operation=$null;Set-AxisSenderBusy $false}
+        }
+    })
+    $form.Add_FormClosed({$u=$script:AxisSenderUi;$u.Timer.Stop();Close-AxisSenderPost $u.Operation;if($u.Picture.Image){$u.Picture.Image.Dispose()};$u.Timer.Dispose();$u.Tips.Dispose()})
+    $timer.Start()
+    $null=New-AxisSenderFormDocument
+    return $ui
+}
+
+if (!$NoShow) {
+    $sender=New-AxisSenderWindow $Uri
+    try {
+        if ($RenderPath) {
+            $sender.Form.Show();[Windows.Forms.Application]::DoEvents()
+            $bitmap=[Drawing.Bitmap]::new($sender.Form.Width,$sender.Form.Height)
+            try{$sender.Form.DrawToBitmap($bitmap,[Drawing.Rectangle]::new(0,0,$bitmap.Width,$bitmap.Height));$bitmap.Save($RenderPath,[Drawing.Imaging.ImageFormat]::Png)}finally{$bitmap.Dispose();$sender.Form.Close()}
+        } else { [void]$sender.Form.ShowDialog() }
+    } finally { $sender.Form.Dispose() }
+}
