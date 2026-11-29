@@ -35,8 +35,29 @@ function Update-AxisSenderPreview {
     $imageText=$(if($ui.Document.Image){'{0:N0} image bytes' -f $ui.Document.Image.Bytes.Length}else{'no image'})
     $ui.PreviewNote.Text=('AXIS JSON | {0:N0} UTF-8 bytes | {1}. Copy / Save includes the full image.' -f $ui.Document.Body.Length,$imageText)
 }
+function Set-AxisSenderImage([string]$Path) {
+    $photo=Read-AxisSenderJpeg $Path
+    $stream=[IO.MemoryStream]::new($photo.Bytes,$false);$loaded=$null
+    try { $loaded=[Drawing.Image]::FromStream($stream);$copy=[Drawing.Bitmap]::new($loaded) }
+    finally { if($loaded){$loaded.Dispose()};$stream.Dispose() }
+    $u=$script:AxisSenderUi
+    if($u.Picture.Image){$u.Picture.Image.Dispose()}
+    $u.Picture.Image=$copy;$u.ImagePath=$photo.Path;$u.ImageName.Text=[IO.Path]::GetFileName($photo.Path)
+    $u.Tips.SetToolTip($u.ImageName,$photo.Path);$u.Document=$null
+}
+function Clear-AxisSenderImage {
+    $u=$script:AxisSenderUi
+    if($u.Picture.Image){$u.Picture.Image.Dispose();$u.Picture.Image=$null}
+    $u.ImagePath='';$u.ImageName.Text='No image selected';$u.Document=$null
+}
 function New-AxisSenderFormDocument {
     $ui=$script:AxisSenderUi
+    if($ui.RandomImage.Checked -and ($ui.RandomImageNeedsPick -or !$ui.ImagePath)) {
+        $ui.Document=$null
+        $path=Get-AxisSenderRandomJpegPath $ui.ImageDirectory $ui.LastRandomImagePath
+        Set-AxisSenderImage $path
+        $ui.LastRandomImagePath=$path;$ui.RandomImageNeedsPick=$false
+    }
     if ($ui.Now.Checked) { $when=[DateTimeOffset]::Now }
     else {
         $local=[DateTime]::SpecifyKind($ui.Timestamp.Value,[DateTimeKind]::Unspecified)
@@ -61,7 +82,8 @@ function Set-AxisSenderRandomFields {
     Set-AxisSenderStatus 'Random sample filled. Preview or edit it, then Send.'
 }
 function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
-    $ui=[pscustomobject]@{Form=$null;Document=$null;Operation=$null;ImagePath='';LastClock='';Fields=@{}}
+    $ui=[pscustomobject]@{Form=$null;Document=$null;Operation=$null;ImagePath='';LastClock='';Fields=@{};
+        ImageDirectory=(Join-Path $PSScriptRoot 'VehicleImages');LastRandomImagePath='';RandomImageNeedsPick=$false}
     $script:AxisSenderUi=$ui
     $ui|Add-Member Pairing $Pairing
     $form=[Windows.Forms.Form]::new();$ui.Form=$form
@@ -101,7 +123,8 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     $body=[Windows.Forms.TableLayoutPanel]::new();$body.Dock='Fill';$body.ColumnCount=2;$body.RowCount=1
     [void]$body.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Absolute',390));[void]$body.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100))
     $vehicle=[Windows.Forms.GroupBox]::new();$vehicle.Text='Vehicle pass';$vehicle.Dock='Fill';$vehicle.Padding=[Windows.Forms.Padding]::new(12,24,12,12);$vehicle.Margin=[Windows.Forms.Padding]::new(0,8,12,0);$ui|Add-Member Vehicle $vehicle
-    $fields=[Windows.Forms.TableLayoutPanel]::new();$fields.Dock='Fill';$fields.ColumnCount=2;$fields.RowCount=9
+    $fields=[Windows.Forms.TableLayoutPanel]::new();$fields.Dock='Top';$fields.ColumnCount=2;$fields.RowCount=11;$fields.Height=448
+    foreach($height in @(32,32,32,32,28,32,28,28,42,112,50)){[void]$fields.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',$height))}
     [void]$fields.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Absolute',92));[void]$fields.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100))
     foreach($item in @(@('Registration','L19MXB'),@('Make','Subaru'),@('Model','WRX Sportswagon'),@('Colour','Black'))){
         $control=New-AxisSenderText $item[1];$ui|Add-Member $item[0] $control;$ui.Fields[$item[0]]=$control
@@ -124,9 +147,20 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     $browse=[Windows.Forms.Button]::new();$browse.Text='Choose JPEG...';$browse.AutoSize=$true;$ui|Add-Member Browse $browse;$imagePanel.Controls.Add($browse,1,1)
     $clear=[Windows.Forms.Button]::new();$clear.Text='Remove image';$clear.AutoSize=$true;$ui|Add-Member Clear $clear;$imagePanel.Controls.Add($clear,1,2)
     $tips.SetToolTip($browse,'Optional JPEG: maximum 3 MB and 12 megapixels. The original image bytes are embedded in ImageArray.BinaryImage; PlateLog never fetches an image URL.')
-    $fields.Controls.Add($imagePanel,0,7);$fields.SetColumnSpan($imagePanel,2)
-    $info=New-AxisSenderLabel 'Each Send starts a new simulated passage. Image selection is optional.';$info.MaximumSize=[Drawing.Size]::new(340,0);$fields.Controls.Add($info,0,8);$fields.SetColumnSpan($info,2)
-    $vehicle.Controls.Add($fields);$body.Controls.Add($vehicle,0,0)
+    $randomImage=[Windows.Forms.CheckBox]::new();$randomImage.Text='Attach a random JPG';$randomImage.AutoSize=$true;$ui|Add-Member RandomImage $randomImage
+    $fields.Controls.Add($randomImage,0,7);$fields.SetColumnSpan($randomImage,2)
+    $folderPanel=[Windows.Forms.TableLayoutPanel]::new();$folderPanel.Dock='Fill';$folderPanel.ColumnCount=2;$folderPanel.RowCount=1
+    [void]$folderPanel.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Absolute',130));[void]$folderPanel.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100))
+    $folder=[Windows.Forms.Button]::new();$folder.Text='Choose folder...';$folder.AutoSize=$true;$folder.Enabled=$false;$ui|Add-Member ImageFolderButton $folder;$folderPanel.Controls.Add($folder,0,0)
+    $folderName=New-AxisSenderLabel '10 bundled vehicle images';$folderName.MaximumSize=[Drawing.Size]::new(208,0);$ui|Add-Member ImageFolderName $folderName;$folderPanel.Controls.Add($folderName,1,0)
+    $fields.Controls.Add($folderPanel,0,8);$fields.SetColumnSpan($folderPanel,2)
+    $tips.SetToolTip($randomImage,'Choose a random JPG from the image folder for each new event. Preview shows the selected photo and sending keeps that photo. After a send, the next event chooses another. Vehicle fields are unchanged.')
+    $tips.SetToolTip($folder,'Use the ten bundled blank-plate vehicle images, or choose your own folder of JPG/JPEG files. Subfolders are not searched.')
+    $tips.SetToolTip($folderName,$ui.ImageDirectory)
+    $fields.Controls.Add($imagePanel,0,9);$fields.SetColumnSpan($imagePanel,2)
+    $info=New-AxisSenderLabel 'Each Send starts a new simulated passage. Image selection is optional.';$info.MaximumSize=[Drawing.Size]::new(340,0);$fields.Controls.Add($info,0,10);$fields.SetColumnSpan($info,2)
+    $vehicleScroll=[Windows.Forms.Panel]::new();$vehicleScroll.Dock='Fill';$vehicleScroll.AutoScroll=$true;$vehicleScroll.Controls.Add($fields)
+    $vehicle.Controls.Add($vehicleScroll);$body.Controls.Add($vehicle,0,0)
     $right=[Windows.Forms.TableLayoutPanel]::new();$right.Dock='Fill';$right.ColumnCount=1;$right.RowCount=3;$right.Margin=[Windows.Forms.Padding]::new(0,8,0,0)
     [void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',26));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',100));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',42))
     $full=[Windows.Forms.CheckBox]::new();$full.Text='Show full image base64 in preview';$full.AutoSize=$true;$ui|Add-Member FullImage $full;$right.Controls.Add($full,0,0)
@@ -145,7 +179,7 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     }
     $ui.Send.BackColor=[Drawing.Color]::FromArgb(29,87,132);$ui.Send.ForeColor=[Drawing.Color]::White;$ui.Send.FlatStyle='Flat';$ui.Cancel.Enabled=$false
     $tips.SetToolTip($ui.Random,'Fills a random registration, matching make/model, colour and current timestamp. Edit any field before sending. This button sends nothing.')
-    $tips.SetToolTip($ui.Send,'Send one simulated AXIS event. Enabled live alarm rules in PlateLog can run for test events. There are no automatic retries.')
+    $tips.SetToolTip($ui.Send,$(if($Pairing){'Send one simulated AXIS event through Tester. This camera cannot run relay or email rules. There are no automatic retries.'}else{'Send one simulated AXIS event. Enabled live alarm rules on ordinary cameras can run for test events. There are no automatic retries.'}))
     $tips.SetToolTip($ui.Copy,'Copy the full JSON, including the image if selected. Camera credentials are never included.')
     $footer.Controls.Add($buttons,0,0);$status=New-AxisSenderLabel 'Ready. No event has been sent.';$status.MaximumSize=[Drawing.Size]::new(1000,0);$ui|Add-Member Status $status;$footer.Controls.Add($status,0,1)
     $clock=New-AxisSenderLabel ('PC clock: '+[DateTimeOffset]::Now.ToString('yyyy-MM-dd HH:mm:ss zzz'));$ui|Add-Member Clock $clock;$footer.Controls.Add($clock,0,2);$root.Controls.Add($footer,0,3)
@@ -158,6 +192,20 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     $picker.Add_ValueChanged({$u=$script:AxisSenderUi;if(!$u.Now.Checked -and !$u.Operation){$u.Document=$null;$u.PreviewNote.Text='Timestamp changed. Preview or Send to build the updated payload.'}})
     $full.Add_CheckedChanged({try{Update-AxisSenderPreview}catch{Set-AxisSenderStatus $_.Exception.Message -ErrorStatus}})
     $ui.Random.Add_Click({Set-AxisSenderRandomFields})
+    $randomImage.Add_CheckedChanged({
+        $u=$script:AxisSenderUi;Clear-AxisSenderImage;$u.RandomImageNeedsPick=$u.RandomImage.Checked
+        $u.ImageFolderButton.Enabled=$u.RandomImage.Checked;$u.Browse.Enabled=!$u.RandomImage.Checked
+        Set-AxisSenderStatus $(if($u.RandomImage.Checked){'Random image enabled. Preview or Send to select a JPG.'}else{'Random image disabled. Choose a JPEG manually or send without a photo.'})
+    })
+    $folder.Add_Click({
+        $dialog=[Windows.Forms.FolderBrowserDialog]::new();$dialog.Description='Choose a folder containing JPG or JPEG images';$dialog.ShowNewFolderButton=$false;$dialog.SelectedPath=$script:AxisSenderUi.ImageDirectory
+        try { if($dialog.ShowDialog($script:AxisSenderUi.Form)-eq'OK') {
+            $files=@(Get-AxisSenderJpegFiles $dialog.SelectedPath)
+            $u=$script:AxisSenderUi;$u.ImageDirectory=$dialog.SelectedPath;$u.ImageFolderName.Text=('{0} JPG/JPEG files' -f $files.Count)
+            $u.Tips.SetToolTip($u.ImageFolderName,$u.ImageDirectory);Clear-AxisSenderImage;$u.RandomImageNeedsPick=$true
+            Set-AxisSenderStatus 'Image folder selected. Preview or Send to select a random JPG.'
+        } } catch { Set-AxisSenderStatus $_.Exception.GetBaseException().Message -ErrorStatus } finally { $dialog.Dispose() }
+    })
     $ui.Build.Add_Click({try{$null=New-AxisSenderFormDocument;$script:AxisSenderUi.Tabs.SelectedIndex=0;Set-AxisSenderStatus 'Preview ready. Current time will be refreshed on Send.'}catch{Set-AxisSenderStatus $_.Exception.Message -ErrorStatus}})
     $ui.Copy.Add_Click({try{if(!$script:AxisSenderUi.Document){$null=New-AxisSenderFormDocument};[Windows.Forms.Clipboard]::SetText($script:AxisSenderUi.Document.Json);Set-AxisSenderStatus 'Full JSON copied; credentials are excluded.'}catch{Set-AxisSenderStatus $_.Exception.Message -ErrorStatus}})
     $ui.Save.Add_Click({
@@ -169,13 +217,11 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     $browse.Add_Click({
         $dialog=[Windows.Forms.OpenFileDialog]::new();$dialog.Filter='JPEG images (*.jpg;*.jpeg)|*.jpg;*.jpeg';$dialog.Title='Choose the vehicle image'
         try{if($dialog.ShowDialog($script:AxisSenderUi.Form)-eq'OK'){
-            $photo=Read-AxisSenderJpeg $dialog.FileName;$stream=[IO.MemoryStream]::new($photo.Bytes,$false);$loaded=$null
-            try{$loaded=[Drawing.Image]::FromStream($stream);$copy=[Drawing.Bitmap]::new($loaded)}finally{if($loaded){$loaded.Dispose()};$stream.Dispose()}
-            $u=$script:AxisSenderUi;if($u.Picture.Image){$u.Picture.Image.Dispose()};$u.Picture.Image=$copy;$u.ImagePath=$photo.Path;$u.ImageName.Text=[IO.Path]::GetFileName($photo.Path)
-            $u.Tips.SetToolTip($u.ImageName,$photo.Path);$u.Document=$null;Set-AxisSenderStatus ('Image selected: {0} x {1}, {2:N0} bytes.' -f $photo.Width,$photo.Height,$photo.Bytes.Length)
+            Set-AxisSenderImage $dialog.FileName
+            Set-AxisSenderStatus 'JPEG selected. Preview or Send to include this photo.'
         }}catch{Set-AxisSenderStatus $_.Exception.Message -ErrorStatus}finally{$dialog.Dispose()}
     })
-    $clear.Add_Click({$u=$script:AxisSenderUi;if($u.Picture.Image){$u.Picture.Image.Dispose();$u.Picture.Image=$null};$u.ImagePath='';$u.ImageName.Text='No image selected';$u.Document=$null;Set-AxisSenderStatus 'The next event will be sent without an image.'})
+    $clear.Add_Click({$script:AxisSenderUi.RandomImage.Checked=$false;Clear-AxisSenderImage;Set-AxisSenderStatus 'The next event will be sent without an image.'})
     $ui.Send.Add_Click({
         try{
             $u=$script:AxisSenderUi;$null=Get-AxisSenderUri $u.Url.Text;$credential=$null
@@ -183,6 +229,7 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
             elseif($u.Basic.Checked){if(!$u.User.Text -or !$u.Password.Text){throw 'Enter the camera username and password, or turn off HTTP Basic.'};$credential=[pscredential]::new($u.User.Text,(ConvertTo-SecureString $u.Password.Text -AsPlainText -Force))}
             $document=New-AxisSenderFormDocument;$u.Tabs.SelectedIndex=0
             $u.Operation=Start-AxisSenderPost -Uri $u.Url.Text -Document $document -Credential $credential;$credential=$null
+            if($u.RandomImage.Checked){$u.RandomImageNeedsPick=$true}
             Set-AxisSenderBusy $true;Set-AxisSenderStatus ('Sending '+$document.Registration+' at '+$document.Timestamp.ToString('yyyy-MM-dd HH:mm:ss zzz')+'...')
         }catch{Set-AxisSenderStatus $_.Exception.GetBaseException().Message -ErrorStatus}
     })

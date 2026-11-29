@@ -10,4 +10,7 @@
 !examples/AxisSender.Core.ps1
 !examples/Start-AxisSender.cmd
 !examples/AXIS-SENDER.txt
+!examples/VehicleImages/
+!examples/VehicleImages/*.jpg
+!examples/VehicleImages/README.txt
 !LICENSE

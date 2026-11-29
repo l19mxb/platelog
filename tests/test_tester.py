@@ -23,7 +23,7 @@ from platelog.preview import admin_routes, camera_form, camera_table
 from platelog.receiver import camera_can_post
 from platelog.simulator import payload
 from platelog.store import Store
-from platelog.tester import CONNECTION_FILE, SENDER_FILES, TESTER_CAMERA, build_tester_bundle, tester_credentials, tester_uri
+from platelog.tester import CONNECTION_FILE, SENDER_FILES, TESTER_CAMERA, VEHICLE_IMAGES, build_tester_bundle, tester_credentials, tester_uri
 
 APP = Path(__file__).resolve().parents[1]
 EXAMPLES = APP / 'examples'
@@ -116,6 +116,22 @@ class TesterCameraTests(unittest.TestCase):
         editor = camera_form('synthetic-csrf', TESTER_CAMERA)
         self.assertIn('cannot be deleted', editor)
         self.assertNotIn('name="password"', editor)
+
+    def test_ten_bundled_jpgs_are_distinct_valid_images_within_receiver_limits(self):
+        from PIL import Image
+        from hashlib import sha256
+        self.assertEqual(len(VEHICLE_IMAGES), 10)
+        digests = set()
+        for filename in VEHICLE_IMAGES:
+            path = EXAMPLES / filename
+            self.assertLessEqual(path.stat().st_size, 3 * 1024 * 1024)
+            with Image.open(path) as image:
+                self.assertEqual(image.format, 'JPEG')
+                self.assertEqual(image.size, (1536, 1024))
+                self.assertLessEqual(image.width * image.height, 12_000_000)
+                image.verify()
+            digests.add(sha256(path.read_bytes()).hexdigest())
+        self.assertEqual(len(digests), 10)
 
 
 async def request(app, method, path, *, fields=None, cookie='', scheme='https'):

@@ -9,6 +9,14 @@ Windows PowerShell 5.1 GUI. No installation, Administrator access or Python is n
 4. Optionally choose a JPEG (maximum 3 MB and 12 megapixels).
 5. Select Preview payload, then Send event. See the Response tab for the outcome.
 
+Random photos: tick Attach a random JPG. Ten generic vehicle photos with blank
+number plates are included in VehicleImages. Choose folder selects your own
+JPG/JPEG folder (top level only). Preview keeps its selected photo for sending;
+the next new event selects another, avoiding an immediate repeat where possible.
+Random image selection does not change the registration, make, model or colour.
+Untick it to choose one image manually or send without a photo. Remove image
+also unticks random selection. No image or event is sent by selecting a folder.
+
 The downloaded Tester already knows the server and its dedicated credential.
 There is no URL, username or password to enter. Keep PlateLog-Tester.json beside
 the scripts. It is paired with one installation; download again if the server

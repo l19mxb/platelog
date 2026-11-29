@@ -17,7 +17,11 @@ from .credentials import password_verifier
 TESTER_CAMERA = "platelog-tester"
 TESTER_NAME = "Tester (built in)"
 CONNECTION_FILE = "PlateLog-Tester.json"
-SENDER_FILES = ("Start-AxisSender.ps1", "AxisSender.Core.ps1", "Start-AxisSender.cmd", "AXIS-SENDER.txt")
+VEHICLE_IMAGES = tuple(f"VehicleImages/{name}.jpg" for name in (
+    "01-charcoal-wagon", "02-white-sedan", "03-blue-hatchback", "04-silver-suv", "05-red-utility",
+    "06-white-van", "07-black-utility", "08-green-crossover", "09-grey-sedan", "10-white-coupe"))
+SENDER_FILES = ("Start-AxisSender.ps1", "AxisSender.Core.ps1", "Start-AxisSender.cmd", "AXIS-SENDER.txt",
+                "VehicleImages/README.txt", *VEHICLE_IMAGES)
 
 
 def tester_credentials(directory: Path) -> dict[str, str]:
@@ -87,7 +91,8 @@ def build_tester_bundle(directory: Path, uri: str, *, examples: Path | None = No
     files["TESTER-START-HERE.txt"] = (
         "PlateLog Tester\n\nExtract this folder and double-click Start-AxisSender.cmd.\n"
         "The server and dedicated Tester credential are already configured. No sign-in is needed.\n"
-        "Enter vehicle details or choose Random vehicle, optionally choose a JPEG, then Send event.\n"
+        "Enter vehicle details or choose Random vehicle. Tick Attach a random JPG to use the ten included blank-plate photos,\n"
+        "or choose your own image folder or a single JPEG, then Send event.\n"
         "Passes appear under platelog-tester. This camera cannot run relay or email rules.\n"
         "This folder contains a credential for this installation's Tester camera. Keep it within your test team.\n"
         "It does not provide staff, administrator or other camera access.\n"

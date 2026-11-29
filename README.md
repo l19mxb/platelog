@@ -31,6 +31,8 @@ Open **Admin → Axis cameras → Tester (built in) → Download Tester**. Extra
 
 Enter a rego, make, model and colour, or select **Random vehicle**. The timestamp defaults to **now at send time**; a manual date/time is also available. Optionally choose a JPEG, inspect the JSON and select **Send event**. [Sender instructions](examples/AXIS-SENDER.txt)
 
+Tick **Attach a random JPG** to use the ten bundled generic vehicle photos, all with blank number plates. **Choose folder** selects another folder of JPG/JPEG files. Preview shows the photo that will be sent; the next event selects another image. The photo option does not change the vehicle fields or registration you enter. Leave it unticked to choose one JPEG manually or send without a photo.
+
 The protected `platelog-tester` camera stays enabled and cannot be deleted or edited. Test passes appear in the log, graphs and exports under that camera and follow normal retention. They cannot trigger relay commands or email rules. Registered/unregistered status still comes from the imported list.
 
 The sender uses the supplied AXIS Q1700-LE JSON structure and embeds the selected photo. Copy/Save includes the full image; credentials are excluded. HTTPS certificate validation stays enabled. There are no automatic retries. The downloaded folder contains this site's Tester-only credential: keep it within the test team. The source checkout also supports manually configured camera endpoints for advanced testing.

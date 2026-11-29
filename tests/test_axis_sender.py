@@ -26,11 +26,24 @@ if not CERTIFICATE.exists():
 PS51 = Path(os.environ.get('SystemRoot', 'C:/Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
 
 DRIVER = r'''
-param([string]$Examples,[string]$Certificate,[string]$Root,[string]$Photo,[string]$Uri,[switch]$Post,[switch]$WithCredentials)
+param([string]$Examples,[string]$Certificate,[string]$Root,[string]$Photo,[string]$Uri,[switch]$Post,[switch]$WithCredentials,[switch]$RandomImagePost)
 $ErrorActionPreference='Stop'
 . (Join-Path $Examples 'AxisSender.Core.ps1')
 function Save-Value($Name,$Value){[IO.File]::WriteAllText((Join-Path $Root $Name),($Value|ConvertTo-Json -Depth 8),[Text.UTF8Encoding]::new($false))}
 if($Post){
+    if($RandomImagePost){
+        . (Join-Path $Examples 'Start-AxisSender.ps1') -NoShow -Uri $Uri
+        $window=New-AxisSenderWindow $Uri
+        try{
+            $window.Registration.Text='PSGUI123';$window.RandomImage.Checked=$true;$window.Form.Show()
+            $window.Send.PerformClick();$deadline=[DateTime]::UtcNow.AddSeconds(25)
+            do{[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 25}while($window.Operation-and[DateTime]::UtcNow-lt$deadline)
+            $parsed=$window.Response.Text|ConvertFrom-Json
+            Save-Value 'post.json' @{result=@{Accepted=($window.Status.Text-match'new event accepted');Status=200;Parsed=$parsed};
+                json=$window.Document.Json;image_name=[IO.Path]::GetFileName($window.ImagePath)}
+        }finally{$window.Form.Close();$window.Form.Dispose()}
+        exit
+    }
     $doc=New-AxisSenderPayload -Registration 'PS GUI 123' -Make 'Subaru' -Model 'WRX Sportswagon' -Colour 'Black' -ImagePath $Photo
     $credential=$null
     if($WithCredentials){$credential=[pscredential]::new('qa-user',(ConvertTo-SecureString 'Synthetic sender test password!' -AsPlainText -Force))}
@@ -82,6 +95,26 @@ try{
     $gui=@{default=$default;random=$random;make=$window.Make.Text;model=$window.Model.Text;colour=$window.Colour.Text;
         now=$window.Now.Checked;password_masked=$window.Password.UseSystemPasswordChar;no_request=($null-eq$window.Operation);
         changed_preview_invalidated=$invalidated;rebuilt_plate=$rebuilt.Registration}
+    $window.RandomImage.Checked=$true
+    $imageDoc=New-AxisSenderFormDocument;$imagePath=$imageDoc.Image.Path
+    $sameImage=New-AxisSenderFormDocument
+    $window.RandomImageNeedsPick=$true
+    $nextImage=New-AxisSenderFormDocument
+    $randomImages=@{bank_count=@(Get-AxisSenderJpegFiles $window.ImageDirectory).Count;
+        preview_kept=($imagePath-eq$sameImage.Image.Path);next_changed=($imagePath-ne$nextImage.Image.Path);
+        wire_matches=([Convert]::ToBase64String([IO.File]::ReadAllBytes($imagePath))-eq$imageDoc.Event.ImageArray[0].BinaryImage);
+        registration_unchanged=($imageDoc.Registration-eq'EDIT999');no_request=($null-eq$window.Operation)}
+    $window.RandomImage.Checked=$false
+    $randomImages.disabled_has_no_image=(!(New-AxisSenderFormDocument).Image)
+    $custom=Join-Path $Root 'custom-images';$empty=Join-Path $Root 'empty-images'
+    [void][IO.Directory]::CreateDirectory($custom);[void][IO.Directory]::CreateDirectory($empty)
+    [IO.File]::Copy($Photo,(Join-Path $custom 'CUSTOM.JPG'))
+    $window.ImageDirectory=$custom;$window.RandomImage.Checked=$true
+    $customImage=New-AxisSenderFormDocument
+    $randomImages.custom_folder=([IO.Path]::GetFileName($customImage.Image.Path)-eq'CUSTOM.JPG')
+    $window.ImageDirectory=$empty;$window.RandomImageNeedsPick=$true
+    $emptyRejected=$false;try{$null=New-AxisSenderFormDocument}catch{$emptyRejected=$true}
+    $randomImages.empty_rejected=$emptyRejected;$randomImages.empty_cleared_document=($null-eq$window.Document)
 }finally{$window.Timer.Stop();$window.Timer.Dispose();$window.Tips.Dispose();$window.Form.Dispose()}
 $pairPath=Join-Path $Root 'PlateLog-Tester.json'
 @{version=1;camera_id='platelog-tester';uri='https://localhost:8766/api/axis/platelog-tester/events';username='platelog-tester';password=('A'*43)} |
@@ -101,7 +134,7 @@ try{
 $certRoot=New-PlateLogOwnedDirectory (Join-Path $Root 'tls') (Get-PlateLogRuntimeSid 'S-1-5-19')
 $cert=New-PlateLogSelfSignedCertificate $certRoot 'localhost' @('127.0.0.1') 1
 Save-Value 'cases.json' @{rejected=$rejected;samples=$samples;gui=$gui;certificate=$cert;
-    preview=(Get-AxisSenderPreview $full);wire_unchanged=$full.Json;timestamp=$time.ToUnixTimeMilliseconds();paired_gui=$pairedGui}
+    preview=(Get-AxisSenderPreview $full);wire_unchanged=$full.Json;timestamp=$time.ToUnixTimeMilliseconds();paired_gui=$pairedGui;random_images=$randomImages}
 '''
 
 
@@ -212,6 +245,42 @@ class AxisSenderTests(unittest.TestCase):
         self.assertEqual(result['title'], 'PlateLog Tester')
         for field in ('credential_correct', 'no_manual_credentials', 'no_secret_in_payload', 'other_server_rejected', 'no_request'):
             self.assertTrue(result[field], field)
+
+    def test_random_jpg_keeps_preview_matches_wire_and_supports_custom_folders(self):
+        result = self.cases['random_images']
+        self.assertEqual(result['bank_count'], 10)
+        for field in ('preview_kept', 'next_changed', 'wire_matches', 'registration_unchanged', 'no_request',
+                      'disabled_has_no_image', 'custom_folder', 'empty_rejected', 'empty_cleared_document'):
+            self.assertTrue(result[field], field)
+
+    def test_random_jpg_send_button_reaches_real_receiver_with_exact_file_bytes(self):
+        import uvicorn
+        from platelog.receiver import make_camera_receiver
+        folder = self.root / 'random-live'
+        store = Store(folder)
+        store.save_camera('sender-test', 'none', '', '')
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0))
+        port = listener.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(make_camera_receiver(folder, 'localhost'), log_level='critical'))
+        worker = threading.Thread(target=server.run, kwargs={'sockets': [listener]}, daemon=True)
+        worker.start()
+        try:
+            deadline = time.monotonic() + 10
+            while not server.started and time.monotonic() < deadline:
+                time.sleep(.02)
+            self.assertTrue(server.started)
+            self.run_ps('-Post', '-RandomImagePost', '-Uri', f'http://127.0.0.1:{port}/api/axis/sender-test/events')
+            result = json.loads((self.root / 'post.json').read_text())
+            self.assertTrue(result['result']['Accepted'], result)
+            detail = store.detail(result['result']['Parsed']['passage_id'])
+            self.assertEqual(detail['plate'], 'PSGUI123')
+            image = EXAMPLES / 'VehicleImages' / result['image_name']
+            self.assertEqual(store.image_path(detail['photo_id']).read_bytes(), image.read_bytes())
+        finally:
+            server.should_exit = True
+            worker.join(10)
+            listener.close()
 
     def test_redirect_is_not_followed(self):
         hits = []

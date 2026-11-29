@@ -60,6 +60,22 @@ function Read-AxisSenderJpeg([string]$Path) {
     } finally { if ($image) { $image.Dispose() }; $stream.Dispose() }
 }
 
+function Get-AxisSenderJpegFiles([string]$Directory) {
+    if(!(Test-Path -LiteralPath $Directory -PathType Container)) { throw 'Choose a folder containing JPG or JPEG images.' }
+    $files=@(Get-ChildItem -LiteralPath $Directory -File -ErrorAction Stop | Where-Object {
+        $_.Extension.ToLowerInvariant() -in '.jpg','.jpeg' -and $_.Length -gt 0 -and $_.Length -le 3MB -and
+        !($_.Attributes -band [IO.FileAttributes]::ReparsePoint)
+    })
+    if(!$files.Count) { throw 'This folder has no JPG or JPEG files within the 3 MB limit. Subfolders are not searched.' }
+    return $files
+}
+
+function Get-AxisSenderRandomJpegPath([string]$Directory,[string]$PreviousPath='') {
+    $files=@(Get-AxisSenderJpegFiles $Directory)
+    if($files.Count -gt 1 -and $PreviousPath) { $files=@($files | Where-Object FullName -NE $PreviousPath) }
+    return $files[(Get-Random -Minimum 0 -Maximum $files.Count)].FullName
+}
+
 function New-AxisSenderPayload {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Registration,[string]$Make='',[string]$Model='',[string]$Colour='',
