@@ -7,8 +7,8 @@ from sqlite3 import Row
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from .admin_ui import field
-from .alarms import ALARM_ACTIONS, ALARM_MODES, ALARM_TRIGGERS, MAX_COMMAND_LENGTH, SECRET_PREFIX, pulse_path
+from .admin_ui import field, help_tip
+from .alarms import ALL_CAMERAS, ALARM_ACTIONS, ALARM_MODES, ALARM_TRIGGERS, MAX_COMMAND_LENGTH, SECRET_PREFIX, pulse_path
 from .email_alerts import DEFAULT_SUBJECT, SECURITY_LABELS, SMTP_SECRET_PREFIX
 from .tester import TESTER_CAMERA
 
@@ -27,6 +27,14 @@ def rule_url(rule: Row) -> str:
 
 
 def rule_editor(csrf: str, camera_control: str, fields: dict, *, editing: bool) -> str:
+    all_cameras = fields.get("camera") == ALL_CAMERAS
+    checked = " checked" if fields.get("include_tester") in (True, 1, "yes") else ""
+    tester_tip = help_tip("rule-include-tester", "Include Tester",
+                          "Off by default. Include the built-in Tester's events in this All cameras rule. In Live mode, qualifying test events can operate the output or send email. Log only never sends either.")
+    tester = (f'<div class="tester-choice" data-rule-tester{" hidden" if not all_cameras else ""}>'
+              f'<label for="field-rule-include-tester"><input id="field-rule-include-tester" name="include_tester" '
+              f'type="checkbox" value="yes"{checked}{" disabled" if not all_cameras else ""}>Include Tester</label>{tester_tip}'
+              '<p class="form-note">In Live mode, included Tester events can operate outputs or send email.</p></div>')
     mode = field("rule-mode", "Mode", f'<select name="mode">{options(ALARM_MODES, fields.get("mode", "log"))}</select>',
                  "Off disables this rule. Log only records a match without sending a command or email. Use Live after testing.")
     trigger = field("rule-trigger", "Trigger", f'<select name="trigger">{options(ALARM_TRIGGERS, fields.get("trigger", "unregistered"))}</select>',
@@ -49,7 +57,7 @@ def rule_editor(csrf: str, camera_control: str, fields: dict, *, editing: bool) 
                     "Use {plate}, {camera} and {status} to insert the vehicle details. All other text is sent as written.")
     return f'''<section id="alarm-editor" class="rule-editor"><h3>{"Edit rule" if editing else "Add rule"}</h3>
         <form class="alarm-rule-form" data-rule-editor method="post" action="/admin/alarms">
-        <input type="hidden" name="csrf" value="{escape(csrf)}"><div class="form-grid">{camera_control}{trigger}{mode}{action}</div>
+        <input type="hidden" name="csrf" value="{escape(csrf)}"><div class="form-grid">{camera_control}{trigger}{mode}{action}</div>{tester}
         <fieldset class="alarm-action-fields" data-alarm-action="vapix"><legend>VAPIX action</legend>{command}{username}{secret}</fieldset>
         <fieldset class="alarm-action-fields" data-alarm-action="smtp"><legend>Email action</legend>{recipients}{subject}
         <p class="form-note">Includes plate, camera and event time. No photo attachment.
@@ -63,7 +71,9 @@ def alarm_table(csrf: str, cameras: list[Row], rules: list[Row], selected: str |
     saved = {rule["camera"]: rule for rule in rules}
     rows = []
     for rule in rules:
-        camera = escape(rule["camera"])
+        camera = escape("All cameras" if rule["camera"] == ALL_CAMERAS else rule["camera"])
+        tester_summary = ('<span class="rule-summary">Tester included</span>' if rule["include_tester"] else
+                          '<span class="rule-summary">Tester excluded</span>') if rule["camera"] == ALL_CAMERAS else ""
         link = urlencode({"camera": rule["camera"]})
         active = " data-selected" if selected == rule["camera"] else ""
         summary = []
@@ -71,7 +81,7 @@ def alarm_table(csrf: str, cameras: list[Row], rules: list[Row], selected: str |
             summary.append(escape(rule["module"]))
         if rule["action"] != "vapix":
             summary.append(escape(rule["email_recipients"] or "No recipients"))
-        rows.append(f'''<tr{active}><th scope="row">{camera}</th><td>{ALARM_TRIGGERS[rule["plate_status"]]}</td>
+        rows.append(f'''<tr{active}><th scope="row">{camera}{tester_summary}</th><td>{ALARM_TRIGGERS[rule["plate_status"]]}</td>
             <td>{ALARM_ACTIONS[rule["action"]]}<span class="rule-summary">{" · ".join(summary)}</span></td>
             <td>{ALARM_MODES[rule["mode"]]}</td>
             <td><a href="/admin/alarms?{link}#alarm-editor" aria-label="Edit alarm for {camera}">Edit</a></td></tr>''')
@@ -84,17 +94,19 @@ def alarm_table(csrf: str, cameras: list[Row], rules: list[Row], selected: str |
         fields = {**dict(rule), "trigger": rule["plate_status"], "command": rule_url(rule)}
         if draft is not None:
             fields = draft
-        camera_control = field("rule-camera", "Camera", f'<input value="{escape(selected)}" readonly>',
-                               "The source camera that supplies the vehicle read. Create a separate rule for each source camera.")
+        label = "All cameras" if selected == ALL_CAMERAS else selected
+        camera_control = field("rule-camera", "Camera", f'<input value="{escape(label)}" readonly>',
+                               "All cameras covers current and future source cameras. A camera-specific rule takes priority, even when Off. Tester is included only when its checkbox is selected.")
         camera_control += f'<input type="hidden" name="camera" value="{escape(selected)}">'
         return table + rule_editor(csrf, camera_control, fields, editing=True)
     if selected is not None or not rules:
-        available = {row["id"]: row["id"] for row in cameras if row["id"] not in saved}
+        available = {key: label for key, label in {ALL_CAMERAS: "All cameras", **{row["id"]: row["id"] for row in cameras}}.items()
+                     if key not in saved}
         if available:
             choices = options({"": "Choose a camera", **available}, selected or "")
             camera_control = field("rule-camera", "Camera", f'<select name="camera" required>{choices}</select>',
-                                   "Select the source camera. One rule per camera can deliver VAPIX, email, or both.")
-            return table + rule_editor(csrf, camera_control, draft or {}, editing=False)
+                                   "Choose All cameras or a source camera. A camera-specific rule overrides All cameras, even when Off. Each passage uses only one rule; include Tester explicitly for testing.")
+            return table + rule_editor(csrf, camera_control, draft or {"camera": selected or ""}, editing=False)
     if not cameras:
         table += '<p>Add a source camera in <a href="/admin?section=axis-cameras">Axis cameras</a>.</p>'
     return table

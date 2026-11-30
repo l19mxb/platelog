@@ -143,6 +143,9 @@ CSS = """
 .admin-content details > summary { cursor:pointer; font-weight:600; color:#194b79; }
 .admin-content .review-table { max-width:100%; }
 .admin-content .rule-summary { color:#4b5d70; display:block; font-size:13px; }
+.admin-content .tester-choice { margin-top:16px; }
+.admin-content .tester-choice[hidden] { display:none; }
+.admin-content .tester-choice label { display:inline-flex; gap:8px; align-items:center; margin-right:8px; font-weight:600; }
 .help-wrap { display:inline-flex; position:relative; align-items:center; flex-shrink:0; }
 button.help-button { display:inline-flex; justify-content:center; align-items:center; padding:0; width:19px; height:19px;
     border:1px solid #64778a; border-radius:50%; background:transparent; color:#40576e; font:600 12px/1 system-ui,sans-serif; cursor:help; }
@@ -237,14 +240,21 @@ JS = """
     addEventListener('scroll', closeHelp, true);
     for (const form of document.querySelectorAll('[data-rule-editor]')) {
         const action = form.querySelector('[name="action"]');
+        const camera = form.querySelector('[name="camera"]');
+        const tester = form.querySelector('[name="include_tester"]');
         function update() {
             for (const group of form.querySelectorAll('[data-alarm-action]')) {
                 const active = action.value === 'both' || action.value === group.dataset.alarmAction;
                 group.hidden = !active;
                 group.disabled = !active;
             }
+            const allowTester = camera.value === '*';
+            form.querySelector('[data-rule-tester]').hidden = !allowTester;
+            tester.disabled = !allowTester;
+            if (!allowTester) tester.checked = false;
         }
-        action.addEventListener('change', update); update();
+        action.addEventListener('change', update);
+        camera.addEventListener('change', update); update();
     }
     const security = document.querySelector('#field-smtp-security');
     if (security) {

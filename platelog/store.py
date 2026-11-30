@@ -9,7 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
-from .alarms import MAX_LIVE_AGE_MS, MAX_LIVE_FUTURE_MS, SETTLE_MS, AlarmRule
+from .alarms import ALL_CAMERAS, MAX_LIVE_AGE_MS, MAX_LIVE_FUTURE_MS, SETTLE_MS, AlarmRule
 from .audible import DEFAULT_SETTINGS as DEFAULT_SOUNDS
 from .axis import Event, plate_key
 from .email_alerts import DEFAULT_SMTP, DEFAULT_SUBJECT, parse_smtp_settings, smtp_ready
@@ -22,6 +22,23 @@ DEFAULT_RETENTION = {"enabled": True, "passage_days": 360, "photo_days": 90}
 LEGACY_RETENTION = {**DEFAULT_RETENTION, "enabled": False}
 IMPORT_HISTORY_LIMIT = 30
 DEFAULT_HISTORY_DAYS = 30
+
+ALARM_RULE_SCHEMA = f"""CREATE TABLE IF NOT EXISTS alarm_rules (
+    camera TEXT PRIMARY KEY,
+    mode TEXT NOT NULL CHECK (mode IN ('off', 'log', 'live')),
+    plate_status TEXT NOT NULL CHECK (plate_status IN ('registered', 'unregistered')),
+    module TEXT NOT NULL,
+    virtual_input INTEGER NOT NULL,
+    pulse_seconds INTEGER NOT NULL,
+    username TEXT NOT NULL,
+    secret_name TEXT NOT NULL,
+    revision TEXT NOT NULL,
+    action TEXT NOT NULL DEFAULT 'vapix',
+    email_recipients TEXT NOT NULL DEFAULT '',
+    email_subject TEXT NOT NULL DEFAULT '{DEFAULT_SUBJECT}',
+    pulse_kind TEXT NOT NULL DEFAULT 'virtual' CHECK (pulse_kind IN ('virtual', 'output')),
+    include_tester INTEGER NOT NULL DEFAULT 0 CHECK (include_tester IN (0,1))
+)"""
 
 SCHEMA = f"""
 BEGIN IMMEDIATE;
@@ -120,21 +137,7 @@ CREATE TABLE IF NOT EXISTS registration_import_skips (
     PRIMARY KEY (run_id, position),
     FOREIGN KEY (run_id, source_row) REFERENCES registration_import_rows(run_id, source_row) ON DELETE CASCADE
 );
-CREATE TABLE IF NOT EXISTS alarm_rules (
-    camera TEXT PRIMARY KEY REFERENCES camera_settings(id),
-    mode TEXT NOT NULL CHECK (mode IN ('off', 'log', 'live')),
-    plate_status TEXT NOT NULL CHECK (plate_status IN ('registered', 'unregistered')),
-    module TEXT NOT NULL,
-    virtual_input INTEGER NOT NULL,
-    pulse_seconds INTEGER NOT NULL,
-    username TEXT NOT NULL,
-    secret_name TEXT NOT NULL,
-    revision TEXT NOT NULL,
-    action TEXT NOT NULL DEFAULT 'vapix',
-    email_recipients TEXT NOT NULL DEFAULT '',
-    email_subject TEXT NOT NULL DEFAULT '{DEFAULT_SUBJECT}',
-    pulse_kind TEXT NOT NULL DEFAULT 'virtual' CHECK (pulse_kind IN ('virtual', 'output'))
-);
+{ALARM_RULE_SCHEMA};
 CREATE TABLE IF NOT EXISTS alarm_runs (
     passage_id TEXT PRIMARY KEY REFERENCES passages(id) ON DELETE CASCADE,
     camera TEXT NOT NULL REFERENCES alarm_rules(camera),
@@ -201,8 +204,14 @@ class Store:
         with closing(self.connect()) as db, db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
+            # A wildcard is a rule scope, not a camera credential. Rebuild the
+            # legacy parent table atomically; check every retained FK before commit.
+            # Normal connections always enforce foreign keys.
+            db.execute("PRAGMA foreign_keys=OFF")
             db.execute("BEGIN IMMEDIATE")
             columns = {column["name"] for column in db.execute("PRAGMA table_info(alarm_rules)")}
+            if "include_tester" not in columns:
+                db.execute("ALTER TABLE alarm_rules ADD COLUMN include_tester INTEGER NOT NULL DEFAULT 0 CHECK (include_tester IN (0,1))")
             if "pulse_kind" not in columns:
                 db.execute("ALTER TABLE alarm_rules ADD COLUMN pulse_kind TEXT NOT NULL DEFAULT 'virtual' CHECK (pulse_kind IN ('virtual','output'))")
             if "plate_status" not in columns:
@@ -219,6 +228,12 @@ class Store:
                 db.execute("ALTER TABLE alarm_rules ADD COLUMN action TEXT NOT NULL DEFAULT 'vapix'")
                 db.execute("ALTER TABLE alarm_rules ADD COLUMN email_recipients TEXT NOT NULL DEFAULT ''")
                 db.execute(f"ALTER TABLE alarm_rules ADD COLUMN email_subject TEXT NOT NULL DEFAULT '{DEFAULT_SUBJECT}'")
+            if db.execute("PRAGMA foreign_key_list(alarm_rules)").fetchone():
+                db.execute(ALARM_RULE_SCHEMA.replace("alarm_rules (", "alarm_rules_upgrade (", 1))
+                names = ",".join(row["name"] for row in db.execute("PRAGMA table_info(alarm_rules_upgrade)"))
+                db.execute(f"INSERT INTO alarm_rules_upgrade ({names}) SELECT {names} FROM alarm_rules")
+                db.execute("DROP TABLE alarm_rules")
+                db.execute("ALTER TABLE alarm_rules_upgrade RENAME TO alarm_rules")
             run_columns = {column["name"] for column in db.execute("PRAGMA table_info(alarm_runs)")}
             if "deliveries" not in run_columns:
                 db.execute("ALTER TABLE alarm_runs ADD COLUMN deliveries TEXT NOT NULL DEFAULT '{}'")
@@ -235,6 +250,8 @@ class Store:
             created = db.execute("INSERT OR IGNORE INTO settings VALUES ('registration_generation','1')")
             if created.rowcount:
                 db.execute("INSERT INTO registration_membership SELECT plate_key,1,NULL FROM registered_plates")
+            if db.execute("PRAGMA foreign_key_check").fetchone():
+                raise sqlite3.IntegrityError("Foreign key validation failed during schema migration.")
 
     def connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.database, timeout=5)
@@ -340,8 +357,10 @@ class Store:
     def alarm_overview(self) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
         with closing(self.connect()) as db:
             rules = db.execute("SELECT * FROM alarm_rules ORDER BY camera").fetchall()
-            recent = db.execute("""SELECT passage_id, camera, plate, result, result_ms, detail, deliveries FROM alarm_runs
-                                 WHERE result_ms IS NOT NULL ORDER BY result_ms DESC, rowid DESC LIMIT 12""").fetchall()
+            recent = db.execute("""SELECT a.passage_id, p.camera, a.camera AS rule_camera,
+                                         a.plate, a.result, a.result_ms, a.detail, a.deliveries
+                                  FROM alarm_runs a JOIN passages p ON p.id=a.passage_id
+                                  WHERE a.result_ms IS NOT NULL ORDER BY a.result_ms DESC, a.rowid DESC LIMIT 12""").fetchall()
         return rules, recent
 
     def smtp_settings(self) -> dict:
@@ -364,14 +383,17 @@ class Store:
 
     def save_alarm_rule(self, camera: str, rule: AlarmRule) -> None:
         if camera == TESTER_CAMERA:
-            raise ValueError("Tester events cannot trigger relay commands or email rules.")
+            raise ValueError("Tester events cannot trigger a camera-specific rule. Choose All cameras and Include Tester.")
+        if type(rule.include_tester) is not bool or (rule.include_tester and camera != ALL_CAMERAS):
+            raise ValueError("Include Tester is available only for All cameras.")
         if rule.pulse_kind not in {"virtual", "output"}:
             raise ValueError("Choose a supported Axis pulse kind.")
         values = (rule.mode, rule.trigger, rule.module, rule.virtual_input, rule.pulse_seconds,
-                  rule.username, rule.secret_name, rule.action, rule.email_recipients, rule.email_subject, rule.pulse_kind)
+                  rule.username, rule.secret_name, rule.action, rule.email_recipients, rule.email_subject,
+                  rule.pulse_kind, int(rule.include_tester))
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            if not db.execute("SELECT 1 FROM camera_settings WHERE id=?", (camera,)).fetchone():
+            if camera != ALL_CAMERAS and not db.execute("SELECT 1 FROM camera_settings WHERE id=?", (camera,)).fetchone():
                 raise ValueError("Choose a configured Axis source camera.")
             if rule.mode == "live" and rule.action != "smtp" and not (rule.module and rule.username and os.environ.get(rule.secret_name)):
                 raise ValueError("Live mode needs a timed HTTPS command, an Axis username, and a password variable set for the PlateLog service.")
@@ -379,24 +401,27 @@ class Store:
             if rule.mode == "live" and rule.action != "vapix" and not (rule.email_recipients and smtp and smtp_ready(json.loads(smtp[0]))):
                 raise ValueError("Live email needs recipients and SMTP settings configured for the PlateLog service.")
             current = db.execute("""SELECT mode, plate_status, module, virtual_input, pulse_seconds, username, secret_name,
-                                         action, email_recipients, email_subject, pulse_kind
+                                         action, email_recipients, email_subject, pulse_kind, include_tester
                                   FROM alarm_rules WHERE camera=?""", (camera,)).fetchone()
             if current is not None and tuple(current) == values:
                 return
             db.execute("""INSERT INTO alarm_rules
                           (camera, mode, plate_status, module, virtual_input, pulse_seconds, username, secret_name,
-                           action, email_recipients, email_subject, pulse_kind, revision)
-                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                           action, email_recipients, email_subject, pulse_kind, include_tester, revision)
+                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                           ON CONFLICT(camera) DO UPDATE SET mode=excluded.mode, plate_status=excluded.plate_status, module=excluded.module,
                           virtual_input=excluded.virtual_input, pulse_seconds=excluded.pulse_seconds,
                           username=excluded.username, secret_name=excluded.secret_name,
                           action=excluded.action, email_recipients=excluded.email_recipients, email_subject=excluded.email_subject,
-                          pulse_kind=excluded.pulse_kind,
+                          pulse_kind=excluded.pulse_kind, include_tester=excluded.include_tester,
                           revision=excluded.revision""",
                        (camera, *values, uuid4().hex))
             db.execute("""UPDATE alarm_runs SET result='held', result_ms=?, detail='Alarm rule changed.'
-                          WHERE camera=? AND result='pending'""", (time.time_ns() // 1_000_000, camera))
-            self._audit(db, f"Alarm rule for {camera} saved ({rule.mode})")
+                          WHERE result='pending' AND (camera=? OR
+                            (camera=? AND passage_id IN (SELECT id FROM passages WHERE camera=?)))""",
+                       (time.time_ns() // 1_000_000, camera, ALL_CAMERAS, camera))
+            scope = "All cameras" if camera == ALL_CAMERAS else camera
+            self._audit(db, f"Alarm rule for {scope} saved ({rule.mode}; Tester {'included' if rule.include_tester else 'excluded'})")
 
     def claim_alarm(self, now_ms: int) -> dict | None:
         due = "result='pending' AND due_ms<=?"
@@ -405,11 +430,11 @@ class Store:
                 return None
             db.execute("BEGIN IMMEDIATE")
             run = db.execute(f"""SELECT a.*, r.mode, r.plate_status, r.module, r.virtual_input, r.pulse_seconds, r.username, r.secret_name,
-                                     r.action, r.email_recipients, r.email_subject, r.pulse_kind,
-                                     r.revision AS rule_revision, c.mode AS source_mode, p.review
+                                     r.action, r.email_recipients, r.email_subject, r.pulse_kind, r.include_tester,
+                                     r.revision AS rule_revision, c.mode AS source_mode, p.review, p.camera AS source_camera
                                   FROM (SELECT * FROM alarm_runs WHERE {due} ORDER BY due_ms, rowid LIMIT 1) a
-                                  JOIN alarm_rules r ON r.camera=a.camera JOIN camera_settings c ON c.id=a.camera
-                                  JOIN passages p ON p.id=a.passage_id""", (now_ms,)).fetchone()
+                                  JOIN alarm_rules r ON r.camera=a.camera JOIN passages p ON p.id=a.passage_id
+                                  LEFT JOIN camera_settings c ON c.id=p.camera""", (now_ms,)).fetchone()
             if run is None:
                 return None
             latest = db.execute(f"""SELECT plate, capture_ms, received_ms, EXISTS (
@@ -418,9 +443,13 @@ class Store:
                                     ORDER BY {PACKET_ORDER} LIMIT 1""", (run["passage_id"],)).fetchone()
             smtp = db.execute("SELECT value FROM settings WHERE name='smtp_settings'").fetchone()
             smtp_config = json.loads(smtp[0]) if smtp else DEFAULT_SMTP.copy()
-            if run["camera"] == TESTER_CAMERA:
-                result, detail = "held", "Tester events cannot trigger relay commands or email rules."
-            elif run["revision"] != run["rule_revision"] or run["mode"] == "off" or run["source_mode"] == "disabled":
+            tester = run["source_camera"] == TESTER_CAMERA
+            overridden = run["camera"] == ALL_CAMERAS and db.execute(
+                "SELECT 1 FROM alarm_rules WHERE camera=?", (run["source_camera"],)).fetchone()
+            if tester and not (run["camera"] == ALL_CAMERAS and run["include_tester"]):
+                result, detail = "held", "Tester is not included in this alarm rule."
+            elif (run["revision"] != run["rule_revision"] or run["mode"] == "off" or overridden
+                  or (not tester and run["source_mode"] not in {"basic", "none"})):
                 result, detail = "held", "Alarm rule or source camera is disabled or changed."
             elif not db.execute("SELECT 1 FROM registered_plates LIMIT 1").fetchone():
                 result, detail = "held", "Load a registered vehicle list before evaluating alarms."
@@ -443,7 +472,8 @@ class Store:
                 result, detail = "dispatching", "Alarm delivery was claimed. Acceptance has not been confirmed."
             db.execute("UPDATE alarm_runs SET plate=?, result=?, result_ms=?, detail=? WHERE passage_id=?",
                        (latest["plate"], result, now_ms, detail, run["passage_id"]))
-            return {**dict(run), "plate": latest["plate"], "capture_ms": latest["capture_ms"],
+            return {**dict(run), "rule_camera": run["camera"], "camera": run["source_camera"],
+                    "plate": latest["plate"], "capture_ms": latest["capture_ms"],
                     "received_ms": latest["received_ms"], "smtp_config": smtp_config, "result": result}
 
     def record_alarm_delivery(self, passage: str, action: str, result: str, detail: str) -> None:
@@ -800,10 +830,16 @@ class Store:
                 )
                 self._snapshot_registration(db, passage, new_passage)
                 due_ms = received_ms + SETTLE_MS
-                if new_passage and camera != TESTER_CAMERA:
-                    db.execute("""INSERT INTO alarm_runs (passage_id, camera, revision, due_ms, plate)
-                                  SELECT ?, camera, revision, ?, ? FROM alarm_rules WHERE camera=? AND mode!='off'""",
-                               (passage, due_ms, event.plate, camera))
+                if new_passage:
+                    # Select exactly one rule. A camera-specific rule overrides
+                    # the wildcard even when Off or its trigger does not match.
+                    rule = db.execute("""SELECT camera,revision,mode,include_tester FROM alarm_rules
+                                         WHERE camera IN (?,?) ORDER BY camera=? DESC LIMIT 1""",
+                                      (camera, ALL_CAMERAS, camera)).fetchone()
+                    if rule and rule["mode"] != "off" and (camera != TESTER_CAMERA or rule["include_tester"]):
+                        db.execute("""INSERT INTO alarm_runs (passage_id, camera, revision, due_ms, plate)
+                                      VALUES (?,?,?,?,?)""",
+                                   (passage, rule["camera"], rule["revision"], due_ms, event.plate))
                 else:
                     db.execute("UPDATE alarm_runs SET due_ms=? WHERE passage_id=? AND result='pending'",
                                (due_ms, passage))

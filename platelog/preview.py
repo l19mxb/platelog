@@ -1287,7 +1287,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         stored_zone = store.setting("display_timezone")
         zone = ZoneInfo(stored_zone) if stored_zone else display_zone
         add = ('<a class="camera-add" href="/admin/alarms?camera=#alarm-editor">Add rule</a>'
-               if view != "smtp" and rules and len(rules) < len(cameras) else "")
+               if view != "smtp" and rules and len(rules) < len(cameras) + 1 else "")
         content = f'''<nav class="subtabs" aria-label="Alarm settings">
             <a href="/admin/alarms"{' aria-current="page"' if view != 'smtp' else ''}>Rules</a>
             <a href="/admin/alarms?view=smtp"{' aria-current="page"' if view == 'smtp' else ''}>Email delivery (SMTP)</a></nav>'''

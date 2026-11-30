@@ -61,7 +61,7 @@ See [IT commands](../../IT-COMMANDS.md), [certificate details](../../docs/CERTIF
 
 ## Build a handover ZIP
 
-For camera simulation after setup, use **Admin → Axis cameras → Tester (built in) → Download Tester**. Extract and run **Start-AxisSender.cmd** on an approved Windows workstation. Its server and Tester credentials are configured automatically. The permanent Tester camera cannot run relay/email rules. Restrict camera-port access to the approved test workstation, retain its Windows certificate trust, and keep the paired download within the test team. Tester passes remain in normal logs and reports under `platelog-tester`.
+For camera simulation after setup, use **Admin → Axis cameras → Tester (built in) → Download Tester**. Extract and run **Start-AxisSender.cmd** on an approved Windows workstation. Its server and Tester credentials are configured automatically. Rules exclude Tester by default. To test a saved rule, select **All cameras → Include Tester**; Live mode can then operate outputs or send email. Start in Log only. Restrict camera-port access to the approved test workstation, retain its Windows certificate trust, and keep the paired download within the test team. Tester passes remain in normal logs and reports under `platelog-tester`.
 
 On a connected staging workstation, check out the reviewed Git revision and obtain the exact approved wheels listed in `windows-x64-cp315.tsv`. The server still installs offline.
 

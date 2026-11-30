@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 ALARM_MODES = {"off": "Off", "log": "Log only", "live": "Live"}
 ALARM_TRIGGERS = {"registered": "Registered", "unregistered": "Unregistered"}
 ALARM_ACTIONS = {"vapix": "VAPIX", "smtp": "Email (SMTP)", "both": "VAPIX + Email"}
+ALL_CAMERAS = "*"
 ACTIVATE_PATH = "/axis-cgi/virtualinput/activate.cgi"
 OUTPUT_PATH = "/axis-cgi/io/port.cgi"
 SETTLE_MS = 2_000
@@ -48,6 +49,7 @@ class AlarmRule:
     email_recipients: str = ""
     email_subject: str = DEFAULT_SUBJECT
     pulse_kind: str = "virtual"
+    include_tester: bool = False
 
 
 def module_address(value: str) -> str:
@@ -64,6 +66,9 @@ def module_address(value: str) -> str:
 
 
 def parse_rule(fields: dict[str, str]) -> AlarmRule:
+    if fields.get("include_tester", "") not in {"", "yes"}:
+        raise ValueError("Use the Include Tester checkbox to include test events.")
+    include_tester = fields.get("include_tester") == "yes"
     mode = fields.get("mode", "")
     trigger = fields.get("trigger", "")
     if mode not in ALARM_MODES:
@@ -78,7 +83,8 @@ def parse_rule(fields: dict[str, str]) -> AlarmRule:
     if mode == "live" and action != "vapix" and not email_recipients:
         raise ValueError("Add at least one email recipient before choosing Live.")
     if action == "smtp":
-        return AlarmRule(mode, trigger, "", 1, 1, "", "", action, email_recipients, email_subject)
+        return AlarmRule(mode, trigger, "", 1, 1, "", "", action, email_recipients, email_subject,
+                         include_tester=include_tester)
     username = fields.get("username", "").strip()
     secret_name = fields.get("secret_name", "").strip()
     if username and not re.fullmatch(r"[!-9;-~]{1,128}", username):
@@ -87,7 +93,8 @@ def parse_rule(fields: dict[str, str]) -> AlarmRule:
         raise ValueError(f"Use a password environment variable beginning with {SECRET_PREFIX}.")
     command = fields.get("command", "").strip()
     if not command and mode != "live":
-        return AlarmRule(mode, trigger, "", 1, 1, username, secret_name, action, email_recipients, email_subject)
+        return AlarmRule(mode, trigger, "", 1, 1, username, secret_name, action, email_recipients, email_subject,
+                         include_tester=include_tester)
     if (not command or len(command) > MAX_COMMAND_LENGTH or not command.isascii()
             or any(char.isspace() or ord(char) < 32 for char in command)):
         raise ValueError("Paste the full HTTPS VAPIX URL for a timed virtual input or physical output.")
@@ -107,7 +114,7 @@ def parse_rule(fields: dict[str, str]) -> AlarmRule:
         if not 1 <= port <= 64 or not 1000 <= milliseconds <= MAX_PULSE_SECONDS * 1000 or milliseconds % 1000:
             raise ValueError(f"Use output 1–64 and a whole-second pulse from 1 to {MAX_PULSE_SECONDS} seconds, ending inactive.")
         return AlarmRule(mode, trigger, module_address(parts.netloc), port, milliseconds // 1000, username, secret_name,
-                         action, email_recipients, email_subject, "output")
+                         action, email_recipients, email_subject, "output", include_tester)
     if parts.path != ACTIVATE_PATH:
         raise ValueError("Use a timed virtual-input activation or /axis-cgi/io/port.cgi output pulse URL.")
     if set(query) != {"schemaversion", "port", "duration"} or query["schemaversion"] != ["1"]:
@@ -122,7 +129,7 @@ def parse_rule(fields: dict[str, str]) -> AlarmRule:
     virtual_input = number("port", 64, "Enter a VAPIX port from 1 to 64.")
     pulse_seconds = number("duration", MAX_PULSE_SECONDS, f"Use a VAPIX duration from 1 to {MAX_PULSE_SECONDS} seconds.")
     return AlarmRule(mode, trigger, module_address(parts.netloc), virtual_input, pulse_seconds, username, secret_name,
-                     action, email_recipients, email_subject)
+                     action, email_recipients, email_subject, include_tester=include_tester)
 
 
 def pulse_path(virtual_input: int, seconds: int, pulse_kind: str = "virtual") -> str:

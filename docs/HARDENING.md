@@ -44,13 +44,15 @@ The [native installer](../deploy/pilot/README.md) defaults to IT-managed certifi
 
 Keep rules **Off** or **Log only** until their destination is approved. No real relay or workplace email delivery was exercised by the lab review.
 
+**All cameras** applies to current and future configured sources. A camera-specific rule overrides it, including Off and non-matching triggers; each passage selects one rule. Review this scope before adding cameras. **Include Tester** is off by default and available only on All cameras. When selected, qualifying built-in Tester events can run real outputs or email in Live mode. Enable it only for an approved test window, start in Log only and remove the opt-in afterwards. Restrict paired sender credentials and test-workstation intake access accordingly.
+
 ### VAPIX
 
 Record the source camera, trigger, destination, virtual input or physical output, duration, expected physical effect and credential mapping. Supply each password through the approved supervisor/vault environment using its `PLATELOG_AXIS_RELAY_PASSWORD_…` reference. Verify certificate trust and effective egress under the runtime identity. In an approved test window, witness a controlled output and its return to idle. **Accepted** confirms the API response, not the physical effect.
 
 For a direct physical output pulse, the accepted form is `https://axis.example.internal/axis-cgi/io/port.cgi?action=2%3A%2F2000%5C`: output 2 active for two seconds, then inactive. Ports are 1–64 and whole-second durations are 1–30. PlateLog reads the port direction and inactive state before sending one camera-timed pulse; an already-active output is held. It checks the reported state after the duration and does not retry an uncertain action or send an extra off command. Actual wiring/polarity still needs witnessed acceptance. [Axis I/O API](https://developer.axis.com/vapix/network-video/input-and-outputs/)
 
-Physical-output rules require this version's `pulse_kind` support. Before downgrading to an older package, stop the service and restore its matching database backup or remove physical-output rules; an older package cannot interpret those rules correctly.
+Physical-output and All cameras rules require this version's rule-scope support. Before downgrading to an older package, stop the service and restore its matching database backup. Older packages cannot interpret physical-output or wildcard rules safely. The schema upgrade preserves existing camera rules and their activity; their Tester opt-in remains off.
 
 ### Email (SMTP)
 
@@ -64,7 +66,7 @@ Test registered/unregistered matches, wrong camera, duplicates, corrected and st
 
 ## 6. Handle diagnostic files and operating evidence
 
-The permanent Tester camera accepts only its installation-specific credential. **Admin → Axis cameras → Download Tester** packages that credential with the PowerShell GUI. Restrict camera HTTPS ingress to approved camera addresses and test workstations; keep paired downloads within the test team. Tester credentials provide no staff, Admin or other camera access. The server keeps them in `tester-credentials.json` in the protected data directory; include it in the protected complete-data backup. It is excluded from diagnostic exports. Tester passes appear in normal counts and exports under `platelog-tester`, and cannot run relay/email rules. Use camera filters when reviewing operational data.
+The permanent Tester camera accepts only its installation-specific credential. **Admin → Axis cameras → Download Tester** packages that credential with the PowerShell GUI. Restrict camera HTTPS ingress to approved camera addresses and test workstations; keep paired downloads within the test team. Tester credentials provide no staff, Admin or other camera access. The server keeps them in `tester-credentials.json` in the protected data directory; include it in the protected complete-data backup. It is excluded from diagnostic exports. Tester passes appear in normal counts and exports under `platelog-tester`. They can run relay/email actions only through an All cameras rule with Include Tester explicitly selected and Live enabled. Use camera filters when reviewing operational data.
 
 Use **Admin → Diagnostics** for 1, 2, 3 days or all retained history. The [command-line exporter](../IT-COMMANDS.md#download-diagnostics) works when the web app cannot start.
 
