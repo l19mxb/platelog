@@ -132,7 +132,8 @@ CREATE TABLE IF NOT EXISTS alarm_rules (
     revision TEXT NOT NULL,
     action TEXT NOT NULL DEFAULT 'vapix',
     email_recipients TEXT NOT NULL DEFAULT '',
-    email_subject TEXT NOT NULL DEFAULT '{DEFAULT_SUBJECT}'
+    email_subject TEXT NOT NULL DEFAULT '{DEFAULT_SUBJECT}',
+    pulse_kind TEXT NOT NULL DEFAULT 'virtual' CHECK (pulse_kind IN ('virtual', 'output'))
 );
 CREATE TABLE IF NOT EXISTS alarm_runs (
     passage_id TEXT PRIMARY KEY REFERENCES passages(id) ON DELETE CASCADE,
@@ -202,6 +203,8 @@ class Store:
             db.executescript(SCHEMA)
             db.execute("BEGIN IMMEDIATE")
             columns = {column["name"] for column in db.execute("PRAGMA table_info(alarm_rules)")}
+            if "pulse_kind" not in columns:
+                db.execute("ALTER TABLE alarm_rules ADD COLUMN pulse_kind TEXT NOT NULL DEFAULT 'virtual' CHECK (pulse_kind IN ('virtual','output'))")
             if "plate_status" not in columns:
                 db.execute("""ALTER TABLE alarm_rules ADD COLUMN plate_status TEXT NOT NULL DEFAULT 'unregistered'
                               CHECK (plate_status IN ('registered', 'unregistered'))""")
@@ -362,8 +365,10 @@ class Store:
     def save_alarm_rule(self, camera: str, rule: AlarmRule) -> None:
         if camera == TESTER_CAMERA:
             raise ValueError("Tester events cannot trigger relay commands or email rules.")
+        if rule.pulse_kind not in {"virtual", "output"}:
+            raise ValueError("Choose a supported Axis pulse kind.")
         values = (rule.mode, rule.trigger, rule.module, rule.virtual_input, rule.pulse_seconds,
-                  rule.username, rule.secret_name, rule.action, rule.email_recipients, rule.email_subject)
+                  rule.username, rule.secret_name, rule.action, rule.email_recipients, rule.email_subject, rule.pulse_kind)
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             if not db.execute("SELECT 1 FROM camera_settings WHERE id=?", (camera,)).fetchone():
@@ -374,18 +379,19 @@ class Store:
             if rule.mode == "live" and rule.action != "vapix" and not (rule.email_recipients and smtp and smtp_ready(json.loads(smtp[0]))):
                 raise ValueError("Live email needs recipients and SMTP settings configured for the PlateLog service.")
             current = db.execute("""SELECT mode, plate_status, module, virtual_input, pulse_seconds, username, secret_name,
-                                         action, email_recipients, email_subject
+                                         action, email_recipients, email_subject, pulse_kind
                                   FROM alarm_rules WHERE camera=?""", (camera,)).fetchone()
             if current is not None and tuple(current) == values:
                 return
             db.execute("""INSERT INTO alarm_rules
                           (camera, mode, plate_status, module, virtual_input, pulse_seconds, username, secret_name,
-                           action, email_recipients, email_subject, revision)
-                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                           action, email_recipients, email_subject, pulse_kind, revision)
+                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                           ON CONFLICT(camera) DO UPDATE SET mode=excluded.mode, plate_status=excluded.plate_status, module=excluded.module,
                           virtual_input=excluded.virtual_input, pulse_seconds=excluded.pulse_seconds,
                           username=excluded.username, secret_name=excluded.secret_name,
                           action=excluded.action, email_recipients=excluded.email_recipients, email_subject=excluded.email_subject,
+                          pulse_kind=excluded.pulse_kind,
                           revision=excluded.revision""",
                        (camera, *values, uuid4().hex))
             db.execute("""UPDATE alarm_runs SET result='held', result_ms=?, detail='Alarm rule changed.'
@@ -399,7 +405,7 @@ class Store:
                 return None
             db.execute("BEGIN IMMEDIATE")
             run = db.execute(f"""SELECT a.*, r.mode, r.plate_status, r.module, r.virtual_input, r.pulse_seconds, r.username, r.secret_name,
-                                     r.action, r.email_recipients, r.email_subject,
+                                     r.action, r.email_recipients, r.email_subject, r.pulse_kind,
                                      r.revision AS rule_revision, c.mode AS source_mode, p.review
                                   FROM (SELECT * FROM alarm_runs WHERE {due} ORDER BY due_ms, rowid LIMIT 1) a
                                   JOIN alarm_rules r ON r.camera=a.camera JOIN camera_settings c ON c.id=a.camera

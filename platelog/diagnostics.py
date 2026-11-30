@@ -414,12 +414,12 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
             config["alarm_rules"] = []
             if "alarm_rules" in names:
                 columns = {row[1] for row in db.execute("PRAGMA table_info(alarm_rules)")}
-                allowed = ("camera", "mode", "plate_status", "action", "virtual_input", "pulse_seconds")
+                allowed = ("camera", "mode", "plate_status", "action", "virtual_input", "pulse_seconds", "pulse_kind")
                 selected = [column for column in allowed if column in columns]
                 for row in db.execute(f"SELECT {','.join(selected)} FROM alarm_rules LIMIT 1000"):
                     rule = {"camera_ref": sink(directory).camera_ref(row["camera"])}
                     for key, values in (("mode", {"off", "log", "live"}), ("plate_status", {"registered", "unregistered"}),
-                                        ("action", {"vapix", "smtp", "both"})):
+                                        ("action", {"vapix", "smtp", "both"}), ("pulse_kind", {"virtual", "output"})):
                         if key in selected and row[key] in values:
                             rule[key] = row[key]
                     for key in ("virtual_input", "pulse_seconds"):

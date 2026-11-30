@@ -22,7 +22,8 @@ def options(items: dict[str, str], selected: str) -> str:
 
 
 def rule_url(rule: Row) -> str:
-    return f'https://{rule["module"]}{pulse_path(rule["virtual_input"], rule["pulse_seconds"])}' if rule["module"] else ""
+    kind = rule["pulse_kind"] if "pulse_kind" in rule.keys() else "virtual"
+    return f'https://{rule["module"]}{pulse_path(rule["virtual_input"], rule["pulse_seconds"], kind)}' if rule["module"] else ""
 
 
 def rule_editor(csrf: str, camera_control: str, fields: dict, *, editing: bool) -> str:
@@ -34,7 +35,7 @@ def rule_editor(csrf: str, camera_control: str, fields: dict, *, editing: bool) 
                    "Choose a timed VAPIX command, an email, or both. Each enabled action is attempted once per qualifying passage.")
     command = field("rule-command", "VAPIX command URL", f'<textarea name="command" rows="2" maxlength="{MAX_COMMAND_LENGTH}" '
                     f'placeholder="Paste the timed HTTPS VAPIX URL" spellcheck="false">{escape(fields.get("command", ""))}</textarea>',
-                    "Paste an HTTPS /axis-cgi/virtualinput/activate.cgi URL with schemaversion=1, port=1–64 and duration=1–30 seconds. The certificate is verified.", wide=True)
+                    "Use a timed HTTPS virtual-input URL, or /axis-cgi/io/port.cgi?action=2%3A%2F2000%5C for physical output 2 active for two seconds then inactive. Output pulses require an inactive output and 1–30 whole seconds. HTTPS certificates are verified; unconfirmed commands are not resent.", wide=True)
     username = field("rule-username", "Username", f'<input name="username" maxlength="128" value="{escape(fields.get("username", ""))}" autocomplete="off">',
                      "The destination Axis device's operator username. This can differ from the source camera's POST credentials.")
     secret = field("rule-secret", "Password variable", f'<input name="secret_name" maxlength="80" value="{escape(fields.get("secret_name", ""))}" '

@@ -46,7 +46,11 @@ Keep rules **Off** or **Log only** until their destination is approved. No real 
 
 ### VAPIX
 
-Record the source camera, trigger, destination, timed virtual input, duration, expected physical effect and credential mapping. Supply each password through the approved supervisor/vault environment using its `PLATELOG_AXIS_RELAY_PASSWORD_…` reference. Verify certificate trust and effective egress under the runtime identity. In an approved test window, witness a controlled output and its return to idle. **Accepted** confirms the API response, not the physical effect.
+Record the source camera, trigger, destination, virtual input or physical output, duration, expected physical effect and credential mapping. Supply each password through the approved supervisor/vault environment using its `PLATELOG_AXIS_RELAY_PASSWORD_…` reference. Verify certificate trust and effective egress under the runtime identity. In an approved test window, witness a controlled output and its return to idle. **Accepted** confirms the API response, not the physical effect.
+
+For a direct physical output pulse, the accepted form is `https://axis.example.internal/axis-cgi/io/port.cgi?action=2%3A%2F2000%5C`: output 2 active for two seconds, then inactive. Ports are 1–64 and whole-second durations are 1–30. PlateLog reads the port direction and inactive state before sending one camera-timed pulse; an already-active output is held. It checks the reported state after the duration and does not retry an uncertain action or send an extra off command. Actual wiring/polarity still needs witnessed acceptance. [Axis I/O API](https://developer.axis.com/vapix/network-video/input-and-outputs/)
+
+Physical-output rules require this version's `pulse_kind` support. Before downgrading to an older package, stop the service and restore its matching database backup or remove physical-output rules; an older package cannot interpret those rules correctly.
 
 ### Email (SMTP)
 
