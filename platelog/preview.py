@@ -717,7 +717,7 @@ def require_form_origin(request: Request) -> None:
         raise HTTPException(403, "Submit the form from the PlateLog Admin page.")
 
 
-async def admin_form(request: Request, limit: int = 4096) -> dict[str, str]:
+async def admin_form(request: Request, limit: int = 4096, *, max_fields: int = 8) -> dict[str, str]:
     require_form_origin(request)
     if request.headers.get("content-type", "").partition(";")[0] != "application/x-www-form-urlencoded":
         raise HTTPException(415, "Expected a form submission.")
@@ -727,7 +727,7 @@ async def admin_form(request: Request, limit: int = 4096) -> dict[str, str]:
             raise HTTPException(413, "Admin form is too large.")
         body.extend(chunk)
     try:
-        fields = parse_qs(body.decode("ascii"), keep_blank_values=True, max_num_fields=8, errors="strict")
+        fields = parse_qs(body.decode("ascii"), keep_blank_values=True, max_num_fields=max_fields, errors="strict")
     except (ValueError, UnicodeError) as exc:
         raise HTTPException(400, "Invalid form submission.") from exc
     if any(len(values) != 1 for values in fields.values()):
@@ -755,7 +755,7 @@ def camera_table(rows: list[Row], selected: str | None, csrf: str = "", *, teste
                       '<button type="submit">Download Tester</button></form>') if tester_available else '<span class="muted">HTTPS camera listener required</span>'
             entries.append(f'''<tr><th scope="row">{TESTER_NAME}</th><td><code>/api/axis/{TESTER_CAMERA}/events</code></td>
                 <td>Enabled · paired automatically</td><td>Automatic</td><td>{action}
-                <small class="muted" title="This built-in camera stays enabled and cannot be deleted. Its paired sender supplies its own credentials. Test passes cannot trigger relay or email rules.">Protected test camera</small></td></tr>''')
+                <small class="muted" title="This built-in camera stays enabled and cannot be deleted. Its paired sender supplies its own credentials. Rules exclude test passes unless an Admin selects All cameras and Include Tester.">Protected test camera</small></td></tr>''')
             continue
         camera_url = urlencode({"section": "axis-cameras", "camera": row["id"]})
         mode = row["mode"]
@@ -1250,11 +1250,12 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             login_attempts.clear()
         return sign_in(request, "/admin", ADMIN_COOKIE, sessions, verifier)
 
-    async def authorized_form(request: Request, limit: int = 4096, *, allow_initial: bool = False) -> tuple[str, dict[str, str]]:
+    async def authorized_form(request: Request, limit: int = 4096, *, allow_initial: bool = False,
+                              max_fields: int = 8) -> tuple[str, dict[str, str]]:
         csrf = admin_csrf(request, allow_initial=allow_initial)
         if not csrf:
             raise HTTPException(403, "Sign in as administrator.")
-        fields = await admin_form(request, limit)
+        fields = await admin_form(request, limit, max_fields=max_fields)
         if not hmac.compare_digest(csrf.encode(), fields.get("csrf", "").encode()):
             raise HTTPException(403, "Reload the Admin page before submitting.")
         return csrf, fields
@@ -1309,7 +1310,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
 
     @app.post("/admin/alarms")
     async def save_alarm(request: Request):
-        csrf, fields = await authorized_form(request, limit=12_288)
+        csrf, fields = await authorized_form(request, limit=12_288, max_fields=11)
         camera = fields.get("camera", "")
         try:
             rule = parse_rule(fields)

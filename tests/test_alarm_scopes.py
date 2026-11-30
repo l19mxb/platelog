@@ -19,7 +19,7 @@ import test_tester as admin_support
 
 NOW = 1_800_000_000_000
 SECRET = 'PLATELOG_AXIS_RELAY_PASSWORD_SCOPE_TEST'
-FIELDS = {'mode': 'log', 'trigger': 'unregistered', 'username': 'test-operator', 'secret_name': SECRET,
+FIELDS = {'mode': 'log', 'trigger': 'unregistered', 'action': 'vapix', 'username': 'test-operator', 'secret_name': SECRET,
           'command': 'https://axis.example.internal/axis-cgi/io/port.cgi?action=2%3A%2F2000%5C'}
 
 
@@ -189,6 +189,17 @@ class AlarmScopeTests(unittest.TestCase):
 
 class AlarmScopeAdminTests(unittest.IsolatedAsyncioTestCase):
     asyncSetUp = admin_support.TesterAdminTests.asyncSetUp
+
+    async def test_complete_browser_form_with_both_actions_fits_bounded_field_limit(self):
+        fields = {**FIELDS, 'action': 'both', 'camera': ALL_CAMERAS, 'include_tester': 'yes',
+                  'email_recipients': 'test@example.internal', 'email_subject': 'Test {plate}', 'csrf': self.csrf}
+        self.assertEqual(len(fields), 11)
+        self.assertEqual((await admin_support.request(self.app, 'POST', '/admin/alarms', fields=fields, cookie=self.cookie))[0], 303)
+        self.assertEqual(self.store.alarm_overview()[0][0]['action'], 'both')
+        status, _, body = await admin_support.request(self.app, 'POST', '/admin/alarms',
+            fields={**fields, 'unexpected': 'field'}, cookie=self.cookie)
+        self.assertEqual(status, 400)
+        self.assertIn(b'Invalid form submission', body)
 
     async def test_all_scope_save_requires_admin_csrf_and_round_trips_tester_checkbox(self):
         fields = {**FIELDS, 'camera': ALL_CAMERAS, 'include_tester': 'yes', 'csrf': self.csrf}
