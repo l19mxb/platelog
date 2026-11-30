@@ -155,10 +155,10 @@ def pulse_axis(module: str, virtual_input: int, seconds: int, username: str, sec
         else:
             ns = VIRTUAL_INPUT_NAMESPACE
             if reply.tag == f"{ns}VirtualInputResponse":
-                changed = reply.findtext(f"{ns}Success/{ns}ActivateSuccess/{ns}StateChanged")
-                if changed == "true":
+                changed = (reply.findtext(f"{ns}Success/{ns}ActivateSuccess/{ns}StateChanged") or "").strip()
+                if changed in {"true", "1"}:
                     return "accepted", "Axis confirmed activation of the virtual input."
-                if changed == "false":
+                if changed in {"false", "0"}:
                     return "accepted", "Axis accepted the request and the input was already active."
                 error = reply.findtext(f"{ns}Error/{ns}GeneralError/{ns}ErrorCode", "").strip()
                 if re.fullmatch(r"[0-9]{1,5}", error):

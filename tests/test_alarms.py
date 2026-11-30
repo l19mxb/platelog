@@ -138,6 +138,33 @@ class AlarmTests(unittest.TestCase):
         self.assertEqual(self.decisions(), {known["passage_id"]: ("logged", "L19-MXB"),
                                             unknown["passage_id"]: ("unregistered", "SIM-01")})
 
+    def test_vapix_pretty_printed_xml_and_schema_booleans(self):
+        with patch.dict("os.environ", {SECRET: "disposable operator secret"}), \
+                patch("platelog.alarms.http.client.HTTPSConnection") as connection:
+            client = connection.return_value
+            response = MagicMock()
+            client.getresponse.return_value.__enter__.return_value = response
+            response.status = 200
+            for value, changed in (("\n\t\t\t\ttrue\n\t\t\t", True),
+                                   ("\n\t\t\t\tfalse\n\t\t\t", False), ("1", True), ("0", False)):
+                with self.subTest(value=value):
+                    response.read.return_value = (
+                        '<VirtualInputResponse xmlns="http://www.axis.com/vapix/http_cgi/virtualinput1">'
+                        '<Success><ActivateSuccess><StateChanged>' + value +
+                        '</StateChanged></ActivateSuccess></Success></VirtualInputResponse>'
+                    ).encode()
+                    result, detail = pulse_axis("a9210.example.internal", 64, 1, "qa-operator", SECRET)
+                    self.assertEqual(result, "accepted")
+                    self.assertEqual("already active" in detail, not changed)
+            for value in ("", "TRUE", "unknown", "true false"):
+                with self.subTest(invalid=value):
+                    response.read.return_value = (
+                        '<VirtualInputResponse xmlns="http://www.axis.com/vapix/http_cgi/virtualinput1">'
+                        '<Success><ActivateSuccess><StateChanged>' + value +
+                        '</StateChanged></ActivateSuccess></Success></VirtualInputResponse>'
+                    ).encode()
+                    self.assertEqual(pulse_axis("a9210.example.internal", 64, 1, "qa-operator", SECRET)[0], "unconfirmed")
+
     def test_vapix_request_and_200_error_response(self):
         with patch.dict("os.environ", {SECRET: "disposable operator secret"}), \
                 patch("platelog.alarms.http.client.HTTPSConnection") as connection:
