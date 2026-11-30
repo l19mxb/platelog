@@ -177,7 +177,8 @@ def run_preview(args, data_dir: Path, display_zone: ZoneInfo) -> None:
                                change_web_port=change_web_port if store else None,
                                camera_port=camera_port, camera_online=camera_socket is not None,
                                change_camera_port=change_camera_port if store else None,
-                               pilot_camera_transport=args.camera_transport if pilot else None)
+                               pilot_camera_transport=args.camera_transport if pilot else None,
+                               staff_aliases=tuple(args.staff_alias))
             server = uvicorn.Server(config(app, web_port, tls=bool(args.tls_cert)))
             with (web_socket or nullcontext()) as browser_socket, (camera_socket or nullcontext()) as intake_socket:
                 web_socket = camera_socket = None
@@ -217,6 +218,8 @@ def main() -> None:
                        help="Transport for the separate Axis POST listener (default off)")
     pilot.set_defaults(allow_http_admin=False, manage_web_port=False)
     for server in (preview, pilot):
+        server.add_argument("--staff-alias", action="append", default=[], metavar="HOST",
+                            help="Additional exact DNS name or IPv4 address for staff access only (repeatable)")
         server.add_argument("--camera-port", type=int, choices=range(1, 65536), default=DEFAULT_CAMERA_PORT,
                             metavar="PORT", help="TCP port for the dedicated camera receiver (default 8766)")
         server.add_argument("--tls-cert", type=Path, required=server is pilot, help="PEM certificate for HTTPS")

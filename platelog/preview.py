@@ -1704,9 +1704,11 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                  restart: Callable[[], None] | None = None, web_port: int | None = None,
                  change_web_port: Callable[[int], None] | None = None, camera_port: int | None = None,
                  camera_online: bool = False, change_camera_port: Callable[[int], None] | None = None,
-                 pilot_camera_transport: str | None = None) -> FastAPI:
+                 pilot_camera_transport: str | None = None, staff_aliases: tuple[str, ...] = ()) -> FastAPI:
     if allowed_host != "*" and not re.fullmatch(r"[a-zA-Z0-9.-]{1,253}", allowed_host):
         raise ValueError("Expected a hostname, IPv4 address, or '*' for --allowed-host")
+    if any(not re.fullmatch(r"[a-zA-Z0-9.-]{1,253}", alias) for alias in staff_aliases):
+        raise ValueError("Use an exact hostname or IPv4 address for each --staff-alias, without a URL, port or wildcard.")
     store = Store(data_dir)
     if persistent and store.setting("admin_password") is None:
         store.initialize_admin_password(initial_admin_verifier())
@@ -1764,7 +1766,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             record_event(data_dir, "service.stopped", "service")
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", allowed_host], www_redirect=False)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", allowed_host, *staff_aliases], www_redirect=False)
     require_register, register_sign_out_form = admin_routes(
         app, store, persistent, allow_http_admin, restart, web_port, change_web_port, display_zone,
         camera_port, camera_online, change_camera_port, pilot_camera_transport,

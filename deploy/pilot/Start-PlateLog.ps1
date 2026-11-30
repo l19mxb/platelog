@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [string]$SettingsPath = (Join-Path $env:ProgramData 'PlateLog\config\installation.json'),
-    [switch]$EnableCamera
+    [switch]$EnableCamera,
+    [string[]]$StaffAlias = @()
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'setup\CertificateSetup.ps1')
@@ -19,6 +20,7 @@ $arguments = @('-E','-s','-B','-m','platelog','pilot','--host',$settings.ListenA
     '--port',[string]$settings.StaffPort,'--allowed-host',$settings.SiteName,'--data-dir',$settings.DataDirectory,
     '--tls-cert',$certificate.CertificatePath,'--tls-key',$certificate.PrivateKeyPath)
 if ($EnableCamera) { $arguments += @('--camera-transport','https','--camera-port',[string]$settings.CameraPort) }
+foreach ($aliasName in $StaffAlias) { $arguments += @('--staff-alias',$aliasName) }
 $python = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '.venv\Scripts\python.exe') -ErrorAction Stop).ProviderPath
 $previousPreference = $ErrorActionPreference
 $nativeExitCode = $null
