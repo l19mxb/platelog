@@ -1,0 +1,314 @@
+{
+  "application_commit": "d26d2c1612579ce0aa49e6a64efb51a1d190f119",
+  "recorded_date": "2026-12-01",
+  "environment": {
+    "platform": "Windows laptop, loopback-only HTTP",
+    "logical_processors": 8,
+    "python": "3.15.2",
+    "sqlite": "3.53.4"
+  },
+  "dataset": {
+    "passages": 360000,
+    "packets": 1080000,
+    "images": 90000,
+    "registered_plates": 10000,
+    "synthetic_plate_keys": 20000,
+    "passage_days": 360,
+    "photo_metadata_days": 90,
+    "packets_per_passage": 3,
+    "database_bytes_before": 593592320
+  },
+  "single_user": {
+    "measurement": "Production Store.passage_page; no HTTP/browser work",
+    "repeats_per_case": 3,
+    "results": [
+      {
+        "case": "Latest 50, no plate filter",
+        "milliseconds": [
+          90.84,
+          83.45,
+          73.68
+        ],
+        "median_ms": 83.45,
+        "matching_passages": 360000,
+        "returned_rows": 50,
+        "page": 1
+      },
+      {
+        "case": "One-character plate filter",
+        "milliseconds": [
+          731.57,
+          719.5,
+          713.75
+        ],
+        "median_ms": 719.5,
+        "matching_passages": 360000,
+        "returned_rows": 50,
+        "page": 1
+      },
+      {
+        "case": "Partial plate",
+        "milliseconds": [
+          999.66,
+          1053.62,
+          1032.33
+        ],
+        "median_ms": 1032.33,
+        "matching_passages": 2520,
+        "returned_rows": 50,
+        "page": 1
+      },
+      {
+        "case": "Full plate",
+        "milliseconds": [
+          1941.87,
+          2223.69,
+          1944.32
+        ],
+        "median_ms": 1944.32,
+        "matching_passages": 18,
+        "returned_rows": 18,
+        "page": 1
+      },
+      {
+        "case": "No matching plate",
+        "milliseconds": [
+          1967.06,
+          2014.48,
+          1922.41
+        ],
+        "median_ms": 1967.06,
+        "matching_passages": 0,
+        "returned_rows": 0,
+        "page": 1
+      },
+      {
+        "case": "Full plate, last seven days",
+        "milliseconds": [
+          44.31,
+          41.84,
+          47.9
+        ],
+        "median_ms": 44.31,
+        "matching_passages": 0,
+        "returned_rows": 0,
+        "page": 1
+      },
+      {
+        "case": "Partial plate, one camera",
+        "milliseconds": [
+          820.98,
+          836.44,
+          867.68
+        ],
+        "median_ms": 836.44,
+        "matching_passages": 1440,
+        "returned_rows": 50,
+        "page": 1
+      },
+      {
+        "case": "Deep pagination, unfiltered",
+        "milliseconds": [
+          107.2,
+          106.99,
+          109.04
+        ],
+        "median_ms": 107.2,
+        "matching_passages": 360000,
+        "returned_rows": 50,
+        "page": 5000
+      }
+    ],
+    "full_plate_query_plan": [
+      "SEARCH p USING INDEX passage_order (first_ms>? AND first_ms<?)",
+      "CORRELATED SCALAR SUBQUERY 1",
+      "SEARCH r USING INDEX packet_passage (passage_id=?)"
+    ]
+  },
+  "concurrent": {
+    "measurement": "Production staff/camera HTTP endpoints; loopback",
+    "desks": 10,
+    "poll_seconds": 5,
+    "poll_cycles_per_scenario": 6,
+    "one_outstanding_request_per_desk_endpoint": true,
+    "baseline": {
+      "requests": 3,
+      "median_ms": 1748.9,
+      "p95_ms": 1791.7,
+      "max_ms": 1791.7,
+      "errors": 0
+    },
+    "scenarios": [
+      {
+        "scenario": "10 monitoring desks",
+        "elapsed_seconds": 25.4,
+        "skipped_refreshes_while_previous_request_pending": 0,
+        "endpoints": {
+          "camera_post": {
+            "requests": 14,
+            "median_ms": 28.7,
+            "p95_ms": 132.0,
+            "max_ms": 132.0,
+            "errors": 0
+          },
+          "chart": {
+            "requests": 60,
+            "median_ms": 195.8,
+            "p95_ms": 249.1,
+            "max_ms": 312.9,
+            "errors": 0
+          },
+          "clock": {
+            "requests": 60,
+            "median_ms": 137.0,
+            "p95_ms": 228.0,
+            "max_ms": 269.4,
+            "errors": 0
+          },
+          "latest_rows": {
+            "requests": 60,
+            "median_ms": 366.9,
+            "p95_ms": 430.6,
+            "max_ms": 434.1,
+            "errors": 0
+          },
+          "sound": {
+            "requests": 60,
+            "median_ms": 96.0,
+            "p95_ms": 202.9,
+            "max_ms": 245.4,
+            "errors": 0
+          }
+        }
+      },
+      {
+        "scenario": "8 monitoring + 2 searching",
+        "elapsed_seconds": 28.2,
+        "skipped_refreshes_while_previous_request_pending": 0,
+        "endpoints": {
+          "camera_post": {
+            "requests": 18,
+            "median_ms": 16.8,
+            "p95_ms": 30.4,
+            "max_ms": 30.4,
+            "errors": 0
+          },
+          "chart": {
+            "requests": 60,
+            "median_ms": 189.0,
+            "p95_ms": 244.4,
+            "max_ms": 267.8,
+            "errors": 0
+          },
+          "clock": {
+            "requests": 60,
+            "median_ms": 126.3,
+            "p95_ms": 143.4,
+            "max_ms": 213.7,
+            "errors": 0
+          },
+          "full_plate": {
+            "requests": 12,
+            "median_ms": 3174.4,
+            "p95_ms": 3271.9,
+            "max_ms": 3271.9,
+            "errors": 0
+          },
+          "latest_rows": {
+            "requests": 48,
+            "median_ms": 377.0,
+            "p95_ms": 407.7,
+            "max_ms": 415.8,
+            "errors": 0
+          },
+          "sound": {
+            "requests": 60,
+            "median_ms": 101.7,
+            "p95_ms": 128.8,
+            "max_ms": 143.2,
+            "errors": 0
+          }
+        }
+      },
+      {
+        "scenario": "10 simultaneously searching",
+        "elapsed_seconds": 29.9,
+        "skipped_refreshes_while_previous_request_pending": 30,
+        "endpoints": {
+          "camera_post": {
+            "requests": 18,
+            "median_ms": 20.1,
+            "p95_ms": 30.5,
+            "max_ms": 30.5,
+            "errors": 0
+          },
+          "chart": {
+            "requests": 60,
+            "median_ms": 259.1,
+            "p95_ms": 431.8,
+            "max_ms": 467.2,
+            "errors": 0
+          },
+          "clock": {
+            "requests": 60,
+            "median_ms": 188.2,
+            "p95_ms": 355.3,
+            "max_ms": 416.3,
+            "errors": 0
+          },
+          "full_plate": {
+            "requests": 30,
+            "median_ms": 9310.9,
+            "p95_ms": 9863.6,
+            "max_ms": 9864.2,
+            "errors": 0
+          },
+          "sound": {
+            "requests": 60,
+            "median_ms": 158.9,
+            "p95_ms": 312.9,
+            "max_ms": 374.5,
+            "errors": 0
+          }
+        }
+      }
+    ],
+    "duration_seconds": 93.8,
+    "camera_passage_interval_seconds": 5,
+    "camera_packets_per_passage": 3,
+    "jpeg_on_first_packet": true,
+    "counts_before": {
+      "passages": 360000,
+      "packets": 1080000,
+      "images": 90000
+    },
+    "counts_after": {
+      "passages": 360017,
+      "packets": 1080051,
+      "images": 90017
+    },
+    "all_synthetic_packets_verified": true,
+    "camera_posts": {
+      "requests": 51,
+      "median_ms": 20.3,
+      "p95_ms": 43.1,
+      "max_ms": 132.0,
+      "errors": 0
+    },
+    "total_http_errors": 0
+  },
+  "source_code_sha256": {
+    "store.py": "12e1f42f5acf552c421b9d10bf3389a88f337af56dd21f538a6d96ceebdbc553",
+    "preview.py": "57bb165d934c03af883c9cc0a8567299642c155b2a3c95f8437be340b4a3b425",
+    "receiver.py": "c7ad94d031533c5c72132e25464879186bbcaaf5e10dd3220d79d3df03a65269",
+    "register_stats.py": "3641dde10e8883423000bed8b7de77882413d4e4f7da097bd53c6be42f94f011",
+    "audible.py": "f9006d09457aebb08d0f3894dee4045a0a5b635a02197ba54700e6445173567e"
+  },
+  "limitations": [
+    "Local HTTP timing includes routing/rendering, excludes TLS/LAN and browser rendering/photo downloads.",
+    "Warm synthetic data; three packets per passage; no real registrations or credentials.",
+    "Single full plate is entered per search; rapid typing and exports/purge were not simulated.",
+    "Not a capacity guarantee for a different IT server or the HP VM."
+  ],
+  "data_handling": "Only synthetic fixture labels and aggregate results; no site data, credentials or file paths."
+}

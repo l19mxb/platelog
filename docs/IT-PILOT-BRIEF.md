@@ -1,0 +1,56 @@
+# PlateLog: IT pilot brief
+
+**Prepared 1 December 2026. Decision requested:** approve a time-limited, offline Windows Server pilot with one Axis camera and up to ten staff browsers.
+
+PlateLog receives camera events, displays a live vehicle log, checks an imported registration list, and exports Excel and daily CSV reports. The application is readable Python/PowerShell source; third-party wheels include compiled dependencies.
+
+## Requested server
+
+| Item | Starting allocation |
+| --- | --- |
+| Operating system | Windows Server 2025 x64; tested runtime **Python 3.15.2 / SQLite 3.53.4** |
+| CPU | **4 modern vCPUs**; consider 8 for frequent concurrent full-history searches |
+| Memory | **8 GB RAM**; 16 GB preferred if available |
+| OS disk | **80 GB**, SSD-backed |
+| Data disk | **200 GB**, SSD-backed, expandable, local volume inside the VM |
+| Network | **1 Gbps LAN**; required internal services only, no public internet access |
+| Expected traffic | **7,000 passages/week**, up to **ten desks**, mostly monitoring |
+| Default retention | **360 days** for passages; **90 days** for photos; automatic cleanup enabled |
+
+This allocation needs acceptance testing on IT's VM. The benchmark host had eight logical processors. Photo sizing assumes one image per passage; extra images increase storage. [Benchmarks and sizing assumptions](PERFORMANCE.md)
+
+## Network and installation
+
+| Flow | Default | Site decision |
+| --- | --- | --- |
+| Staff/Admin browsers to PlateLog | **HTTPS TCP 443** | Internal DNS name, trusted certificate, approved staff networks |
+| Cameras to PlateLog | **HTTPS TCP 8766**, enabled explicitly | Approved camera IPs and a separate credential for each source |
+| PlateLog to Axis/SMTP destinations | Optional, disabled until configured | Approved destination, port, credential and effective egress rule |
+
+Use an **IT-managed certificate** and internal DNS. The generated fallback needs manual client trust and renewal. IT supplies the approved Python runtime separately. Install the **offline handover ZIP**; GitHub's **Download ZIP** is source only.
+
+The PowerShell setup wizard defaults to **Local Service**. IT configures the supervisor/startup task, permissions and firewall; setup does not register a service or task. [Server/workstation commands](../IT-COMMANDS.md) · [Certificate steps](CERTIFICATES.md)
+
+## Evidence available
+
+| Check | Result and boundary |
+| --- | --- |
+| Offline Windows Server package | **147 packaged tests passed**, revision `d26d2c1`. [Receipt](validation/windows-server-2026-12-01.json) |
+| Ten monitoring desks | **0.37 s** median live-row response. |
+| Eight monitoring, two searching | **0.38 s** live rows; **3.17 s** full-plate searches. |
+| Ten searching together | **9.31 s** median; **9.86 s** at the 95th percentile. |
+| Camera intake during load | **51 packets / 17 passages / 17 photos** stored; no HTTP errors. |
+| Real Axis API | A timed **virtual-input** activation/return to idle was observed. Physical relay wiring remains unverified. |
+
+The load test used **360,000 passages / 1.08 million packets** for **94 seconds** on a laptop. It excludes browser/photo downloads, LAN/TLS, rapid typing and maintenance jobs. It is a short synthetic sample. [Method and limits](PERFORMANCE.md)
+
+## Agree before live use
+
+1. **Owners:** assign primary/backup contacts, support escalation, trial end date and operational responsibilities, including backups and certificate renewal.
+2. **Access/data:** require staff sign-in; approve shared-account limitations, retention, export destinations and support-file handling.
+3. **Platform:** approve the release/runtime and current dependency/OpenSSL patch decision; verify firewall rules, TLS, service permissions and time synchronisation.
+4. **Acceptance:** prove a real camera crossing, reboot startup, backup/restore, daily reports and monitoring. Agree recovery time/data-loss targets. Commission email/relay actions separately; keep them **Off** or **Log only** meanwhile.
+
+The [SOC 2 readiness review](SOC2-READINESS.md) has open site findings. It is not certification or an independent audit. Use the [hardening guide](HARDENING.md) to record decisions.
+
+**Demo:** **Admin → Axis cameras → Tester → Download Tester**. It mixes imported/generated plates and photos. Keep its credential/registration snapshot private. Use **Log only**; explicitly included Tester events can operate real destinations in **Live** mode.

@@ -6,6 +6,8 @@
 
 **Scope:** Offline Windows Server pilot, staff HTTPS 443, camera HTTPS 8766, SMTP/VAPIX rules, CSV imports and diagnostic downloads.
 
+**1 December meeting status:** the latest application, `d26d2c1`, has [147 passing packaged Windows Server tests](validation/windows-server-2026-12-01.json) and [separate short synthetic capacity measurements](PERFORMANCE.md). The assessment and original ZIP evidence below remain dated to **26 November / `11e7125`**. Later certificate, alarm-scope, physical-output, browser and Tester changes are not a new full security assessment. See the [pilot brief](IT-PILOT-BRIEF.md) for current deployment decisions. Open site findings and the runtime patch decision remain open.
+
 ## Decision for IT
 
 **Suitable for IT review and isolated pilot testing.** Live use requires IT and the data owner to close or explicitly accept the site gates below. This review found no new critical or high-severity application defect in the paths examined. High-priority deployment and governance gaps remain; the passing tests do not close them.
@@ -72,7 +74,7 @@ The lab runtime reference reports Python 3.15.2, SQLite 3.53.4 and **OpenSSL 3.5
 
 ### OpenSSL applicability — assessed, not patched
 
-The three advisories below describe 12 Low-severity issues affecting the 3.5 family. Their fixes are scheduled upstream for **1 December 2026**, including 3.5.10. That is a future release at this review date; verify availability through the approved distributor before planning an update.
+The three advisories below describe 12 Low-severity issues affecting the 3.5 family. At the **26 November review**, their fixes were scheduled upstream for **1 December 2026**, including 3.5.10. Verify current availability and applicability through the approved distributor before deployment; this historical review does not establish the present patch status. Approve and retest any replacement Python runtime before use.
 
 | Advisory | Relevant conditions and assessment for this source |
 | --- | --- |
@@ -84,7 +86,7 @@ The three advisories below describe 12 Low-severity issues affecting the 3.5 fam
 
 ## Trust Services Criteria mapping
 
-**1 December Tester boundary update:** the permanent `platelog-tester` source uses a random installation-specific credential, supplied only through an Admin/CSRF-protected HTTPS download. It cannot be disabled/reconfigured through the application. Relay/email rules exclude it by default; an Admin can explicitly select **Tester only** (excluding real cameras) or **All cameras → Include Tester**, permitting real actions when that rule is Live. Log only contacts neither destination. Camera-specific rules override All cameras, even when Off, and one passage selects one rule. Disabling the opt-in or editing a rule cancels its pending activity. Changing its source is atomic, rejects an occupied destination scope and preserves activity and actual source camera IDs. The paired folder contains the Tester credential and must remain with approved testers, especially during Live commissioning. The server key file is protected with the data directory and excluded from support ZIPs. Network ingress restrictions and test-data/report handling remain site controls. Regression coverage includes `test_alarm_scopes.py`, `test_tester.py` and `test_axis_sender.py`. This supersedes the earlier unconditional Tester action block; it is not a new independent SOC 2 audit or an assertion of workplace certification.
+**1 December Tester boundary update:** the permanent `platelog-tester` source uses a random installation-specific credential, supplied only through an Admin/CSRF-protected HTTPS download. It cannot be disabled/reconfigured through the application. Relay/email rules exclude it by default; an Admin can explicitly select **Tester only** (excluding real cameras) or **All cameras → Include Tester**, permitting real actions when that rule is Live. Log only contacts neither destination. Camera-specific rules override All cameras, even when Off, and one passage selects one rule. Disabling the opt-in or editing a rule cancels its pending activity. Changing its source is atomic, rejects an occupied destination scope and preserves activity and actual source camera IDs. The paired folder contains the Tester credential and must remain with approved testers, especially during Live commissioning. Downloads now also contain a bounded snapshot of up to 100 imported registrations when available; keep these private and redownload after list changes. The server key file is protected with the data directory and excluded from support ZIPs. Network ingress restrictions and test-data/report handling remain site controls. Regression coverage includes `test_alarm_scopes.py`, `test_tester.py` and `test_axis_sender.py`. This supersedes the earlier unconditional Tester action block; it is not a new independent SOC 2 audit or an assertion of workplace certification.
 
 | Criteria | Application evidence | Workplace evidence still required |
 | --- | --- | --- |

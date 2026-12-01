@@ -2,12 +2,14 @@
 
 **26 November 2026** · Use with the [readiness assessment](SOC2-READINESS.md) and [IT quick start](../IT-COMMANDS.md).
 
+**Updated for the 1 December pilot handover:** [Current status and ownership decisions](IT-PILOT-BRIEF.md) · [Capacity measurements and sizing](PERFORMANCE.md). Later functional tests do not replace the dated security assessment.
+
 ## 1. Approve the release
 
-- Record the application source, ZIP SHA-256, Python signature/runtime hash, wheel inventory and matching Windows Server acceptance receipt in the change ticket. The reviewed application is `11e7125`; the assessment gives its full hash and ZIP checksum.
+- Record the application source, ZIP SHA-256, Python signature/runtime hash, wheel inventory and matching Windows Server acceptance receipt in the change ticket. The security assessment reviewed `11e7125`; the latest functional Windows receipt is for `d26d2c1` with 147 packaged tests. Use the [current release receipt](validation/windows-server-2026-12-01.json) and keep that distinction in the approval.
 - Install the readable-source package using the approved **offline Python** procedure. The tested reference is **Python 3.15.2 x64 / SQLite 3.53.4**. Use the native `pilot` entry point; the legacy HTTP preview installer is outside this deployment scope.
 - Assign the service owner, backup owner, Windows platform owner, camera owner and data owner. Agree the trial period, outage procedure, recovery time and acceptable data loss.
-- Record a current vulnerability decision. OpenSSL 3.5.9 needs the documented November applicability review and a patch owner. Upstream fixes are scheduled for 1 December; approve an available distributor runtime and repeat acceptance before replacing it. OSV's PyPI check does not clear native libraries, Windows or firmware.
+- Record a current vulnerability decision. OpenSSL 3.5.9 needs the documented November applicability review and a patch owner. That review recorded upstream fixes scheduled for 1 December; verify current distributor availability, approve the runtime and repeat acceptance before replacing it. OSV's dated PyPI check does not clear native libraries, Windows or firmware.
 
 ## 2. Restrict network access and establish trust
 
@@ -66,7 +68,7 @@ Test registered/unregistered matches, wrong camera, duplicates, corrected and st
 
 ## 6. Handle diagnostic files and operating evidence
 
-The permanent Tester camera accepts only its installation-specific credential. **Admin → Axis cameras → Download Tester** packages that credential with the PowerShell GUI. Restrict camera HTTPS ingress to approved camera addresses and test workstations; keep paired downloads within the test team. Tester credentials provide no staff, Admin or other camera access. The server keeps them in `tester-credentials.json` in the protected data directory; include it in the protected complete-data backup. It is excluded from diagnostic exports. Tester passes appear in normal counts and exports under `platelog-tester`. They can run relay/email actions only through an explicitly selected Tester only rule, or an All cameras rule with Include Tester selected, with Live enabled. Use camera filters when reviewing operational data.
+The permanent Tester camera accepts only its installation-specific credential. **Admin → Axis cameras → Download Tester** packages that credential with the PowerShell GUI and a snapshot of up to 100 imported registrations for mixed testing. Treat paired downloads as private data: keep them within the test team, out of public Git and support uploads; redownload after changing the imported list. Restrict camera HTTPS ingress to approved camera addresses and test workstations. Tester credentials provide no staff, Admin or other camera access. The server keeps them in `tester-credentials.json` in the protected data directory; include it in the protected complete-data backup. It is excluded from diagnostic exports. Tester passes appear in normal counts and exports under `platelog-tester`. They can run relay/email actions only through an explicitly selected Tester only rule, or an All cameras rule with Include Tester selected, with Live enabled. Use camera filters when reviewing operational data.
 
 Use **Admin → Diagnostics** for 1, 2, 3 days or all retained history. The [command-line exporter](../IT-COMMANDS.md#download-diagnostics) works when the web app cannot start.
 

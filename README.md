@@ -1,14 +1,22 @@
 # PlateLog
 
-PlateLog is a prototype for a local Axis licence plate log. A persistent instance receives Axis HTTP POST events and provides live plate search, vehicle photos, Excel exports and scheduled CSV reports. The [technical design notes](technical-spec.md) describe the architecture and proposed features.
+PlateLog is a prototype for a local Axis licence plate log. It receives camera POST events and provides live plate search, vehicle photos, registered/unregistered classification, Excel exports and scheduled CSV reports. The [technical design notes](technical-spec.md) distinguish implemented features from future proposals.
 
 ## Offline Windows Server pilot
 
-**[IT quick start](IT-COMMANDS.md)** has the server setup block, staff PC check and Admin password reset.
+**Start here for IT:** [Pilot meeting brief](docs/IT-PILOT-BRIEF.md) · [Install and workstation commands](IT-COMMANDS.md) · [Benchmarks and server sizing](docs/PERFORMANCE.md).
+
+**Starting VM request:** Windows Server 2025, **4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data storage**, SSD-backed, and 1 Gbps LAN. Expected workload: **7,000 passages/week and ten mostly monitoring desks**. This allocation is a starting recommendation; the benchmark host had eight logical processors and the actual VM needs acceptance testing.
+
+**Measured at 360,000 passages / 1.08 million packets:** ten monitoring desks returned live rows in **0.37 s median**; two concurrent full-plate searches in **3.17 s**; ten concurrent searches in **9.31 s**. These are short local synthetic tests, excluding browser/photo downloads and LAN/TLS. [Method, limits and full results](docs/PERFORMANCE.md)
 
 **Security review:** [SOC 2 readiness assessment — 26 November 2026](docs/SOC2-READINESS.md) · [Windows hardening guide](docs/HARDENING.md). Review the open site acceptance gates before live capture.
 
+**Latest functional validation:** the application at `d26d2c1` passed **147 packaged tests** in the offline Windows Server VM. [Release and test receipt](docs/validation/windows-server-2026-12-01.json). This later functional evidence does not extend the dated security review or constitute SOC 2 certification.
+
 Tested on **Windows Server 2025** with **CPython 3.15.2 x64** and **SQLite 3.53.4**. The offline ZIP includes Python source, local wheels, a hash-locked requirements file and the deployment guide. [SQLite WAL advisory](https://sqlite.org/wal.html#the_wal_reset_bug)
+
+IT supplies the approved Python runtime separately. Use the **offline handover ZIP** for installation; GitHub's **Download ZIP** contains source and requires a separate offline build. Setup uses readable PowerShell/Python source. IT configures the startup supervisor, runtime permissions, firewall rules, backups and certificate maintenance.
 
 - **Staff and Admin** use HTTPS on **TCP 443** by default. Set an alternate staff port with `--port` if IT requires one.
 - **Cameras** use HTTPS on **TCP 8766** when enabled. Follow the [single-camera setup](IT-COMMANDS.md#connect-one-camera).
@@ -43,7 +51,7 @@ The sender uses the supplied AXIS Q1700-LE JSON structure and embeds the selecte
 
 ![PowerShell sender with vehicle fields, image picker, timestamp and JSON preview](docs/images/axis-sender.png)
 
-## Quick start
+## Local developer preview
 
 The browser demo uses simulated captures to show vehicle photos, live plate search, date and time filters, Excel export with photos, and password-protected application settings.
 

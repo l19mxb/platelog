@@ -1,0 +1,17 @@
+{
+  "application_commit": "d26d2c1612579ce0aa49e6a64efb51a1d190f119",
+  "result": "Passed",
+  "platform": "Windows Server 2025 x64, offline Hyper-V guest",
+  "python": "3.15.2",
+  "sqlite": "3.53.4",
+  "packaged_tests_passed": 147,
+  "tested_zip_sha256": "fc7e5aab5078a82c5a551123b26369451831c7e5bb6989083bd20d87e440d02d",
+  "installed_source_matches": true,
+  "existing_data_and_configuration_preserved": true,
+  "health": "ready",
+  "guest_default_routes": 0,
+  "camera_commands_sent_by_this_update": 0,
+  "scope": "Exact application ZIP tested in the lab guest; later documentation revisions are outside the ZIP identity.",
+  "security_assessment_reference": "docs/SOC2-READINESS.md is a separate review dated 26 November 2026.",
+  "not_tested": "This receipt does not establish workplace acceptance, physical relay wiring, actual IT server capacity or a new full security assessment."
+}
