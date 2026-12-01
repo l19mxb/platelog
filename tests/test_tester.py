@@ -92,6 +92,32 @@ class TesterCameraTests(unittest.TestCase):
             with self.subTest(uri=uri), self.assertRaises(ValueError):
                 build_tester_bundle(self.data, uri)
 
+    def test_registration_sample_uses_imported_list_and_not_passage_history(self):
+        self.store.save(TESTER_CAMERA, parse_event('application/json', json.dumps(payload(1_800_000_000_000, 1, 'LOGONLY', 'new')).encode()))
+        self.assertEqual(self.store.tester_registration_sample(), {'total': 0, 'plates': []})
+        with ZipFile(io.BytesIO(build_tester_bundle(self.data, tester_uri('platelog.example.internal', 8766),
+                     registration_sample=self.store.tester_registration_sample()))) as archive:
+            self.assertEqual(json.loads(archive.read(CONNECTION_FILE))['registered_sample'], {'total': 0, 'plates': []})
+        self.assertEqual(self.store.registered_count(), 0)
+
+    def test_registration_sample_is_bounded_and_follows_list_replacement(self):
+        plates = {f'known{i:03}': f'KNOWN{i:03}' for i in range(150)}
+        review = self.store.registration_import(plates, True)
+        self.store.registration_import(plates, True, review['revision'])
+        sample = self.store.tester_registration_sample()
+        self.assertEqual((sample['total'], len(sample['plates']), len(set(sample['plates']))), (150, 100, 100))
+        self.assertTrue(set(sample['plates']) <= set(plates.values()))
+        review = self.store.registration_import({'fresh9': 'FRESH9'}, True)
+        self.store.registration_import({'fresh9': 'FRESH9'}, True, review['revision'])
+        self.assertEqual(self.store.tester_registration_sample(), {'total': 1, 'plates': ['FRESH9']})
+
+    def test_bundle_refuses_invalid_or_fabricated_registration_sample(self):
+        for sample in ({'total': 0, 'plates': ['KNOWN1']}, {'total': 1, 'plates': ['bad<script>']},
+                       {'total': 2, 'plates': ['KNOWN1', 'KNOWN1']}, {'total': '2', 'plates': []},
+                       {'total': 101, 'plates': [f'KNOWN{i}' for i in range(101)]}):
+            with self.subTest(sample=sample), self.assertRaises(ValueError):
+                build_tester_bundle(self.data, tester_uri('platelog.example.internal', 8766), registration_sample=sample)
+
     def test_credentials_are_not_in_diagnostics_and_corruption_does_not_rotate_them(self):
         config = tester_credentials(self.data)
         with ZipFile(io.BytesIO(build_support_bundle(self.data, 'all'))) as archive:
@@ -195,3 +221,17 @@ class TesterAdminTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 400)
         self.assertIn(b'cannot be deleted or reconfigured', body)
         self.assertEqual(self.store.camera(TESTER_CAMERA)['mode'], 'basic')
+
+    async def test_only_admin_download_includes_the_current_registered_sample(self):
+        plates = {'known1': 'KNOWN1', 'known2': 'KNOWN2'}
+        review = self.store.registration_import(plates, True)
+        self.store.registration_import(plates, True, review['revision'])
+        self.assertEqual((await request(self.app, 'POST', '/admin/tester/download', fields={'csrf': self.csrf}))[0], 403)
+        self.assertEqual((await request(self.app, 'POST', '/admin/tester/download', fields={'csrf': 'wrong'}, cookie=self.cookie))[0], 403)
+        status, headers, body = await request(self.app, 'POST', '/admin/tester/download', fields={'csrf': self.csrf}, cookie=self.cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers[b'cache-control'], b'no-store')
+        with ZipFile(io.BytesIO(body)) as archive:
+            sample = json.loads(archive.read(CONNECTION_FILE))['registered_sample']
+            self.assertEqual(sample['total'], 2)
+            self.assertEqual(set(sample['plates']), {'KNOWN1', 'KNOWN2'})

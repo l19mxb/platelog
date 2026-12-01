@@ -506,6 +506,15 @@ class Store:
         with closing(self.connect()) as db:
             return db.execute("SELECT count(*) FROM registered_plates").fetchone()[0]
 
+    def tester_registration_sample(self) -> dict:
+        """A bounded snapshot of the imported list for an Admin-paired tester."""
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            total = db.execute("SELECT count(*) FROM registered_plates").fetchone()[0]
+            plates = [row[0] for row in db.execute(
+                "SELECT upper(plate_key) FROM registered_plates ORDER BY random() LIMIT 100")]
+        return {"total": total, "plates": plates}
+
     def unregistered_history_days(self) -> int:
         return int(self.setting("unregistered_history_days") or DEFAULT_HISTORY_DAYS)
 

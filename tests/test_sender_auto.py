@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from platelog.store import Store
@@ -19,7 +20,7 @@ if not EXAMPLES.is_dir():
 PS51 = Path(os.environ.get('SystemRoot', 'C:/Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
 
 DRIVER = r'''
-param([string]$Examples,[string]$Root,[string]$Uri='http://127.0.0.1:1/api/axis/auto-test/events',[switch]$Live)
+param([string]$Examples,[string]$Root,[string]$Uri='http://127.0.0.1:1/api/axis/auto-test/events',[switch]$Live,[switch]$Mixed)
 $ErrorActionPreference='Stop'
 . (Join-Path $Examples 'Start-AxisSender.ps1') -NoShow -Uri $Uri
 function Save-Result($Value){[IO.File]::WriteAllText((Join-Path $Root 'auto-result.json'),($Value|ConvertTo-Json -Depth 8),[Text.UTF8Encoding]::new($false))}
@@ -27,6 +28,7 @@ if($Live){
     $window=New-AxisSenderWindow $Uri
     try{
         $window.Form.Show();$window.RandomImage.Checked=$true
+        if($Mixed){$window.RegisteredPlates=@('KNOWN001','KNOWN002');$window.MixRegistered.Enabled=$true;$window.MixRegistered.Checked=$true}
         $stoppedByDefault=(!$window.AutoRunning-and$null-eq$window.Operation)
         $window.Auto.PerformClick();$deadline=[DateTime]::UtcNow.AddSeconds(32)
         do{[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 25}while($window.AutoRunning-and$window.AutoAccepted-lt3-and[DateTime]::UtcNow-lt$deadline)
@@ -99,6 +101,37 @@ try{
     Save-Result @{started=$started;slow=$slow;stopping=$stopping;rejected=$rejected;timeout=$timeout;cancel=$cancel;
         malformed=$malformed;invalid=$invalid;closed=$closed}
 }finally{if(!$window.Form.IsDisposed){$window.Form.Close()};$window.Form.Dispose()}
+$pairPath=Join-Path $Root 'mixed-pair.json'
+$pairData=@{version=1;camera_id='platelog-tester';uri='https://localhost:8766/api/axis/platelog-tester/events';username='platelog-tester';password=('A'*43);
+    registered_sample=@{total=2;plates=@('KNOWN001','KNOWN002')}}
+[IO.File]::WriteAllText($pairPath,($pairData|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
+$paired=Get-AxisSenderPairing $pairPath
+$mixedWindow=New-AxisSenderWindow $paired.Uri $paired
+try{
+    $mixedWindow.Form.Show();$mixedWindow.Timer.Stop()
+    $mix=@{available=$mixedWindow.MixRegistered.Enabled;default_off=(!$mixedWindow.MixRegistered.Checked);pool=@($mixedWindow.RegisteredPlates)}
+    $mixedWindow.MixRegistered.Checked=$true;$selected=@()
+    foreach($index in 1..8){Set-AxisSenderRandomFields;$selected+=@{plate=$mixedWindow.Document.Registration;wire=($mixedWindow.Document.Json|ConvertFrom-Json).plateASCII}}
+    $mix.selected=$selected;$mix.pool_unchanged=(@($paired.RegisteredPlates).Count-eq2-and$paired.RegisteredPlates[0]-eq'KNOWN001'-and$paired.RegisteredPlates[1]-eq'KNOWN002')
+    $mix.no_request=($script:Calls.Count-eq7)
+}finally{$mixedWindow.Form.Close();$mixedWindow.Form.Dispose()}
+$pairData.Remove('registered_sample');[IO.File]::WriteAllText($pairPath,($pairData|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
+$legacy=Get-AxisSenderPairing $pairPath;$emptyWindow=New-AxisSenderWindow $legacy.Uri $legacy
+try{
+    $emptyWindow.Form.Show();$emptyWindow.Timer.Stop();$mix.empty_disabled=(!$emptyWindow.MixRegistered.Enabled)
+    $emptyWindow.MixRegistered.Checked=$true;Start-AxisSenderAuto
+    $mix.forced_empty_stopped=(!$emptyWindow.AutoRunning-and$null-eq$emptyWindow.Operation-and$script:Calls.Count-eq7)
+    $mix.empty_message=$emptyWindow.Response.Text
+}finally{$emptyWindow.Form.Close();$emptyWindow.Form.Dispose()}
+$invalid=@()
+foreach($bad in @(@{total=0;plates=@('KNOWN001')},@{total=1;plates=@('bad<script>')},@{total=2;plates=@('KNOWN001','KNOWN001')})){
+    $pairData.registered_sample=$bad;[IO.File]::WriteAllText($pairPath,($pairData|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
+    try{$null=Get-AxisSenderPairing $pairPath;$invalid+=$false}catch{$invalid+=$true}
+}
+$mix.invalid_rejected=$invalid
+$result=Get-Content -LiteralPath (Join-Path $Root 'auto-result.json') -Raw|ConvertFrom-Json
+$result|Add-Member NoteProperty mix $mix
+Save-Result $result
 '''
 
 
@@ -140,6 +173,25 @@ class AutoSenderTests(unittest.TestCase):
                                 capture_output=True, timeout=20, env=environment)
         self.assertEqual(result.returncode, 0, (result.stdout+result.stderr).decode(errors='replace'))
 
+    def test_mixed_checkbox_requires_an_available_imported_sample(self):
+        mix = self.probe['mix']
+        self.assertTrue(mix['available'] and mix['default_off'] and mix['empty_disabled'])
+        self.assertTrue(mix['forced_empty_stopped'] and mix['no_request'])
+        self.assertIn('No registered plates', mix['empty_message'])
+        self.assertEqual(mix['invalid_rejected'], [True, True, True])
+
+    def test_mixed_random_fields_alternate_without_changing_registered_list(self):
+        mix = self.probe['mix']
+        self.assertTrue(mix['pool_unchanged'])
+        self.assertEqual(len(mix['selected']), 8)
+        for index, sample in enumerate(mix['selected']):
+            self.assertEqual(sample['plate'], sample['wire'])
+            if index % 2 == 0:
+                self.assertIn(sample['plate'], {'KNOWN001', 'KNOWN002'})
+            else:
+                self.assertRegex(sample['plate'], r'^[A-Z]{3}\d{3}$')
+                self.assertNotIn(sample['plate'], {'KNOWN001', 'KNOWN002'})
+
     def test_stop_finishes_inflight_and_close_stops_scheduling(self):
         stop = self.probe['stopping']
         self.assertFalse(stop['running'])
@@ -159,11 +211,21 @@ class AutoSenderTests(unittest.TestCase):
         self.assertTrue(self.probe['invalid']['message'])
 
     def test_real_timer_sends_three_fresh_photo_events_then_stops(self):
+        self.check_real_timer(mixed=False)
+
+    def test_real_timer_mixes_registered_and_generated_photo_events(self):
+        self.check_real_timer(mixed=True)
+
+    def check_real_timer(self, *, mixed):
         import uvicorn
         from platelog.receiver import make_camera_receiver
-        folder = self.root/'live'
+        folder = self.root/('mixed-live' if mixed else 'live')
         store = Store(folder)
         store.save_camera('auto-test', 'none', '', '')
+        if mixed:
+            plates = {'known001': 'KNOWN001', 'known002': 'KNOWN002'}
+            review = store.registration_import(plates, True)
+            store.registration_import(plates, True, review['revision'])
         listener = socket.socket()
         listener.bind(('127.0.0.1', 0))
         server = uvicorn.Server(uvicorn.Config(make_camera_receiver(folder, 'localhost'), log_level='critical'))
@@ -174,7 +236,7 @@ class AutoSenderTests(unittest.TestCase):
             while not server.started and time.monotonic()<deadline:
                 time.sleep(.02)
             self.assertTrue(server.started)
-            self.run_ps('-Live', '-Uri', f'http://127.0.0.1:{listener.getsockname()[1]}/api/axis/auto-test/events')
+            self.run_ps('-Live', *(['-Mixed'] if mixed else []), '-Uri', f'http://127.0.0.1:{listener.getsockname()[1]}/api/axis/auto-test/events')
             result = json.loads((self.root/'auto-result.json').read_text())
             self.assertTrue(result['default_stopped'] and result['stopped'] and result['now'], result)
             self.assertEqual((result['accepted'], result['accepted_after_stop']), (3, 3), result)
@@ -182,10 +244,17 @@ class AutoSenderTests(unittest.TestCase):
             self.assertEqual(len(rows), 3)
             captures = sorted(row['capture_ms'] for row in rows)
             self.assertTrue(all(b-a>=4800 for a, b in zip(captures, captures[1:])), captures)
-            self.assertEqual(len({row['plate'] for row in rows}), 3)
+            self.assertEqual(len({row['id'] for row in rows}), 3)
+            if not mixed:
+                self.assertEqual(len({row['plate'] for row in rows}), 3)
+            if mixed:
+                with closing(store.connect()) as db:
+                    states = [row[0] for row in db.execute('SELECT registered_at_read FROM passages ORDER BY first_ms')]
+                self.assertEqual(states, [1, 0, 1])
+                self.assertEqual(store.registered_count(), 2)
             hashes = {hashlib.sha256(path.read_bytes()).hexdigest() for path in (EXAMPLES/'VehicleImages').glob('*.jpg')}
             for row in rows:
-                self.assertRegex(row['plate'], r'^[A-Z]{3}\d{3}$')
+                self.assertRegex(row['plate'], r'^(?:[A-Z]{3}\d{3}|KNOWN00[12])$')
                 self.assertTrue(row['make'] and row['model'] and row['colour'])
                 self.assertIn(hashlib.sha256(store.image_path(row['photo_id']).read_bytes()).hexdigest(), hashes)
         finally:

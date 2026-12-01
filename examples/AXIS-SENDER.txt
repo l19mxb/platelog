@@ -53,6 +53,15 @@ Slow sends never overlap or catch up in a burst. Any error or unconfirmed
 response stops auto-send with details in Response. Nothing is retried.
 Closing the window stops auto-send. It is always stopped when the tester opens.
 
+Mix in registered plates alternates an imported registration with a generated
+plate when using Random vehicle or auto-send. Stop auto-send to change it.
+It requires a nonempty imported registration list when Admin downloads Tester.
+The private download includes up to 100 sample registrations. If none are
+available, the checkbox is disabled: import vehicles, then download Tester again.
+This is a snapshot, so download again after changing the imported list.
+Vehicle details and photos remain simulated, even when a registration is real.
+PlateLog uses its current list to decide the status of every received event.
+
 The payload follows the supplied Q1700-LE JSON structure, including vehicle_info
 and an optional JPEG in ImageArray.BinaryImage. Source camera metadata uses the
 documentation address 192.0.2.1. It sends a New event; PlateLog keeps direction
@@ -62,7 +71,7 @@ The preview hides the long image data by default. Tick Show full image base64
 to see it. Copy JSON and Save JSON always contain the complete actual image.
 Saved payloads contain the selected photo; keep personal images out of public Git.
 Camera credentials are never included in event JSON. The paired download stores
-a Tester-only credential in PlateLog-Tester.json. Keep that folder within your
+a Tester-only credential and may include real registrations in PlateLog-Tester.json. Keep that folder within your
 test team; it provides no staff, Admin or other camera access. Do not put paired
 downloads or tester-credentials.json in public Git or support uploads.
 

@@ -85,14 +85,24 @@ function Set-AxisSenderBusy([bool]$Busy) {
     $ui.Build.Enabled=!$locked;$ui.Send.Enabled=!$locked;$ui.FullImage.Enabled=!$locked;$ui.Cancel.Enabled=$Busy
     $ui.Copy.Enabled=!$ui.AutoRunning;$ui.Save.Enabled=!$ui.AutoRunning
     $ui.Auto.Enabled=$ui.AutoRunning -or !$Busy
+    $ui.MixRegistered.Enabled=!$locked -and $ui.RegisteredPlates.Count-gt0
 }
 function Set-AxisSenderRandomFields {
-    $u=$script:AxisSenderUi;$v=Get-AxisSenderRandomVehicle
-    while($v.Registration-eq$u.Registration.Text){$v=Get-AxisSenderRandomVehicle}
+    $u=$script:AxisSenderUi
+    if($u.MixRegistered.Checked-and!$u.RegisteredPlates.Count){throw 'No registered plates are available. Import registrations in PlateLog, then download a new Tester.'}
+    $v=Get-AxisSenderRandomVehicle
+    while($v.Registration-eq$u.Registration.Text-or($u.MixRegistered.Checked-and$u.RegisteredPlates-contains$v.Registration)){$v=Get-AxisSenderRandomVehicle}
+    $registered=$u.MixRegistered.Checked-and$u.NextRegistered
+    if($registered){
+        $choices=@($u.RegisteredPlates|Where-Object{$_-ne$u.Registration.Text})
+        if(!$choices.Count){$choices=$u.RegisteredPlates}
+        $v.Registration=$choices[(Get-Random -Minimum 0 -Maximum $choices.Count)]
+    }
     $u.Registration.Text=$v.Registration;$u.Make.Text=$v.Make;$u.Model.Text=$v.Model;$u.Colour.Text=$v.Colour
     $u.Now.Checked=$true;$u.Timestamp.Value=[DateTime]::Now
     $null=New-AxisSenderFormDocument
-    Set-AxisSenderStatus 'Random sample ready. Review the payload or edit the fields, then Send.'
+    if($u.MixRegistered.Checked){$u.NextRegistered=!$u.NextRegistered}
+    Set-AxisSenderStatus $(if($registered){'Registered-list sample ready. Vehicle details and photo are simulated.'}else{'Random sample ready. Review the payload or edit the fields, then Send.'})
 }
 function Update-AxisSenderAutoStatus {
     $u=$script:AxisSenderUi
@@ -147,7 +157,7 @@ function Send-AxisSenderAutoPass {
 function Start-AxisSenderAuto {
     $u=$script:AxisSenderUi
     if($u.Operation -or $u.AutoRunning){return}
-    $u.AutoAccepted=0;$u.AutoRunning=$true;$u.AutoStopReason='';$u.AutoNextMs=0;$u.AutoClock.Restart()
+    $u.AutoAccepted=0;$u.AutoRunning=$true;$u.AutoStopReason='';$u.AutoNextMs=0;$u.NextRegistered=$true;$u.AutoClock.Restart()
     $u.Auto.Text='Stop auto-send';Set-AxisSenderBusy $false
     Send-AxisSenderAutoPass
 }
@@ -179,7 +189,8 @@ function Update-AxisSenderState {
 function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     $ui=[pscustomobject]@{Form=$null;Document=$null;Operation=$null;ImagePath='';LastClock='';Fields=@{};
         ImageDirectory=(Join-Path $PSScriptRoot 'VehicleImages');LastRandomImagePath='';RandomImageNeedsPick=$false;
-        AutoRunning=$false;AutoAccepted=0;AutoNextMs=[long]0;AutoClock=[Diagnostics.Stopwatch]::new();AutoStopReason='Stopped';OperationAuto=$false}
+        AutoRunning=$false;AutoAccepted=0;AutoNextMs=[long]0;AutoClock=[Diagnostics.Stopwatch]::new();AutoStopReason='Stopped';OperationAuto=$false;
+        RegisteredPlates=@($Pairing.RegisteredPlates|Where-Object{$_});NextRegistered=$true}
     $script:AxisSenderUi=$ui
     $ui|Add-Member Pairing $Pairing
     $form=[Windows.Forms.Form]::new();$ui.Form=$form
@@ -257,15 +268,24 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     $info=New-AxisSenderLabel 'Each Send starts a new simulated passage. Image selection is optional.';$info.MaximumSize=[Drawing.Size]::new(340,0);$fields.Controls.Add($info,0,10);$fields.SetColumnSpan($info,2)
     $vehicleScroll=[Windows.Forms.Panel]::new();$vehicleScroll.Dock='Fill';$vehicleScroll.AutoScroll=$true;$vehicleScroll.Controls.Add($fields)
     $vehicle.Controls.Add($vehicleScroll);$body.Controls.Add($vehicle,0,0)
-    $right=[Windows.Forms.TableLayoutPanel]::new();$right.Dock='Fill';$right.ColumnCount=1;$right.RowCount=3;$right.Margin=[Windows.Forms.Padding]::new(0,8,0,0)
-    [void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',26));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',100));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',42))
+    $right=[Windows.Forms.TableLayoutPanel]::new();$right.Dock='Fill';$right.ColumnCount=1;$right.RowCount=4;$right.Margin=[Windows.Forms.Padding]::new(0,8,0,0)
+    [void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',26));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',42));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',100));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',42))
     $full=[Windows.Forms.CheckBox]::new();$full.Text='Show full image base64 in preview';$full.AutoSize=$true;$ui|Add-Member FullImage $full;$right.Controls.Add($full,0,0)
+    $mixPanel=[Windows.Forms.TableLayoutPanel]::new();$mixPanel.Dock='Fill';$mixPanel.ColumnCount=2;$mixPanel.RowCount=1
+    [void]$mixPanel.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('AutoSize'));[void]$mixPanel.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100))
+    [void]$mixPanel.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',100))
+    $mix=[Windows.Forms.CheckBox]::new();$mix.Text='Mix in registered plates';$mix.AutoSize=$true;$mix.Enabled=$ui.RegisteredPlates.Count-gt0;$ui|Add-Member MixRegistered $mix;$mixPanel.Controls.Add($mix,0,0)
+    $available=New-AxisSenderLabel $(if($ui.RegisteredPlates.Count){'{0} imported plates in this download' -f $ui.RegisteredPlates.Count}else{'None available - import vehicles, then download Tester again.'})
+    $available.AutoSize=$false;$available.AutoEllipsis=$true;$available.Dock='Fill';$ui|Add-Member RegisteredAvailability $available;$mixPanel.Controls.Add($available,1,0)
+    $tips.SetToolTip($mix,'Alternate an imported registered plate and a generated plate when using Random vehicle or auto-send. Requires registrations in the Admin-downloaded Tester. This is a snapshot: download again after the imported list changes. Make, model, colour and photos remain simulated. Stop auto-send to change this option.')
+    $tips.SetToolTip($available,$available.Text+' The Tester includes at most 100 real plates from the imported registration list, not plates from the passage log. Download again after changing the list.')
+    $right.Controls.Add($mixPanel,0,1)
     $tabs=[Windows.Forms.TabControl]::new();$tabs.Dock='Fill';$ui|Add-Member Tabs $tabs
     foreach($tabName in @('Payload','Response')){
         $tab=[Windows.Forms.TabPage]::new($tabName);$text=[Windows.Forms.TextBox]::new();$text.Multiline=$true;$text.ReadOnly=$true;$text.ScrollBars='Both';$text.WordWrap=$false;$text.Dock='Fill';$text.Font=[Drawing.Font]::new('Consolas',9)
         $tab.Controls.Add($text);$tabs.TabPages.Add($tab);$ui|Add-Member $(if($tabName-eq'Payload'){'Preview'}else{'Response'}) $text
     }
-    $right.Controls.Add($tabs,0,1);$previewNote=New-AxisSenderLabel 'Preview the payload before sending.';$previewNote.MaximumSize=[Drawing.Size]::new(580,0);$ui|Add-Member PreviewNote $previewNote;$right.Controls.Add($previewNote,0,2)
+    $right.Controls.Add($tabs,0,2);$previewNote=New-AxisSenderLabel 'Preview the payload before sending.';$previewNote.MaximumSize=[Drawing.Size]::new(580,0);$ui|Add-Member PreviewNote $previewNote;$right.Controls.Add($previewNote,0,3)
     $body.Controls.Add($right,1,0);$root.Controls.Add($body,0,2)
     $footer=[Windows.Forms.TableLayoutPanel]::new();$footer.Dock='Fill';$footer.ColumnCount=1;$footer.RowCount=4
     foreach($style in @([Windows.Forms.RowStyle]::new('Absolute',44),[Windows.Forms.RowStyle]::new('Absolute',40),[Windows.Forms.RowStyle]::new('Absolute',28),[Windows.Forms.RowStyle]::new('Percent',100))){[void]$footer.RowStyles.Add($style)}
@@ -293,6 +313,7 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     $now.Add_CheckedChanged({Reset-AxisSenderDocument 'Timestamp changed. Preview or Send to build the updated payload.'})
     $picker.Add_ValueChanged({$u=$script:AxisSenderUi;if(!$u.Now.Checked -and !$u.Operation){Reset-AxisSenderDocument 'Timestamp changed. Preview or Send to build the updated payload.'}})
     $full.Add_CheckedChanged({try{Update-AxisSenderPreview}catch{Set-AxisSenderStatus $_.Exception.Message -ErrorStatus}})
+    $mix.Add_CheckedChanged({$script:AxisSenderUi.NextRegistered=$true})
     $ui.Random.Add_Click({try{Set-AxisSenderRandomFields}catch{Set-AxisSenderStatus $_.Exception.GetBaseException().Message -ErrorStatus}})
     $randomImage.Add_CheckedChanged({
         $u=$script:AxisSenderUi;Clear-AxisSenderImage;$u.RandomImageNeedsPick=$u.RandomImage.Checked

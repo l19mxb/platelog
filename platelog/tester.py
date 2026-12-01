@@ -72,7 +72,8 @@ def tester_uri(hostname: str, port: int) -> str:
     return target
 
 
-def build_tester_bundle(directory: Path, uri: str, *, examples: Path | None = None) -> bytes:
+def build_tester_bundle(directory: Path, uri: str, *, examples: Path | None = None,
+                        registration_sample: dict | None = None) -> bytes:
     parsed = urlsplit(uri)
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
             or parsed.path != f"/api/axis/{TESTER_CAMERA}/events" or parsed.query or parsed.fragment):
@@ -84,10 +85,17 @@ def build_tester_bundle(directory: Path, uri: str, *, examples: Path | None = No
     if assets is None:
         raise OSError("The installed sender files are unavailable. Update the complete PlateLog package.")
     credential = tester_credentials(directory)
+    sample = registration_sample if registration_sample is not None else {"total": 0, "plates": []}
+    if (not isinstance(sample, dict) or type(sample.get("total")) is not int
+            or not isinstance(sample.get("plates"), list) or not 0 <= len(sample["plates"]) <= min(100, sample["total"])
+            or any(not isinstance(plate, str) or not re.fullmatch(r"[A-Z0-9]{1,24}", plate) for plate in sample["plates"])
+            or len(set(sample["plates"])) != len(sample["plates"])):
+        raise ValueError("The Tester registration sample is invalid.")
     files = {name: (assets / name).read_bytes() for name in SENDER_FILES}
     files["LICENSE"] = (root / "LICENSE").read_bytes()
     files[CONNECTION_FILE] = json.dumps({"version": 1, "camera_id": TESTER_CAMERA, "uri": uri,
-        "username": credential["username"], "password": credential["password"]}, indent=2).encode()
+        "username": credential["username"], "password": credential["password"],
+        "registered_sample": sample}, indent=2).encode()
     files["TESTER-START-HERE.txt"] = (
         "PlateLog Tester\n\nExtract this folder and double-click Start-AxisSender.cmd.\n"
         "The server and dedicated Tester credential are already configured. No sign-in is needed.\n"
@@ -95,9 +103,13 @@ def build_tester_bundle(directory: Path, uri: str, *, examples: Path | None = No
         "or choose your own image folder or a single JPEG, then Send event.\n"
         "Start auto-send sends a random vehicle now, then every 5 seconds with the current time and your image option.\n"
         "Stop auto-send prevents further events. A current request may still finish; errors stop the stream.\n"
+        "Mix in registered plates alternates a sampled imported registration with a generated plate.\n"
+        "It is unavailable when no registrations were included. Import vehicles, then download Tester again.\n"
+        "Registration samples are a snapshot: download again after the imported list changes.\n"
+        "Vehicle details and photos remain simulated, even when a registration is real.\n"
         "Passes appear under platelog-tester. An Admin must select Tester only, or All cameras and Include Tester, to match test events.\n"
         "Included test events can operate outputs or send email in Live mode. Start in Log only.\n"
-        "This folder contains a credential for this installation's Tester camera. Keep it within your test team.\n"
+        "This folder contains a Tester credential and may contain real registration samples. Keep it within your test team.\n"
         "It does not provide staff, administrator or other camera access.\n"
     ).encode()
     files["SHA256SUMS.txt"] = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in sorted(files.items())).encode()

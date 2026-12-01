@@ -11,7 +11,17 @@ function Get-AxisSenderPairing([string]$Path) {
         if($config.version -ne 1 -or $config.camera_id -cne 'platelog-tester' -or
            $config.username -cne 'platelog-tester' -or $config.password -cnotmatch '^[A-Za-z0-9_-]{43}$' -or
            $target.Scheme -ne 'https' -or $target.AbsolutePath -cne '/api/axis/platelog-tester/events') { throw 'Invalid pairing' }
-        return [pscustomobject]@{Uri=$target.AbsoluteUri;Username=[string]$config.username;Password=[string]$config.password}
+        $plates=@();$total=0
+        if($config.PSObject.Properties['registered_sample']){
+            $sample=$config.registered_sample
+            if($sample.plates-isnot[Array]-or$sample.total-isnot[int]-or$sample.total-lt0){throw 'Invalid registration sample'}
+            $plates=@($sample.plates);$total=$sample.total
+            if($plates.Count-gt100-or$plates.Count-gt$total){throw 'Invalid registration sample'}
+            foreach($plate in $plates){if($plate-isnot[string]-or$plate-cnotmatch'^[A-Z0-9]{1,24}$'){throw 'Invalid registration sample'}}
+            if(@($plates|Select-Object -Unique).Count-ne$plates.Count){throw 'Invalid registration sample'}
+        }
+        return [pscustomobject]@{Uri=$target.AbsoluteUri;Username=[string]$config.username;Password=[string]$config.password;
+            RegisteredPlates=$plates;RegisteredTotal=$total}
     } catch { throw 'The paired Tester configuration is invalid. Download Tester again from PlateLog Admin.' }
 }
 

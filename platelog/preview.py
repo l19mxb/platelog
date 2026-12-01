@@ -1556,7 +1556,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             return dashboard(csrf, "Download Tester requires staff HTTPS and an enabled HTTPS camera listener.", 400, section="axis-cameras")
         try:
             uri = tester_uri(tester_host or request.url.hostname, camera_port)
-            data = await run_in_threadpool(build_tester_bundle, store.database.parent, uri)
+            sample = await run_in_threadpool(store.tester_registration_sample)
+            data = await run_in_threadpool(build_tester_bundle, store.database.parent, uri, registration_sample=sample)
         except (OSError, ValueError) as exc:
             record_event(store.database.parent, "request.failed", "admin", level="error", error=exc, route="admin")
             return dashboard(csrf, "The Tester download could not be created. Check the complete package, data-folder permissions and server DNS name.", 500, section="axis-cameras")
