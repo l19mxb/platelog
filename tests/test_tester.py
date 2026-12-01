@@ -67,9 +67,6 @@ class TesterCameraTests(unittest.TestCase):
             self.assertEqual((self.data / 'tester-credentials.json').stat().st_mode & 0o777, 0o600)
 
     def test_tester_pass_is_stored_normally_without_alarm_delivery(self):
-        rule = parse_rule({'mode': 'log', 'trigger': 'unregistered', 'action': 'smtp'})
-        with self.assertRaisesRegex(ValueError, 'cannot trigger'):
-            self.store.save_alarm_rule(TESTER_CAMERA, rule)
         saved = self.store.save(TESTER_CAMERA, parse_event('application/json', json.dumps(payload(1_800_000_000_000, 1, 'TEST123', 'new')).encode()))
         self.assertEqual(self.store.detail(saved['passage_id'])['camera'], TESTER_CAMERA)
         with closing(self.store.connect()) as db:

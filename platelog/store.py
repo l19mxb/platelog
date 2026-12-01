@@ -381,20 +381,24 @@ class Store:
                        (time.time_ns() // 1_000_000,))
             self._audit(db, "SMTP settings saved")
 
-    def save_alarm_rule(self, camera: str, rule: AlarmRule) -> None:
-        if camera == TESTER_CAMERA:
-            raise ValueError("Tester events cannot trigger a camera-specific rule. Choose All cameras and Include Tester.")
-        if type(rule.include_tester) is not bool or (rule.include_tester and camera != ALL_CAMERAS):
+    def save_alarm_rule(self, camera: str, rule: AlarmRule, *, original_camera: str | None = None) -> None:
+        if type(rule.include_tester) is not bool or (rule.include_tester and camera not in {ALL_CAMERAS, TESTER_CAMERA}):
             raise ValueError("Include Tester is available only for All cameras.")
         if rule.pulse_kind not in {"virtual", "output"}:
             raise ValueError("Choose a supported Axis pulse kind.")
+        include_tester = rule.include_tester or camera == TESTER_CAMERA
         values = (rule.mode, rule.trigger, rule.module, rule.virtual_input, rule.pulse_seconds,
                   rule.username, rule.secret_name, rule.action, rule.email_recipients, rule.email_subject,
-                  rule.pulse_kind, int(rule.include_tester))
+                  rule.pulse_kind, int(include_tester))
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            if camera != ALL_CAMERAS and not db.execute("SELECT 1 FROM camera_settings WHERE id=?", (camera,)).fetchone():
+            if camera not in {ALL_CAMERAS, TESTER_CAMERA} and not db.execute("SELECT 1 FROM camera_settings WHERE id=?", (camera,)).fetchone():
                 raise ValueError("Choose a configured Axis source camera.")
+            if original_camera is not None:
+                if not db.execute("SELECT 1 FROM alarm_rules WHERE camera=?", (original_camera,)).fetchone():
+                    raise ValueError("The original alarm rule no longer exists. Reload the rules page.")
+                if original_camera != camera and db.execute("SELECT 1 FROM alarm_rules WHERE camera=?", (camera,)).fetchone():
+                    raise ValueError("That camera already has a rule. Edit its existing rule instead.")
             if rule.mode == "live" and rule.action != "smtp" and not (rule.module and rule.username and os.environ.get(rule.secret_name)):
                 raise ValueError("Live mode needs a timed HTTPS command, an Axis username, and a password variable set for the PlateLog service.")
             smtp = db.execute("SELECT value FROM settings WHERE name='smtp_settings'").fetchone()
@@ -420,8 +424,16 @@ class Store:
                           WHERE result='pending' AND (camera=? OR
                             (camera=? AND passage_id IN (SELECT id FROM passages WHERE camera=?)))""",
                        (time.time_ns() // 1_000_000, camera, ALL_CAMERAS, camera))
-            scope = "All cameras" if camera == ALL_CAMERAS else camera
-            self._audit(db, f"Alarm rule for {scope} saved ({rule.mode}; Tester {'included' if rule.include_tester else 'excluded'})")
+            if original_camera is not None and original_camera != camera:
+                db.execute("""UPDATE alarm_runs SET result='held',result_ms=?,detail='Alarm rule source changed.'
+                              WHERE camera=? AND result='pending'""", (time.time_ns() // 1_000_000, original_camera))
+                # Keep activity attached to the same logical rule while changing
+                # its source. Create the new parent before moving FK references.
+                db.execute("UPDATE alarm_runs SET camera=? WHERE camera=?", (camera, original_camera))
+                db.execute("DELETE FROM alarm_rules WHERE camera=?", (original_camera,))
+            scope = {ALL_CAMERAS: "All cameras", TESTER_CAMERA: "Tester only"}.get(camera, camera)
+            change = f" (source changed from {original_camera})" if original_camera is not None and original_camera != camera else ""
+            self._audit(db, f"Alarm rule for {scope} saved ({rule.mode}; Tester {'included' if include_tester else 'excluded'}){change}")
 
     def claim_alarm(self, now_ms: int) -> dict | None:
         due = "result='pending' AND due_ms<=?"
@@ -446,7 +458,7 @@ class Store:
             tester = run["source_camera"] == TESTER_CAMERA
             overridden = run["camera"] == ALL_CAMERAS and db.execute(
                 "SELECT 1 FROM alarm_rules WHERE camera=?", (run["source_camera"],)).fetchone()
-            if tester and not (run["camera"] == ALL_CAMERAS and run["include_tester"]):
+            if tester and not (run["camera"] in {ALL_CAMERAS, TESTER_CAMERA} and run["include_tester"]):
                 result, detail = "held", "Tester is not included in this alarm rule."
             elif (run["revision"] != run["rule_revision"] or run["mode"] == "off" or overridden
                   or (not tester and run["source_mode"] not in {"basic", "none"})):

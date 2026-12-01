@@ -250,6 +250,7 @@ JS = """
             }
             const allowTester = camera.value === '*';
             form.querySelector('[data-rule-tester]').hidden = !allowTester;
+            form.querySelector('[data-rule-tester-only]').hidden = camera.value !== 'platelog-tester';
             tester.disabled = !allowTester;
             if (!allowTester) tester.checked = false;
         }

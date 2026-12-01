@@ -82,6 +82,68 @@ class AlarmScopeTests(unittest.TestCase):
         self.assertEqual(rows[known['passage_id']]['result'], 'registered')
         self.assertEqual(rows[first['passage_id']]['camera'], TESTER_CAMERA)
 
+    def test_tester_only_logs_test_events_and_excludes_every_real_camera(self):
+        self.configure(TESTER_CAMERA)
+        first = self.event(1, TESTER_CAMERA)
+        self.event(2, 'entry')
+        self.event(3, 'exit')
+        self.assertTrue(self.event(1, TESTER_CAMERA)['duplicate'])
+        reopened = Store(self.data)
+        self.assertEqual(reopened.alarm_overview()[0][0]['include_tester'], 1)
+        with patch('platelog.alarms.pulse_axis') as pulse, patch('platelog.alarms.send_alarm_email') as mail:
+            run_due_alarms(reopened, NOW + SETTLE_MS)
+            pulse.assert_not_called()
+            mail.assert_not_called()
+        rows = self.decisions()
+        self.assertEqual(list(rows), [first['passage_id']])
+        self.assertEqual(rows[first['passage_id']]['result'], 'logged')
+
+    def test_tester_only_live_delivers_once_without_matching_real_sources(self):
+        self.configure(TESTER_CAMERA, mode='live')
+        self.event(1, 'entry')
+        self.event(2, TESTER_CAMERA)
+        self.assertTrue(self.event(2, TESTER_CAMERA)['duplicate'])
+        self.event(3, 'exit')
+        with patch('platelog.alarms.pulse_axis', return_value=('accepted', 'mock accepted')) as pulse:
+            run_due_alarms(self.store, NOW + SETTLE_MS)
+            run_due_alarms(Store(self.data), NOW + 9_000)
+            pulse.assert_called_once_with('axis.example.internal', 2, 2, 'test-operator', SECRET,
+                                          data_dir=self.data, camera=TESTER_CAMERA, pulse_kind='output')
+
+    def test_narrowing_all_to_tester_preserves_activity_and_cancels_pending_actions(self):
+        self.configure(include_tester='yes')
+        history = self.event(1)
+        run_due_alarms(self.store, NOW + SETTLE_MS)
+        pending = self.event(2, TESTER_CAMERA)
+        self.store.save_alarm_rule(TESTER_CAMERA, parse_rule(FIELDS), original_camera=ALL_CAMERAS)
+        self.assertEqual([row['camera'] for row in self.store.alarm_overview()[0]], [TESTER_CAMERA])
+        self.assertTrue(self.event(2, TESTER_CAMERA)['duplicate'])
+        self.event(3, 'entry')
+        fresh = self.event(4, TESTER_CAMERA)
+        with patch('platelog.alarms.pulse_axis') as pulse:
+            run_due_alarms(self.store, NOW + SETTLE_MS)
+            pulse.assert_not_called()
+        rows = self.decisions()
+        self.assertEqual(len(rows), 3)
+        self.assertEqual((rows[history['passage_id']]['camera'], rows[history['passage_id']]['result']), ('entry', 'logged'))
+        self.assertEqual(rows[pending['passage_id']]['result'], 'held')
+        self.assertEqual(rows[fresh['passage_id']]['result'], 'logged')
+        with closing(self.store.connect()) as db:
+            self.assertEqual(db.execute('PRAGMA foreign_key_check').fetchall(), [])
+
+    def test_conflicting_or_stale_source_edit_leaves_both_rules_and_pending_work_intact(self):
+        self.configure(include_tester='yes')
+        self.configure(TESTER_CAMERA)
+        self.event(1)
+        before = [dict(row) for row in self.store.alarm_overview()[0]]
+        with self.assertRaisesRegex(ValueError, 'already has a rule'):
+            self.store.save_alarm_rule(TESTER_CAMERA, parse_rule(FIELDS), original_camera=ALL_CAMERAS)
+        with self.assertRaisesRegex(ValueError, 'no longer exists'):
+            self.store.save_alarm_rule('entry', parse_rule(FIELDS), original_camera='missing')
+        self.assertEqual(before, [dict(row) for row in self.store.alarm_overview()[0]])
+        with closing(self.store.connect()) as db:
+            self.assertEqual(db.execute('SELECT result FROM alarm_runs').fetchone()[0], 'pending')
+
     def test_specific_rule_overrides_all_even_when_off_or_trigger_does_not_match(self):
         self.configure(mode='live')
         self.configure('entry', mode='off')
@@ -196,6 +258,9 @@ class AlarmScopeAdminTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(fields), 11)
         self.assertEqual((await admin_support.request(self.app, 'POST', '/admin/alarms', fields=fields, cookie=self.cookie))[0], 303)
         self.assertEqual(self.store.alarm_overview()[0][0]['action'], 'both')
+        fields['original_camera'] = ALL_CAMERAS
+        self.assertEqual(len(fields), 12)
+        self.assertEqual((await admin_support.request(self.app, 'POST', '/admin/alarms', fields=fields, cookie=self.cookie))[0], 303)
         status, _, body = await admin_support.request(self.app, 'POST', '/admin/alarms',
             fields={**fields, 'unexpected': 'field'}, cookie=self.cookie)
         self.assertEqual(status, 400)
@@ -224,8 +289,25 @@ class AlarmScopeAdminTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b'<option value="*">All cameras</option>', body)
         self.assertIn(b'Include Tester', body)
         self.assertNotIn(b'value="yes" checked', body)
-        self.assertNotIn(f'<option value="{TESTER_CAMERA}"'.encode(), body)
+        self.assertIn(f'<option value="{TESTER_CAMERA}">Tester only</option>'.encode(), body)
         self.store.save_camera('entry', 'none', '', '')
         self.store.save_alarm_rule('entry', parse_rule(FIELDS))
         html = alarm_table(self.csrf, self.store.cameras(), self.store.alarm_overview()[0], '', None)
         self.assertIn('All cameras', html)
+
+    async def test_admin_can_narrow_saved_all_rule_to_tester_only_and_empty_is_rejected(self):
+        self.store.save_alarm_rule(ALL_CAMERAS, parse_rule({**FIELDS, 'include_tester': 'yes'}))
+        fields = {**FIELDS, 'camera': TESTER_CAMERA, 'original_camera': ALL_CAMERAS, 'csrf': self.csrf}
+        status, headers, _ = await admin_support.request(self.app, 'POST', '/admin/alarms', fields=fields, cookie=self.cookie)
+        self.assertEqual(status, 303)
+        status, _, body = await admin_support.request(self.app, 'GET', headers[b'location'].decode().split('#')[0], cookie=self.cookie)
+        self.assertEqual(status, 200)
+        self.assertIn(f'<option value="{TESTER_CAMERA}" selected>Tester only</option>'.encode(), body)
+        self.assertIn(b'Tester only: events from real cameras are excluded.', body)
+        rows = self.store.alarm_overview()[0]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]['camera'], rows[0]['include_tester'], rows[0]['mode']), (TESTER_CAMERA, 1, 'log'))
+        status, _, _ = await admin_support.request(self.app, 'POST', '/admin/alarms',
+            fields={**fields, 'camera': '', 'original_camera': TESTER_CAMERA}, cookie=self.cookie)
+        self.assertEqual(status, 400)
+        self.assertEqual(self.store.alarm_overview()[0][0]['camera'], TESTER_CAMERA)

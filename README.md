@@ -33,7 +33,7 @@ Enter a rego, make, model and colour, or select **Random vehicle** to fill the f
 
 Tick **Attach a random JPG** to use the ten bundled generic vehicle photos, all with blank number plates. **Choose folder** selects another folder of JPG/JPEG files. Preview shows the photo that will be sent; the next event selects another image. The photo option does not change the vehicle fields or registration you enter. Leave it unticked to choose one JPEG manually or send without a photo.
 
-The protected `platelog-tester` camera stays enabled and cannot be deleted or edited. Test passes appear in the log, graphs and exports under that camera and follow normal retention. Relay/email rules exclude Tester by default. To test a saved rule, choose **All cameras → Include Tester** in Admin; in Live mode this permits real actions. Registered/unregistered status still comes from the imported list.
+The protected `platelog-tester` camera stays enabled and cannot be deleted or edited. Test passes appear in the log, graphs and exports under that camera and follow normal retention. Relay/email rules exclude Tester by default. To test a saved rule, choose **Tester only** or **All cameras → Include Tester** in Admin; in Live mode this permits real actions. Registered/unregistered status still comes from the imported list.
 
 The sender uses the supplied AXIS Q1700-LE JSON structure and embeds the selected photo. Copy/Save includes the full image; credentials are excluded. HTTPS certificate validation stays enabled. There are no automatic retries. The downloaded folder contains this site's Tester-only credential: keep it within the test team. The source checkout also supports manually configured camera endpoints for advanced testing.
 
@@ -205,7 +205,7 @@ Set up to ten comma-separated recipient addresses and a subject in each email ru
 
 #### VAPIX action
 
-In **Admin → Alarm rules**, select a source camera or **All cameras**, choose **Registered** or **Unregistered**, and paste the timed HTTPS VAPIX URL for the destination device. All cameras covers current and future configured cameras. A camera-specific rule takes priority, even when Off or its trigger does not match; each passage uses only one rule. **Include Tester** is available on All cameras and is off by default. Enable it explicitly to include the built-in sender; Live mode can then operate outputs or send email for test events.
+In **Admin → Alarm rules**, select **Tester only**, a source camera or **All cameras**, choose **Registered** or **Unregistered**, and paste the timed HTTPS VAPIX URL for the destination device. Tester only excludes real camera events. All cameras covers current and future configured cameras. A camera-specific rule takes priority, even when Off or its trigger does not match; each passage uses only one rule. **Include Tester** is available on All cameras and is off by default. Enable it explicitly to include the built-in sender; Live mode can then operate outputs or send email for test events. You can change the Camera selection on a saved rule; this cancels pending actions, preserves activity and replaces the old scope atomically.
 
 The destination can be an Axis camera, relay module, or other supported VAPIX device. For virtual inputs, map the input to an action on that device. This example activates virtual input 2 for one second on an A9210 that drives a relay. [Axis event rules](https://help.axis.com/en-us/get-started-with-rules-for-events) · [VAPIX virtual inputs](https://developer.axis.com/vapix/network-video/input-and-outputs/#virtual-input-api)
 

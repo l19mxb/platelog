@@ -25,7 +25,7 @@ DNS name or camera HTTPS port changes. HTTPS trust is still required.
 Tester (platelog-tester) is permanent and always enabled. It cannot be deleted
 or disabled. Its passes are retained in the normal log, graphs and exports,
 identified by that camera ID. Alarm rules exclude Tester by default. To test a
-saved rule, an Admin can select All cameras and Include Tester. Start in Log only;
+saved rule, an Admin can select Tester only, or All cameras and Include Tester. Start in Log only;
 included test events can operate outputs or send email when the rule is Live.
 
 A source checkout without PlateLog-Tester.json provides the advanced sender:
@@ -60,7 +60,7 @@ HTTPS uses normal Windows certificate trust. Use the certificate's DNS name and
 IT's workstation certificate setup if trust is missing. No certificate-validation
 bypass is provided. Sending credentials requires HTTPS. Redirects are not followed.
 
-Tester events can run a Live All cameras rule only when Include Tester is selected.
+Tester events can run a Live Tester only rule, or a Live All cameras rule with Include Tester selected.
 There are no automatic retries. If a send times out or is cancelled,
 delivery may already have occurred: check PlateLog before sending a new passage.
 

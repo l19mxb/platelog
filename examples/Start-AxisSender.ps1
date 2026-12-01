@@ -187,7 +187,7 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     }
     $ui.Send.BackColor=[Drawing.Color]::FromArgb(29,87,132);$ui.Send.ForeColor=[Drawing.Color]::White;$ui.Send.FlatStyle='Flat';$ui.Cancel.Enabled=$false
     $tips.SetToolTip($ui.Random,'Fills a random registration, matching make/model, colour and current timestamp. Edit any field before sending. This button sends nothing.')
-    $tips.SetToolTip($ui.Send,$(if($Pairing){'Send one simulated AXIS event through Tester. A Live All cameras rule can operate outputs or send email only when Include Tester is selected. There are no automatic retries.'}else{'Send one simulated AXIS event. Enabled live alarm rules on ordinary cameras can run for test events. There are no automatic retries.'}))
+    $tips.SetToolTip($ui.Send,$(if($Pairing){'Send one simulated AXIS event through Tester. A Live Tester only rule, or All cameras with Include Tester selected, can operate outputs or send email. There are no automatic retries.'}else{'Send one simulated AXIS event. Enabled live alarm rules on ordinary cameras can run for test events. There are no automatic retries.'}))
     $tips.SetToolTip($ui.Copy,'Copy the full JSON, including the image if selected. Camera credentials are never included.')
     $footer.Controls.Add($buttons,0,0);$status=New-AxisSenderLabel 'Ready. No event has been sent.';$status.MaximumSize=[Drawing.Size]::new(1000,0);$ui|Add-Member Status $status;$footer.Controls.Add($status,0,1)
     $clock=New-AxisSenderLabel ('PC clock: '+[DateTimeOffset]::Now.ToString('yyyy-MM-dd HH:mm:ss zzz'));$ui|Add-Member Clock $clock;$footer.Controls.Add($clock,0,2);$root.Controls.Add($footer,0,3)

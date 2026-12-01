@@ -418,7 +418,7 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
                 selected = [column for column in allowed if column in columns]
                 for row in db.execute(f"SELECT {','.join(selected)} FROM alarm_rules LIMIT 1000"):
                     rule = {"camera_ref": sink(directory).camera_ref(row["camera"])}
-                    rule["scope"] = "all_cameras" if row["camera"] == "*" else "camera"
+                    rule["scope"] = {"*": "all_cameras", "platelog-tester": "tester_only"}.get(row["camera"], "camera")
                     if "include_tester" in selected:
                         rule["include_tester"] = bool(row["include_tester"])
                     for key, values in (("mode", {"off", "log", "live"}), ("plate_status", {"registered", "unregistered"}),

@@ -35,6 +35,8 @@ def rule_editor(csrf: str, camera_control: str, fields: dict, *, editing: bool) 
               f'<label for="field-rule-include-tester"><input id="field-rule-include-tester" name="include_tester" '
               f'type="checkbox" value="yes"{checked}{" disabled" if not all_cameras else ""}>Include Tester</label>{tester_tip}'
               '<p class="form-note">In Live mode, included Tester events can operate outputs or send email.</p></div>')
+    tester += ('<p class="form-note" data-rule-tester-only' + ('' if fields.get("camera") == TESTER_CAMERA else ' hidden') +
+               '>Tester only: events from real cameras are excluded. Live mode can operate outputs or send email for test events.</p>')
     mode = field("rule-mode", "Mode", f'<select name="mode">{options(ALARM_MODES, fields.get("mode", "log"))}</select>',
                  "Off disables this rule. Log only records a match without sending a command or email. Use Live after testing.")
     trigger = field("rule-trigger", "Trigger", f'<select name="trigger">{options(ALARM_TRIGGERS, fields.get("trigger", "unregistered"))}</select>',
@@ -68,10 +70,11 @@ def rule_editor(csrf: str, camera_control: str, fields: dict, *, editing: bool) 
 def alarm_table(csrf: str, cameras: list[Row], rules: list[Row], selected: str | None,
                 draft: dict[str, str] | None) -> str:
     cameras = [camera for camera in cameras if camera["id"] != TESTER_CAMERA]
+    labels = {ALL_CAMERAS: "All cameras", TESTER_CAMERA: "Tester only", **{row["id"]: row["id"] for row in cameras}}
     saved = {rule["camera"]: rule for rule in rules}
     rows = []
     for rule in rules:
-        camera = escape("All cameras" if rule["camera"] == ALL_CAMERAS else rule["camera"])
+        camera = escape(labels.get(rule["camera"], rule["camera"]))
         tester_summary = ('<span class="rule-summary">Tester included</span>' if rule["include_tester"] else
                           '<span class="rule-summary">Tester excluded</span>') if rule["camera"] == ALL_CAMERAS else ""
         link = urlencode({"camera": rule["camera"]})
@@ -94,18 +97,18 @@ def alarm_table(csrf: str, cameras: list[Row], rules: list[Row], selected: str |
         fields = {**dict(rule), "trigger": rule["plate_status"], "command": rule_url(rule)}
         if draft is not None:
             fields = draft
-        label = "All cameras" if selected == ALL_CAMERAS else selected
-        camera_control = field("rule-camera", "Camera", f'<input value="{escape(label)}" readonly>',
-                               "All cameras covers current and future source cameras. A camera-specific rule takes priority, even when Off. Tester is included only when its checkbox is selected.")
-        camera_control += f'<input type="hidden" name="camera" value="{escape(selected)}">'
+        available = {key: label for key, label in labels.items() if key not in saved or key == selected}
+        choices = options(available, fields.get("camera", selected))
+        camera_control = field("rule-camera", "Camera", f'<select name="camera" required>{choices}</select>',
+                               "Tester only excludes real cameras. All cameras covers current and future sources, with a separate Tester opt-in. Specific rules take priority, even when Off. Changing the source cancels pending actions and preserves activity.")
+        camera_control += f'<input type="hidden" name="original_camera" value="{escape(selected)}">'
         return table + rule_editor(csrf, camera_control, fields, editing=True)
     if selected is not None or not rules:
-        available = {key: label for key, label in {ALL_CAMERAS: "All cameras", **{row["id"]: row["id"] for row in cameras}}.items()
-                     if key not in saved}
+        available = {key: label for key, label in labels.items() if key not in saved}
         if available:
             choices = options({"": "Choose a camera", **available}, selected or "")
             camera_control = field("rule-camera", "Camera", f'<select name="camera" required>{choices}</select>',
-                                   "Choose All cameras or a source camera. A camera-specific rule overrides All cameras, even when Off. Each passage uses only one rule; include Tester explicitly for testing.")
+                                   "Choose Tester only to exclude real cameras, All cameras for all sources, or one real camera. Specific rules override All cameras, even when Off. Each passage uses only one rule.")
             return table + rule_editor(csrf, camera_control, draft or {"camera": selected or ""}, editing=False)
     if not cameras:
         table += '<p>Add a source camera in <a href="/admin?section=axis-cameras">Axis cameras</a>.</p>'

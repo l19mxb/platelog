@@ -44,7 +44,7 @@ The [native installer](../deploy/pilot/README.md) defaults to IT-managed certifi
 
 Keep rules **Off** or **Log only** until their destination is approved. No real relay or workplace email delivery was exercised by the lab review.
 
-**All cameras** applies to current and future configured sources. A camera-specific rule overrides it, including Off and non-matching triggers; each passage selects one rule. Review this scope before adding cameras. **Include Tester** is off by default and available only on All cameras. When selected, qualifying built-in Tester events can run real outputs or email in Live mode. Enable it only for an approved test window, start in Log only and remove the opt-in afterwards. Restrict paired sender credentials and test-workstation intake access accordingly.
+**Tester only** excludes every real camera source. Use it for a test-only rule. **All cameras** applies to current and future configured sources. A camera-specific rule overrides it, including Off and non-matching triggers; each passage selects one rule. Review this scope before adding cameras. Changing a saved rule's Camera selection cancels pending actions and retains activity under the same logical rule. **Include Tester** is off by default and available only on All cameras. When selected, qualifying built-in Tester events can run real outputs or email in Live mode. Enable it only for an approved test window, start in Log only and remove the opt-in afterwards. Restrict paired sender credentials and test-workstation intake access accordingly.
 
 ### VAPIX
 
@@ -66,7 +66,7 @@ Test registered/unregistered matches, wrong camera, duplicates, corrected and st
 
 ## 6. Handle diagnostic files and operating evidence
 
-The permanent Tester camera accepts only its installation-specific credential. **Admin → Axis cameras → Download Tester** packages that credential with the PowerShell GUI. Restrict camera HTTPS ingress to approved camera addresses and test workstations; keep paired downloads within the test team. Tester credentials provide no staff, Admin or other camera access. The server keeps them in `tester-credentials.json` in the protected data directory; include it in the protected complete-data backup. It is excluded from diagnostic exports. Tester passes appear in normal counts and exports under `platelog-tester`. They can run relay/email actions only through an All cameras rule with Include Tester explicitly selected and Live enabled. Use camera filters when reviewing operational data.
+The permanent Tester camera accepts only its installation-specific credential. **Admin → Axis cameras → Download Tester** packages that credential with the PowerShell GUI. Restrict camera HTTPS ingress to approved camera addresses and test workstations; keep paired downloads within the test team. Tester credentials provide no staff, Admin or other camera access. The server keeps them in `tester-credentials.json` in the protected data directory; include it in the protected complete-data backup. It is excluded from diagnostic exports. Tester passes appear in normal counts and exports under `platelog-tester`. They can run relay/email actions only through an explicitly selected Tester only rule, or an All cameras rule with Include Tester selected, with Live enabled. Use camera filters when reviewing operational data.
 
 Use **Admin → Diagnostics** for 1, 2, 3 days or all retained history. The [command-line exporter](../IT-COMMANDS.md#download-diagnostics) works when the web app cannot start.
 

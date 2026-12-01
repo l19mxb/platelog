@@ -755,7 +755,7 @@ def camera_table(rows: list[Row], selected: str | None, csrf: str = "", *, teste
                       '<button type="submit">Download Tester</button></form>') if tester_available else '<span class="muted">HTTPS camera listener required</span>'
             entries.append(f'''<tr><th scope="row">{TESTER_NAME}</th><td><code>/api/axis/{TESTER_CAMERA}/events</code></td>
                 <td>Enabled · paired automatically</td><td>Automatic</td><td>{action}
-                <small class="muted" title="This built-in camera stays enabled and cannot be deleted. Its paired sender supplies its own credentials. Rules exclude test passes unless an Admin selects All cameras and Include Tester.">Protected test camera</small></td></tr>''')
+                <small class="muted" title="This built-in camera stays enabled and cannot be deleted. Its paired sender supplies its own credentials. Rules match test passes only when an Admin selects Tester only, or All cameras and Include Tester.">Protected test camera</small></td></tr>''')
             continue
         camera_url = urlencode({"section": "axis-cameras", "camera": row["id"]})
         mode = row["mode"]
@@ -1288,7 +1288,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         stored_zone = store.setting("display_timezone")
         zone = ZoneInfo(stored_zone) if stored_zone else display_zone
         add = ('<a class="camera-add" href="/admin/alarms?camera=#alarm-editor">Add rule</a>'
-               if view != "smtp" and rules and len(rules) < len(cameras) + 1 else "")
+               if view != "smtp" and rules and len(rules) < len(cameras) + 2 else "")
         content = f'''<nav class="subtabs" aria-label="Alarm settings">
             <a href="/admin/alarms"{' aria-current="page"' if view != 'smtp' else ''}>Rules</a>
             <a href="/admin/alarms?view=smtp"{' aria-current="page"' if view == 'smtp' else ''}>Email delivery (SMTP)</a></nav>'''
@@ -1310,17 +1310,19 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
 
     @app.post("/admin/alarms")
     async def save_alarm(request: Request):
-        csrf, fields = await authorized_form(request, limit=12_288, max_fields=11)
+        csrf, fields = await authorized_form(request, limit=12_288, max_fields=12)
         camera = fields.get("camera", "")
+        original_camera = fields.get("original_camera")
         try:
             rule = parse_rule(fields)
-            await run_in_threadpool(store.save_alarm_rule, camera, rule)
+            await run_in_threadpool(store.save_alarm_rule, camera, rule, original_camera=original_camera)
         except ValueError as exc:
             if "@" in fields.get("command", ""):
                 fields["command"] = ""
             if not fields.get("secret_name", "").strip().startswith(SECRET_PREFIX):
                 fields["secret_name"] = ""
-            return alarm_page(csrf, camera, draft=fields, message=str(exc), status=400)
+            return alarm_page(csrf, original_camera if original_camera is not None else camera,
+                              draft=fields, message=str(exc), status=400)
         return RedirectResponse("/admin/alarms?" + urlencode({"camera": camera, "saved": "true"}) + "#alarm-editor",
                                 status_code=303)
 
