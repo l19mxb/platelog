@@ -40,7 +40,8 @@ def build(wheels: Path, output: Path, *, commit="HEAD", inventory: Path | None =
     files = {}
     for name, data in source.items():
         if (name in {"LICENSE", "requirements.txt"} or name.startswith("platelog/") and name.endswith((".py", ".jpg"))
-                or name.startswith("tests/test_") and name.endswith(".py") or name == "tests/certificate_setup_cases.ps1"):
+                or name.startswith("tests/test_") and name.endswith(".py")
+                or name in {"tests/certificate_setup_cases.ps1", "tests/run_audible_controls.py", "tests/audible_controls.js"}):
             files["app/" + name] = data
         if (name in {"README.md", "IT-COMMANDS.md", "technical-spec.md", "LICENSE"}
                 or name.startswith(("docs/", "examples/")) or name.startswith("deploy/") and name.endswith(".md")):

@@ -102,7 +102,7 @@ $headers = @{ Authorization = "Bearer $env:PLATELOG_DEMO_TOKEN" }
 Invoke-RestMethod -Headers $headers 'http://127.0.0.1:8765/api/passages?camera=demo-entry'
 ```
 
-The server binds to loopback and stores this mode’s data in `.platelog-data/` by default. The temporary `demo` command is the quickest way to get a fresh run. For the storage and parser regression tests, run `python -m unittest discover -s tests -v`.
+The server binds to loopback and stores this mode’s data in `.platelog-data/` by default. The temporary `demo` command is the quickest way to get a fresh run. For the storage and parser regression tests, run `python -m unittest discover -s tests -v`. Developers with Node.js can also run `python tests/run_audible_controls.py` for the browser sound logic checks; Node.js is not needed to run PlateLog.
 
 ## Open the browser preview
 
@@ -191,7 +191,9 @@ In **Admin → Audible alerts**, enable the success chime for registered vehicle
 
 The success chime uses two soft notes. The unregistered alert uses four short, sharper alternating buzzer pulses to attract attention at the gatehouse. Each alert lasts about half a second and plays once per new passage.
 
-On the plate log, click **Enable sound** once per tab. Sounds use the registered vehicle list and the selected Camera filter. Keep the plate log tab visible to hear new reads. PlateLog waits two seconds for camera corrections, and replaying a passage keeps one audible notification. Returning to the tab or reconnecting starts with new reads.
+The Plate log shows separate **Registered vehicles** and **Unregistered vehicles** sound controls. Each starts **Muted**; click **Unmute** for either category, or **Mute** to silence it independently. Each shows **Sound on**, **Muted**, **Disabled in Admin**, or a paused/waiting status. These controls apply only to the current browser tab and do not change Admin settings or relay/email rules. Muting one category stops its current sound without silencing the other, and unmuting starts with fresh reads.
+
+Sounds use the registered vehicle list and the selected Camera filter. Keep the Plate log tab visible to hear new reads. PlateLog waits two seconds for camera corrections, and replaying a passage keeps one audible notification. Returning to the tab or reconnecting starts with new reads.
 
 ### Alarm rules: VAPIX and SMTP
 
