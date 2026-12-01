@@ -2,11 +2,12 @@
 [CmdletBinding()]
 param(
     [string]$Uri='',
-    [string]$ConnectionFile=(Join-Path $PSScriptRoot 'PlateLog-Tester.json'),
+    [string]$ConnectionFile='',
     [switch]$NoShow,
     [string]$RenderPath
 )
 $ErrorActionPreference='Stop'
+if(!$ConnectionFile){$ConnectionFile=Join-Path $PSScriptRoot 'PlateLog-Tester.json'}
 if ($env:OS -ne 'Windows_NT') { throw 'The sender GUI requires Windows.' }
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Start with Windows PowerShell: powershell.exe -NoProfile -STA -ExecutionPolicy RemoteSigned -File "Start-AxisSender.ps1"' }
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing

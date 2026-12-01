@@ -133,6 +133,13 @@ class AutoSenderTests(unittest.TestCase):
         self.assertEqual((slow['accepted'], slow['next']), (1, 20000))
         self.assertTrue(slow['new_plate'] and slow['new_track'])
 
+    def test_direct_file_entrypoint_loads_without_explicit_connection_path(self):
+        environment = {key: value for key, value in os.environ.items() if key.casefold() != 'psmodulepath'}
+        result = subprocess.run([str(PS51), '-NoProfile', '-STA', '-ExecutionPolicy', 'RemoteSigned',
+                                 '-File', str(EXAMPLES/'Start-AxisSender.ps1'), '-NoShow'],
+                                capture_output=True, timeout=20, env=environment)
+        self.assertEqual(result.returncode, 0, (result.stdout+result.stderr).decode(errors='replace'))
+
     def test_stop_finishes_inflight_and_close_stops_scheduling(self):
         stop = self.probe['stopping']
         self.assertFalse(stop['running'])
