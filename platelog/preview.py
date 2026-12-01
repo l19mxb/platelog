@@ -1964,14 +1964,14 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                                 f'{f"<span class=history-unknown>{unknown} unknown</span>" if unknown else ""}</td>')
             result.append(f'''<tr data-registered="{registered}"><td>{photo}</td>
                 <td class="registration"><a href="{link}">{plate_text}</a><span class="registration-status" title="Current list status. At first receipt: {recorded}.">{registration}</span></td>
-                {history_cell}<td>{date}</td><td><time datetime="{capture.isoformat()}" title="{capture.strftime('%Z %z')}">{time}</time></td>
-                <td data-column="camera">{camera_name}</td>{cells}</tr>''')
+                {history_cell}<td data-column="camera">{camera_name}</td>
+                <td>{date}</td><td><time datetime="{capture.isoformat()}" title="{capture.strftime('%Z %z')}">{time}</time></td>{cells}</tr>''')
         headings = "".join(f'<th scope="col" data-column="{key}">{key.title()}</th>' for key in VEHICLE_COLUMNS)
         return f'''<div data-register-page="{page}">{top}<p id="register-summary" class="muted">{caption}</p>
             <div class="scroll"><table aria-labelledby="register-summary">
             <thead><tr><th scope="col">Image</th><th scope="col">Reg</th>
             <th scope="col" class="history-heading" data-column="history"><span class="history-label">Previous unregistered<span class="history-window">passes · {history_days} days</span></span> {history_help}</th>
-            <th scope="col">Date</th><th scope="col">Time</th><th scope="col" data-column="camera">Camera</th>{headings}</tr></thead>
+            <th scope="col" data-column="camera">Camera</th><th scope="col">Date</th><th scope="col">Time</th>{headings}</tr></thead>
             <tbody>{"".join(result)}</tbody></table></div>{bottom}</div>'''
 
     @app.get("/register/results", response_class=HTMLResponse, dependencies=signed_in)
