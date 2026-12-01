@@ -43,6 +43,16 @@ select Preview payload to inspect the edited JSON, or Send to build and send it.
 PlateLog determines registered/unregistered status from its imported vehicle list.
 L19MXB / Subaru / WRX Sportswagon / Black is the initial demo entry.
 
+Start auto-send sends a random vehicle immediately, then every 5 seconds with
+the current timestamp. Your image option is respected: a random JPG each time,
+one manually selected image, or no image. The accepted count is shown beside
+Stop auto-send. Vehicle and connection fields are locked while it is running.
+Stop auto-send prevents future events; a request already in progress can still
+finish. Cancel send also stops auto-send before requesting cancellation.
+Slow sends never overlap or catch up in a burst. Any error or unconfirmed
+response stops auto-send with details in Response. Nothing is retried.
+Closing the window stops auto-send. It is always stopped when the tester opens.
+
 The payload follows the supplied Q1700-LE JSON structure, including vehicle_info
 and an optional JPEG in ImageArray.BinaryImage. Source camera metadata uses the
 documentation address 192.0.2.1. It sends a New event; PlateLog keeps direction
@@ -68,4 +78,4 @@ To start from a console, run in the extracted folder:
   powershell.exe -NoProfile -STA -ExecutionPolicy RemoteSigned -File .\Start-AxisSender.ps1
 
 The older Send-AxisEvent.ps1 remains available for command-line captured-payload
-replay. This GUI builds editable sample vehicle data and sends one fresh event.
+replay. This GUI supports single fresh events and a five-second random stream.

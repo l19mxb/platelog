@@ -93,6 +93,8 @@ def build_tester_bundle(directory: Path, uri: str, *, examples: Path | None = No
         "The server and dedicated Tester credential are already configured. No sign-in is needed.\n"
         "Enter vehicle details or choose Random vehicle. Tick Attach a random JPG to use the ten included blank-plate photos,\n"
         "or choose your own image folder or a single JPEG, then Send event.\n"
+        "Start auto-send sends a random vehicle now, then every 5 seconds with the current time and your image option.\n"
+        "Stop auto-send prevents further events. A current request may still finish; errors stop the stream.\n"
         "Passes appear under platelog-tester. An Admin must select Tester only, or All cameras and Include Tester, to match test events.\n"
         "Included test events can operate outputs or send email in Live mode. Start in Log only.\n"
         "This folder contains a credential for this installation's Tester camera. Keep it within your test team.\n"
