@@ -92,6 +92,8 @@ header { margin-bottom: 28px; } header p, .muted, caption { color: #4b5d70; }
 .audio-channel[data-state="on"] [data-audio-kind-status] { color: #17613a; }
 .audio-channel[data-state="paused"] [data-audio-kind-status] { color: #805400; }
 .audio-note, .audio-feedback { grid-column: 1/-1; margin: 0; font-size: .8125rem; color: #4b5d70; }
+.audio-resume { grid-column: 1/-1; justify-self: start; }
+.audio-resume[hidden] { display: none; }
 @media (max-width: 600px) { .register-audio { grid-template-columns: minmax(0,1fr); } }
 .camera-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .camera-heading h3, .camera-editor h4 { margin: 0; }

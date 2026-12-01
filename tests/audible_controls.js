@@ -16,16 +16,26 @@ class Element {
     setAttribute(name, value) { this.attributes[name] = value; }
     async click() { assert.equal(this.disabled, false); await this.handlers.click(); await flush(); }
 }
-async function setup({ allowed = { registered: true, unregistered: true }, supported = true } = {}) {
+const storageKey = 'platelog.vehicle-sounds.v1';
+async function setup({ allowed = { registered: true, unregistered: true }, supported = true,
+    preferences = { registered: false, unregistered: false }, storage = new Map(), autoplayBlocked = false,
+    storageBlocked = false } = {}) {
     const env = { requests: [], oscillators: [], now: 0, payload: {
         server_ms: 100000, settings: allowed, has_registered_list: true, events: []
     }};
+    if (preferences !== null && !storage.has(storageKey)) storage.set(storageKey, JSON.stringify({ version: 1, ...preferences }));
+    env.storage = storage;
+    env.gesture = false;
+    const blockedResumes = [];
     const control = new Element(), feedback = new Element(), camera = new Element(), clear = new Element();
+    const resume = new Element(), preferenceNote = new Element();
     camera.value = '';
     const channels = Object.fromEntries(['registered', 'unregistered'].map(kind => [kind,
         { row: new Element(), button: new Element(), status: new Element() }]));
     control.querySelector = selector => {
         if (selector === '[data-audio-status]') return feedback;
+        if (selector === '[data-resume-audio]') return resume;
+        if (selector === '[data-audio-preference-note]') return preferenceNote;
         for (const [kind, channel] of Object.entries(channels)) {
             if (selector === `[data-audio-channel="${kind}"]`) return channel.row;
             if (selector === `[data-audio-toggle="${kind}"]`) return channel.button;
@@ -45,6 +55,8 @@ async function setup({ allowed = { registered: true, unregistered: true }, suppo
     class Audio {
         constructor() { this.state = 'suspended'; this.currentTime = 0; env.audio = this; }
         async resume() {
+            if (autoplayBlocked && !env.gesture) await new Promise(resolve => blockedResumes.push(resolve));
+            else blockedResumes.splice(0).forEach(resolve => resolve());
             if (env.resumeWait) await env.resumeWait.promise;
             if (env.resumeError) throw Error('Audio could not start.');
             this.state = 'running';
@@ -59,6 +71,8 @@ async function setup({ allowed = { registered: true, unregistered: true }, suppo
         createGain() { return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, disconnect() {} }; }
     }
     const window = { AudioContext: supported ? Audio : undefined, handlers: {},
+        sessionStorage: { getItem(key) { if (storageBlocked) throw Error('Storage blocked'); return storage.get(key) ?? null; },
+            setItem(key, value) { if (storageBlocked) throw Error('Storage blocked'); storage.set(key, value); } },
         setInterval(fn) { env.poll = fn; }, addEventListener(name, fn) { this.handlers[name] = fn; } };
     async function fetch(url) {
         env.requests.push(url);
@@ -72,9 +86,10 @@ async function setup({ allowed = { registered: true, unregistered: true }, suppo
     vm.runInNewContext(source, { window, document, performance: { now: () => env.now }, fetch,
         AbortSignal: { timeout() {} }, URLSearchParams, console });
     await flush();
-    Object.assign(env, { channels, feedback, document, window, camera, clear });
+    Object.assign(env, { channels, feedback, document, window, camera, clear, resume, preferenceNote });
     env.tick = async changes => { Object.assign(env.payload, changes); await env.poll(); await flush(); };
-    env.click = kind => channels[kind].button.click();
+    env.click = async kind => { env.gesture = true; try { await channels[kind].button.click(); } finally { env.gesture = false; } };
+    env.resumeClick = async () => { env.gesture = true; try { await resume.click(); } finally { env.gesture = false; } };
     env.state = kind => channels[kind].status.textContent;
     return env;
 }
@@ -82,7 +97,7 @@ const event = (id, kind, received_ms) => ({ id, kind, received_ms });
 const cases = [];
 function test(name, fn) { cases.push([name, fn]); }
 
-test('two visible, independent controls begin muted with accurate action labels', async () => {
+test('saved mute choices give two independent controls accurate action labels', async () => {
     const e = await setup();
     for (const kind of ['registered', 'unregistered']) {
         assert.equal(e.state(kind), 'Muted');
@@ -186,22 +201,93 @@ test('missing list and unsupported or blocked audio never claim to be playing', 
     const unsupported = await setup({ supported: false });
     assert.equal(unsupported.state('registered'), 'Audio unavailable');
     assert.equal(unsupported.channels.registered.button.disabled, true);
+    unsupported.document.hidden = true;
+    unsupported.document.handlers.visibilitychange();
     const blocked = await setup(); blocked.resumeError = true; await blocked.click('registered');
-    assert.equal(blocked.state('registered'), 'Muted');
+    assert.equal(blocked.state('registered'), 'Unmuted - click Resume sound');
     assert.equal(blocked.feedback.textContent, 'Audio could not start.');
 });
 
-test('Admin opt-out or page exit during enable cannot activate audio later', async () => {
+test('Admin opt-out or page exit during resume cannot start late sounds', async () => {
     for (const action of ['admin', 'exit']) {
         const e = await setup(); e.resumeWait = deferred();
         const click = e.click('registered'); await flush();
-        assert.equal(e.state('registered'), 'Enabling...');
+        assert.equal(e.state('registered'), 'Unmuted - click Resume sound');
         if (action === 'admin') await e.tick({ settings: { registered: false, unregistered: true } });
-        else e.window.handlers.pagehide();
+        else { e.document.hidden = true; e.window.handlers.pagehide(); }
         e.resumeWait.resolve(); await click;
-        assert.equal(e.channels.registered.button.attributes['aria-pressed'], 'false');
+        assert.equal(e.state('registered'), action === 'admin' ? 'Disabled in Admin' : 'Paused - tab hidden');
         assert.equal(e.oscillators.length, 0);
     }
+});
+
+test('fresh tabs default both sounds to unmuted and restore audio when permitted', async () => {
+    const e = await setup({ preferences: null });
+    assert.equal(e.state('registered'), 'Sound on');
+    assert.equal(e.state('unregistered'), 'Sound on');
+    assert.equal(e.resume.hidden, true);
+    assert.equal(e.oscillators.length, 0);
+});
+
+test('explicit per-category mute choices survive refresh and page exit', async () => {
+    const storage = new Map();
+    const e = await setup({ preferences: null, storage });
+    await e.click('registered');
+    assert.equal(e.state('registered'), 'Muted');
+    e.document.hidden = true; e.window.handlers.pagehide(); await flush();
+    const refreshed = await setup({ preferences: null, storage });
+    assert.equal(refreshed.state('registered'), 'Muted');
+    assert.equal(refreshed.state('unregistered'), 'Sound on');
+    await refreshed.click('unregistered');
+    const quiet = await setup({ preferences: null, storage });
+    assert.equal(quiet.state('registered'), 'Muted');
+    assert.equal(quiet.state('unregistered'), 'Muted');
+    assert.equal(quiet.audio, undefined);
+    await quiet.click('registered');
+    const restored = await setup({ preferences: null, storage });
+    assert.equal(restored.state('registered'), 'Sound on');
+    assert.equal(restored.state('unregistered'), 'Muted');
+});
+
+test('autoplay blocking preserves unmuted preferences, polls normally and offers Resume sound', async () => {
+    const e = await setup({ preferences: null, autoplayBlocked: true });
+    assert.equal(e.state('registered'), 'Unmuted - click Resume sound');
+    assert.equal(e.state('unregistered'), 'Unmuted - click Resume sound');
+    assert.equal(e.channels.registered.button.textContent, 'Mute');
+    assert.equal(e.resume.hidden, false);
+    await e.tick({ server_ms: 105000, events: [event('u1', 'unregistered', 101000)] });
+    assert.equal(e.oscillators.length, 0);
+    await e.resumeClick();
+    assert.equal(e.state('registered'), 'Sound on');
+    assert.equal(e.state('unregistered'), 'Sound on');
+    assert.equal(e.oscillators.length, 0, 'resuming must not play the blocked backlog');
+    await e.tick({ server_ms: 110000, events: [event('u2', 'unregistered', 106000)] });
+    assert.equal(e.oscillators.length, 4);
+});
+
+test('Admin availability cannot erase an operator preference or bypass its saved mute', async () => {
+    const storage = new Map();
+    const e = await setup({ preferences: null, storage });
+    await e.click('registered');
+    await e.tick({ settings: { registered: false, unregistered: false } });
+    assert.equal(e.state('registered'), 'Disabled in Admin');
+    await e.tick({ settings: { registered: true, unregistered: true } });
+    assert.equal(e.state('registered'), 'Muted');
+    assert.equal(e.state('unregistered'), 'Sound on');
+    const refreshed = await setup({ preferences: null, storage });
+    assert.equal(refreshed.state('registered'), 'Muted');
+    assert.equal(refreshed.state('unregistered'), 'Sound on');
+});
+
+test('corrupt or blocked browser storage degrades honestly without disabling sound', async () => {
+    const corrupt = await setup({ preferences: null, storage: new Map([[storageKey, '{invalid']]) });
+    assert.equal(corrupt.state('registered'), 'Sound on');
+    assert(!corrupt.preferenceNote.textContent.includes('unavailable'));
+    const blocked = await setup({ preferences: null, storageBlocked: true });
+    assert.equal(blocked.state('registered'), 'Sound on');
+    assert(blocked.preferenceNote.textContent.includes('cannot survive refresh'));
+    await blocked.click('registered');
+    assert.equal(blocked.state('registered'), 'Muted');
 });
 
 test('a poll already in flight cannot play pre-unmute reads for the new category', async () => {

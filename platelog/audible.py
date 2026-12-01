@@ -10,11 +10,12 @@ DEFAULT_SETTINGS = {"registered": False, "unregistered": False}
 REGISTER_CONTROL = """<section id="register-audio" class="register-audio" aria-label="Vehicle sounds">
     <div class="audio-channel" data-audio-channel="registered" data-state="checking">
         <div><strong>Registered vehicles</strong><span data-audio-kind-status role="status">Checking...</span></div>
-        <button type="button" data-audio-toggle="registered" aria-label="Unmute registered vehicles" aria-pressed="false" disabled>Unmute</button></div>
+        <button type="button" data-audio-toggle="registered" aria-label="Mute registered vehicles" aria-pressed="true" disabled>Mute</button></div>
     <div class="audio-channel" data-audio-channel="unregistered" data-state="checking">
         <div><strong>Unregistered vehicles</strong><span data-audio-kind-status role="status">Checking...</span></div>
-        <button type="button" data-audio-toggle="unregistered" aria-label="Unmute unregistered vehicles" aria-pressed="false" disabled>Unmute</button></div>
-    <p class="audio-note">Mute controls apply to this browser tab only.</p>
+        <button type="button" data-audio-toggle="unregistered" aria-label="Mute unregistered vehicles" aria-pressed="true" disabled>Mute</button></div>
+    <p class="audio-note" data-audio-preference-note>Mute choices are remembered for this browser tab.</p>
+    <button type="button" class="audio-resume" data-resume-audio hidden>Resume sound</button>
     <span class="audio-feedback" data-audio-status role="status">Checking sound settings.</span></section>"""
 
 
@@ -32,16 +33,15 @@ def settings_form(csrf: str, settings: dict) -> str:
         <div class="sound-tests"><button type="button" data-test-audio="registered">Test success sound</button>
         <button type="button" data-test-audio="unregistered">Test alert sound</button>
         <span data-audio-test-status role="status"></span></div>
-        <p>On the Plate log, unmute registered and unregistered vehicle sounds separately at each desk.
-        Each control shows its current status. Sounds play while the tab is visible.</p></section>"""
+        <p>The Plate log defaults both sounds to unmuted. Each tab remembers its mute choices across refresh.
+        Use Resume sound if the browser requires a click. Sounds play while the tab is visible.</p></section>"""
 
 
 JS = """
 (() => {
     let audio;
     const kinds = ['registered', 'unregistered'];
-    const active = { registered: false, unregistered: false };
-    const starting = { registered: false, unregistered: false };
+    const active = { registered: true, unregistered: true };
     const kindVersion = { registered: 0, unregistered: 0 };
     const after = {};
     let settings;
@@ -53,10 +53,17 @@ JS = """
     let pending = false;
     let reconnecting = true;
     let lastPoll = 0;
+    let restoreAudio = true;
+    let resumeVersion = 0;
+    let playbackStopped = false;
+    let storageAvailable = true;
+    const preferenceKey = 'platelog.vehicle-sounds.v1';
     const playing = new Map();
     const heard = new Map();
     const control = document.querySelector('#register-audio');
     const status = control?.querySelector('[data-audio-status]');
+    const resume = control?.querySelector('[data-resume-audio]');
+    const preferenceNote = control?.querySelector('[data-audio-preference-note]');
     const channels = control ? Object.fromEntries(kinds.map(kind => [kind, {
         row: control.querySelector('[data-audio-channel="' + kind + '"]'),
         button: control.querySelector('[data-audio-toggle="' + kind + '"]'),
@@ -108,7 +115,21 @@ JS = """
     }
     if (!control) return;
 
-    function anyActive() { return kinds.some(kind => active[kind]); }
+    try {
+        let saved;
+        const value = window.sessionStorage.getItem(preferenceKey);
+        try { saved = JSON.parse(value); } catch { /* Ignore a corrupt old preference. */ }
+        if (saved?.version === 1) {
+            for (const kind of kinds) if (typeof saved[kind] === 'boolean') active[kind] = saved[kind];
+        }
+    } catch { storageAvailable = false; }
+
+    function remember() {
+        try { window.sessionStorage.setItem(preferenceKey, JSON.stringify({ version: 1, ...active })); }
+        catch { storageAvailable = false; }
+    }
+
+    function anyActive() { return kinds.some(kind => active[kind] && settings?.[kind]); }
 
     function stopChimes(kind) {
         for (const [oscillator, category] of playing) {
@@ -128,12 +149,11 @@ JS = """
             else if (!settings) { state = 'paused'; text = 'Unavailable'; }
             else if (!settings[kind]) { state = 'disabled'; text = 'Disabled in Admin'; }
             else if (!supported) { state = 'disabled'; text = 'Audio unavailable'; }
-            else if (starting[kind]) { state = 'checking'; text = 'Enabling...'; }
             else if (active[kind]) {
                 if (document.hidden) { state = 'paused'; text = 'Paused - tab hidden'; }
                 else if (connection !== 'ready') { state = 'paused'; text = 'Paused - disconnected'; }
                 else if (!hasList) { state = 'paused'; text = 'Waiting for vehicle list'; }
-                else if (audio?.state !== 'running') { state = 'paused'; text = 'Audio paused'; }
+                else if (audio?.state !== 'running') { state = 'paused'; text = 'Unmuted - click Resume sound'; }
                 else { state = 'on'; text = 'Sound on'; }
             }
             channel.row.dataset.state = state;
@@ -141,10 +161,14 @@ JS = """
             channel.button.textContent = active[kind] ? 'Mute' : 'Unmute';
             channel.button.setAttribute('aria-label', (active[kind] ? 'Mute ' : 'Unmute ') + kind + ' vehicles');
             channel.button.setAttribute('aria-pressed', String(active[kind]));
-            channel.button.disabled = starting[kind] || !settings?.[kind] || !supported;
+            channel.button.disabled = !settings?.[kind] || !supported;
             channel.button.title = settings && !settings[kind] ? 'This sound is disabled in Admin > Audible alerts.' :
                 (active[kind] ? 'Mute ' : 'Unmute ') + kind + ' vehicle sounds in this browser tab only.';
         }
+        resume.hidden = !supported || !anyActive() || document.hidden || audio?.state === 'running';
+        resume.disabled = connection !== 'ready';
+        preferenceNote.textContent = storageAvailable ? 'Mute choices are remembered for this browser tab.' :
+            'Browser storage is unavailable; mute choices cannot survive refresh.';
     }
 
     function reset() {
@@ -158,45 +182,67 @@ JS = """
 
     function mute(kind) {
         kindVersion[kind]++;
-        starting[kind] = false;
         active[kind] = false;
         delete after[kind];
         stopChimes(kind);
         if (!anyActive()) {
+            resumeVersion++;
             reset();
             if (audio) void audio.suspend();
         }
         render();
     }
 
-    function muteAll() { kinds.forEach(mute); }
+    function stopPlayback() {
+        playbackStopped = true;
+        resumeVersion++;
+        reset();
+        if (audio) void audio.suspend();
+        restoreAudio = true;
+        render();
+    }
+
+    function resumePlayback() {
+        restoreAudio = false;
+        if (!anyActive() || document.hidden) return;
+        playbackStopped = false;
+        if (audio?.state === 'running') { render(); void poll(); return; }
+        const version = ++resumeVersion;
+        try {
+            const Context = window.AudioContext || window.webkitAudioContext;
+            if (!Context) throw new Error('Audio is unavailable in this browser.');
+            audio ??= new Context();
+            // A browser can leave this promise pending until a user gesture.
+            // Keep the preference, show Resume sound and never block polling.
+            void audio.resume().then(() => {
+                if (playbackStopped || !anyActive() || document.hidden) { void audio.suspend(); render(); return; }
+                if (version !== resumeVersion) return;
+                reset();
+                render();
+                void poll();
+            }).catch(error => { status.textContent = error.message; render(); });
+        } catch (error) { status.textContent = error.message; }
+        render();
+    }
+
+    resume.addEventListener('click', resumePlayback);
 
     for (const kind of kinds) {
-        channels[kind].button.addEventListener('click', async () => {
+        channels[kind].button.addEventListener('click', () => {
             if (active[kind]) {
                 mute(kind);
+                remember();
+                render();
                 status.textContent = kind === 'registered' ? 'Registered vehicle sound muted.' : 'Unregistered vehicle sound muted.';
                 return;
             }
             if (!settings?.[kind]) return;
-            const version = ++kindVersion[kind];
-            starting[kind] = true;
-            render();
-            try {
-                await enableAudio();
-                if (version !== kindVersion[kind] || !settings[kind] || document.hidden) return;
-                const first = !anyActive();
-                active[kind] = true;
-                if (first) reset();
-                delete after[kind];
-                status.textContent = 'Sound enabled for new ' + kind + ' vehicle reads.';
-                await poll();
-            } catch (error) {
-                status.textContent = error.message;
-            } finally {
-                if (version === kindVersion[kind]) starting[kind] = false;
-                render();
-            }
+            kindVersion[kind]++;
+            active[kind] = true;
+            remember();
+            delete after[kind];
+            status.textContent = 'Sound enabled for new ' + kind + ' vehicle reads.';
+            resumePlayback();
         });
     }
 
@@ -218,18 +264,25 @@ JS = """
             connection = 'ready';
             const changed = settingsKey !== JSON.stringify(settings);
             settingsKey = JSON.stringify(settings);
-            for (const kind of kinds) {
-                if (!settings[kind] && (active[kind] || starting[kind])) mute(kind);
+            if (changed) {
+                restoreAudio = true;
+                for (const kind of kinds) {
+                    if (!settings[kind]) { kindVersion[kind]++; delete after[kind]; stopChimes(kind); }
+                }
             }
             if (!anyActive()) {
+                stopChimes();
+                if (audio?.state === 'running') void audio.suspend();
                 status.textContent = settings.registered || settings.unregistered ?
                     'Unmute either vehicle sound for new reads from the selected camera.' :
                     'Vehicle sounds are disabled in Admin > Audible alerts.';
                 return;
             }
-            if (audio.state !== 'running') {
-                muteAll();
-                status.textContent = 'Click Unmute to resume audio.';
+            if (audio?.state !== 'running') {
+                if (restoreAudio) resumePlayback();
+                reconnecting = true;
+                started = result.server_ms;
+                status.textContent = 'Sound is unmuted. If audio is waiting for the browser, click Resume sound.';
                 return;
             }
             if (!hasList) {
@@ -284,20 +337,17 @@ JS = """
         reset();
         if (document.hidden) {
             if (anyActive()) {
-                void audio.suspend();
+                if (audio) void audio.suspend();
                 status.textContent = 'Sound paused while this tab is hidden.';
             }
         } else if (anyActive()) {
-            void audio.resume().then(poll).catch(() => {
-                muteAll();
-                status.textContent = 'Click Unmute to resume audio.';
-            });
+            resumePlayback();
         } else {
             void poll();
         }
         render();
     });
-    window.addEventListener('pagehide', muteAll);
+    window.addEventListener('pagehide', stopPlayback);
     window.setInterval(poll, 5000);
     render();
     void poll();
