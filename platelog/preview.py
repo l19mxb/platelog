@@ -202,6 +202,7 @@ td[data-column] { white-space: normal; overflow-wrap: anywhere; }
 td[data-column="make"], td[data-column="colour"] { white-space: nowrap; overflow-wrap: normal; }
 figure { margin: 12px 0; } figure img { display: block; width: auto; max-width: min(100%, 640px); height: auto; border-radius: 5px; }
 main:has(#show-history:not(:checked)) [data-column="history"],
+main:has(#show-camera:not(:checked)) [data-column="camera"],
 main:has(#show-make:not(:checked)) [data-column="make"],
 main:has(#show-model:not(:checked)) [data-column="model"],
 main:has(#show-colour:not(:checked)) [data-column="colour"] { display: none; }
@@ -1887,7 +1888,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             <button type="submit" formaction="/register/export" data-export name="photos" value="false">Excel without photos</button>
             <a href="/" data-clear-search>Clear</a></form>'''
         toggles = "".join(f'<label><input type="checkbox" id="show-{key}" data-column-toggle="{key}" checked> {key.title()}</label>'
-                          for key in ("history", *VEHICLE_COLUMNS))
+                          for key in ("history", "camera", *VEHICLE_COLUMNS))
         toolbar = f'<div class="toolbar">{controls}<fieldset><legend>Columns</legend>{toggles}</fieldset></div>'
         activity = render_stats(store, time.time_ns() // 1_000_000, filters.camera, filters.zone)
         stats = f'''<section class="register-stats" aria-labelledby="stats-heading">
@@ -1948,6 +1949,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             capture = datetime.fromtimestamp(row["capture_ms"] / 1000, filters.zone)
             date = capture.strftime("%d/%m/%Y")
             time = capture.strftime("%H:%M:%S")
+            camera_name = escape(CAMERA_NAMES.get(row["camera"], row["camera"]))
             cells = "".join(f'<td data-column="{key}">{escape(row[key]) if row[key] else "—"}</td>'
                             for key in VEHICLE_COLUMNS)
             count, unknown = row["unregistered_passes"], row["history_unknown"]
@@ -1962,13 +1964,14 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                                 f'{f"<span class=history-unknown>{unknown} unknown</span>" if unknown else ""}</td>')
             result.append(f'''<tr data-registered="{registered}"><td>{photo}</td>
                 <td class="registration"><a href="{link}">{plate_text}</a><span class="registration-status" title="Current list status. At first receipt: {recorded}.">{registration}</span></td>
-                {history_cell}<td>{date}</td><td><time datetime="{capture.isoformat()}" title="{capture.strftime('%Z %z')}">{time}</time></td>{cells}</tr>''')
+                {history_cell}<td>{date}</td><td><time datetime="{capture.isoformat()}" title="{capture.strftime('%Z %z')}">{time}</time></td>
+                <td data-column="camera">{camera_name}</td>{cells}</tr>''')
         headings = "".join(f'<th scope="col" data-column="{key}">{key.title()}</th>' for key in VEHICLE_COLUMNS)
         return f'''<div data-register-page="{page}">{top}<p id="register-summary" class="muted">{caption}</p>
             <div class="scroll"><table aria-labelledby="register-summary">
             <thead><tr><th scope="col">Image</th><th scope="col">Reg</th>
             <th scope="col" class="history-heading" data-column="history"><span class="history-label">Previous unregistered<span class="history-window">passes · {history_days} days</span></span> {history_help}</th>
-            <th scope="col">Date</th><th scope="col">Time</th>{headings}</tr></thead>
+            <th scope="col">Date</th><th scope="col">Time</th><th scope="col" data-column="camera">Camera</th>{headings}</tr></thead>
             <tbody>{"".join(result)}</tbody></table></div>{bottom}</div>'''
 
     @app.get("/register/results", response_class=HTMLResponse, dependencies=signed_in)
