@@ -53,4 +53,4 @@ The load test used **360,000 passages / 1.08 million packets** for **94 seconds*
 
 The [SOC 2 readiness review](SOC2-READINESS.md) has open site findings. It is not certification or an independent audit. Use the [hardening guide](HARDENING.md) to record decisions.
 
-**Demo:** **Admin → Axis cameras → Tester → Download Tester**. It mixes imported/generated plates and photos. Keep its credential/registration snapshot private. Use **Log only**; explicitly included Tester events can operate real destinations in **Live** mode.
+**Demo:** **Admin → Axis cameras → Tester → Download Tester**. Tick both registration options to cycle Site Registered, Offboarded User and Site Unregistered with photos. Name and PSF come from the server import. Keep its credential/registration snapshot private. Use **Log only**; explicitly included Tester events can operate real destinations in **Live** mode.

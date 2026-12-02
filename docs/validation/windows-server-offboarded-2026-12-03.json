@@ -1,0 +1,57 @@
+{
+  "result": "Passed",
+  "date": "2026-12-03",
+  "application_commit": "e54bd67ad7116228c4ee330db25c9d240daf36cf",
+  "tested_zip_sha256": "531e3c26412ddb227a709291d8c573cff88c30be1256ebbf297178f083929aba",
+  "environment": "Offline Windows Server 2025 evaluation VM",
+  "python": "3.15.2",
+  "sqlite": "3.53.4",
+  "packaged_python_tests": 185,
+  "packaged_tests_seconds": 118.127,
+  "local_audible_javascript_cases": 24,
+  "directory": {
+    "states": [
+      "Site Registered",
+      "Offboarded User",
+      "Site Unregistered"
+    ],
+    "both_yes_and_no_imported": true,
+    "name_and_psf_from_import_only": true,
+    "shared_yes_wins_with_conflict_warning": true,
+    "name_and_psf_independently_hideable": true,
+    "leading_zero_psf_preserved": true,
+    "all_no_file_supported": true,
+    "metadata_only_stale_preview_protection": true,
+    "old_rule_and_history_rows_hash_preserved": true,
+    "diagnostics_exclude_names_and_psf": true
+  },
+  "tester": {
+    "three_scenario_cycle_verified_on_actual_vm": true,
+    "interval_seconds": 5,
+    "sample_snapshots": "Separate active, offboarded and absent plate pools; no Name or PSF",
+    "photo_delivery": true,
+    "live_updates_without_page_reload": true,
+    "last_read_received_advanced": true
+  },
+  "browser": {
+    "path": "Computer Use browser API; local synthetic and actual VM pages",
+    "name_and_psf_preferences_survived_reload": true,
+    "offboard_filter_and_details_verified": true,
+    "csv_preview_and_apply_verified": true,
+    "synthetic_offboarded_rule_saved_in_log_only": true,
+    "synthetic_desktop_document_width": 1265,
+    "synthetic_narrow_viewport": 390,
+    "outer_page_overflow": false,
+    "console_warnings_or_errors": [],
+    "public_screenshots": "Synthetic data only"
+  },
+  "deployment": {
+    "backup_verified": true,
+    "original_logs_and_protected_settings_preserved": true,
+    "existing_active_membership_preserved": true,
+    "guest_default_routes": 0,
+    "existing_rule": "Unchanged Tester only / Site Unregistered / Log only",
+    "real_camera_relay_or_email_actions": 0
+  },
+  "limits": "Names and PSF describe linked imported cardholders, not a verified driver. Tester snapshots need a new download after directory changes. This functional release is not a new security audit, SOC 2 certification or hosted CI result."
+}
