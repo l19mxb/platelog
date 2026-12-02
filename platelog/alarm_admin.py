@@ -12,7 +12,8 @@ from .alarms import ALL_CAMERAS, ALARM_ACTIONS, ALARM_MODES, ALARM_TRIGGERS, MAX
 from .email_alerts import DEFAULT_SUBJECT, SECURITY_LABELS, SMTP_SECRET_PREFIX
 from .tester import TESTER_CAMERA
 
-RESULTS = {"registered": "Registered", "unregistered": "Unregistered", "held": "Held", "logged": "Would send",
+SITE_TRIGGERS = {key: "Site " + label for key, label in ALARM_TRIGGERS.items()}
+RESULTS = {"registered": "Site Registered", "unregistered": "Site Unregistered", "held": "Held", "logged": "Would send",
            "dispatching": "Unconfirmed", "accepted": "Accepted", "failed": "Failed", "unconfirmed": "Unconfirmed", "partial": "Partial"}
 
 
@@ -39,7 +40,7 @@ def rule_editor(csrf: str, camera_control: str, fields: dict, *, editing: bool) 
                '>Tester only: events from real cameras are excluded. Live mode can operate outputs or send email for test events.</p>')
     mode = field("rule-mode", "Mode", f'<select name="mode">{options(ALARM_MODES, fields.get("mode", "log"))}</select>',
                  "Off disables this rule. Log only records a match without sending a command or email. Use Live after testing.")
-    trigger = field("rule-trigger", "Trigger", f'<select name="trigger">{options(ALARM_TRIGGERS, fields.get("trigger", "unregistered"))}</select>',
+    trigger = field("rule-trigger", "Trigger", f'<select name="trigger">{options(SITE_TRIGGERS, fields.get("trigger", "unregistered"))}</select>',
                     "Matches the latest plate against Registered vehicles after a two-second settling period. An empty list holds all actions.")
     action = field("rule-action", "Action", f'<select name="action">{options(ALARM_ACTIONS, fields.get("action", "vapix"))}</select>',
                    "Choose a timed VAPIX command, an email, or both. Each enabled action is attempted once per qualifying passage.")
@@ -84,7 +85,7 @@ def alarm_table(csrf: str, cameras: list[Row], rules: list[Row], selected: str |
             summary.append(escape(rule["module"]))
         if rule["action"] != "vapix":
             summary.append(escape(rule["email_recipients"] or "No recipients"))
-        rows.append(f'''<tr{active}><th scope="row">{camera}{tester_summary}</th><td>{ALARM_TRIGGERS[rule["plate_status"]]}</td>
+        rows.append(f'''<tr{active}><th scope="row">{camera}{tester_summary}</th><td>{SITE_TRIGGERS[rule["plate_status"]]}</td>
             <td>{ALARM_ACTIONS[rule["action"]]}<span class="rule-summary">{" · ".join(summary)}</span></td>
             <td>{ALARM_MODES[rule["mode"]]}</td>
             <td><a href="/admin/alarms?{link}#alarm-editor" aria-label="Edit alarm for {camera}">Edit</a></td></tr>''')

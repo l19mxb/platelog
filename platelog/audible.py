@@ -9,11 +9,11 @@ DEFAULT_SETTINGS = {"registered": False, "unregistered": False}
 
 REGISTER_CONTROL = """<section id="register-audio" class="register-audio" aria-label="Vehicle sounds">
     <div class="audio-channel" data-audio-channel="registered" data-state="checking">
-        <div><strong>Registered vehicles</strong><span data-audio-kind-status role="status">Checking...</span></div>
-        <button type="button" data-audio-toggle="registered" aria-label="Mute registered vehicles" aria-pressed="true" disabled>Mute</button></div>
+        <div><strong>Site Registered vehicles</strong><span data-audio-kind-status role="status">Checking...</span></div>
+        <button type="button" data-audio-toggle="registered" aria-label="Mute Site Registered vehicles" aria-pressed="true" disabled>Mute</button></div>
     <div class="audio-channel" data-audio-channel="unregistered" data-state="checking">
-        <div><strong>Unregistered vehicles</strong><span data-audio-kind-status role="status">Checking...</span></div>
-        <button type="button" data-audio-toggle="unregistered" aria-label="Mute unregistered vehicles" aria-pressed="true" disabled>Mute</button></div>
+        <div><strong>Site Unregistered vehicles</strong><span data-audio-kind-status role="status">Checking...</span></div>
+        <button type="button" data-audio-toggle="unregistered" aria-label="Mute Site Unregistered vehicles" aria-pressed="true" disabled>Mute</button></div>
     <p class="audio-note" data-audio-preference-note>Mute choices are remembered for this browser tab.</p>
     <button type="button" class="audio-resume" data-resume-audio hidden>Resume sound</button>
     <span class="audio-feedback" data-audio-status role="status">Checking sound settings.</span></section>"""
@@ -22,13 +22,13 @@ REGISTER_CONTROL = """<section id="register-audio" class="register-audio" aria-l
 def settings_form(csrf: str, settings: dict) -> str:
     known = " checked" if settings["registered"] else ""
     unknown = " checked" if settings["unregistered"] else ""
-    registered_help = help_tip("sound-registered", "Registered vehicle sound", "A soft success chime for a fresh read that matches Registered vehicles. The plate log's camera filter applies.")
-    unregistered_help = help_tip("sound-unregistered", "Unregistered vehicle sound", "A sharper four-pulse alert for a fresh read absent from Registered vehicles. An empty registered list, hidden tab or duplicate replay will not sound.")
+    registered_help = help_tip("sound-registered", "Site Registered vehicle sound", "A soft success chime for a fresh read that matches the current site registration list. The plate log's camera filter applies.")
+    unregistered_help = help_tip("sound-unregistered", "Site Unregistered vehicle sound", "A sharper four-pulse alert for a fresh read absent from the current site registration list. An empty registered list, hidden tab or duplicate replay will not sound.")
     return f"""<section id="audible-alerts"><h3>Vehicle sounds</h3>
         <form class="form-grid" method="post" action="/admin/audible-alerts">
         <input type="hidden" name="csrf" value="{escape(csrf)}">
-        <div class="enable field-wide"><label class="enable"><input type="checkbox" name="registered" value="yes"{known}> Registered vehicle · success chime</label>{registered_help}</div>
-        <div class="enable field-wide"><label class="enable"><input type="checkbox" name="unregistered" value="yes"{unknown}> Unregistered vehicle · alert chime</label>{unregistered_help}</div>
+        <div class="enable field-wide"><label class="enable"><input type="checkbox" name="registered" value="yes"{known}> Site Registered vehicle · success chime</label>{registered_help}</div>
+        <div class="enable field-wide"><label class="enable"><input type="checkbox" name="unregistered" value="yes"{unknown}> Site Unregistered vehicle · alert chime</label>{unregistered_help}</div>
         <div class="form-actions"><button type="submit">Save sounds</button></div></form>
         <div class="sound-tests"><button type="button" data-test-audio="registered">Test success sound</button>
         <button type="button" data-test-audio="unregistered">Test alert sound</button>
@@ -159,11 +159,12 @@ JS = """
             channel.row.dataset.state = state;
             if (channel.status.textContent !== text) channel.status.textContent = text;
             channel.button.textContent = active[kind] ? 'Mute' : 'Unmute';
-            channel.button.setAttribute('aria-label', (active[kind] ? 'Mute ' : 'Unmute ') + kind + ' vehicles');
+            const siteLabel = kind === 'registered' ? 'Site Registered' : 'Site Unregistered';
+            channel.button.setAttribute('aria-label', (active[kind] ? 'Mute ' : 'Unmute ') + siteLabel + ' vehicles');
             channel.button.setAttribute('aria-pressed', String(active[kind]));
             channel.button.disabled = !settings?.[kind] || !supported;
             channel.button.title = settings && !settings[kind] ? 'This sound is disabled in Admin > Audible alerts.' :
-                (active[kind] ? 'Mute ' : 'Unmute ') + kind + ' vehicle sounds in this browser tab only.';
+                (active[kind] ? 'Mute ' : 'Unmute ') + siteLabel + ' vehicle sounds in this browser tab only.';
         }
         resume.hidden = !supported || !anyActive() || document.hidden || audio?.state === 'running';
         resume.disabled = connection !== 'ready';
@@ -233,7 +234,7 @@ JS = """
                 mute(kind);
                 remember();
                 render();
-                status.textContent = kind === 'registered' ? 'Registered vehicle sound muted.' : 'Unregistered vehicle sound muted.';
+                status.textContent = kind === 'registered' ? 'Site Registered vehicle sound muted.' : 'Site Unregistered vehicle sound muted.';
                 return;
             }
             if (!settings?.[kind]) return;
@@ -315,7 +316,7 @@ JS = """
                 audible.forEach((event, index) => chime(event.kind, index * 0.55));
                 if (audible.length) {
                     const last = audible[audible.length - 1];
-                    status.textContent = last.kind === 'registered' ? 'Registered vehicle · success sound played.' : 'Unregistered vehicle · alert sound played.';
+                    status.textContent = last.kind === 'registered' ? 'Site Registered vehicle · success sound played.' : 'Site Unregistered vehicle · alert sound played.';
                 }
             }
             reconnecting = false;

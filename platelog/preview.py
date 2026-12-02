@@ -144,7 +144,9 @@ header { margin-bottom: 28px; } header p, .muted, caption { color: #4b5d70; }
 .import-review dd { overflow-wrap: anywhere; }
 .import-review .pagination { display: flex; align-items: center; gap: 16px; margin-block: 12px; }
 .register-stats { margin: 0 0 14px; padding: 8px 12px; border: 1px solid #d3dce5; border-radius: 6px; background: white; }
-.register-stats h2 { font-size: 1rem; }
+.register-stats > summary { font-size: 1rem; font-weight: 650; cursor: pointer; }
+.register-stats > summary:focus-visible { outline: 2px solid #194b79; outline-offset: 3px; }
+.register-stats > summary::marker { color: #194b79; }
 .stats-metrics { display: flex; flex-wrap: wrap; gap: 6px clamp(24px, 5vw, 72px); margin: 5px 0 8px; }
 .stats-metrics dt { font-size: .78rem; color: #4b5d70; }
 .stats-metrics dd { margin: 0; font-weight: 700; line-height: 1.22; font-variant-numeric: tabular-nums; }
@@ -274,14 +276,25 @@ const form = document.querySelector('#register-search');
 if (form) {
     const plate = form.elements.plate;
     const camera = form.elements.camera;
+    const registration = form.elements.registration;
     const results = document.querySelector('#register-results');
     const stats = document.querySelector('#register-stats-content');
+    const activity = document.querySelector('#register-activity');
     const status = document.querySelector('#search-status');
     let pending;
     let statsPending;
     let rendered = results.innerHTML;
     let renderedStats = stats.innerHTML;
     let filtersApplied = true;
+
+    try {
+        if (localStorage.getItem('platelog.vehicle-activity.v1') === 'closed') activity.open = false;
+    } catch {}
+    activity.addEventListener('toggle', () => {
+        try { localStorage.setItem('platelog.vehicle-activity.v1', activity.open ? 'open' : 'closed'); } catch {}
+        if (activity.open) updateStats();
+        else statsPending?.request.abort();
+    });
 
     function currentPage() {
         return Number(results.firstElementChild.dataset.registerPage);
@@ -355,7 +368,7 @@ if (form) {
     }
 
     async function updateStats() {
-        if (document.hidden) return;
+        if (document.hidden || !activity.open) return;
         const selected = camera.value;
         if (statsPending?.camera === selected) return;
         statsPending?.request.abort();
@@ -389,7 +402,7 @@ if (form) {
     });
 
     plate.addEventListener('input', filter);
-    for (const input of [camera, form.elements.start, form.elements.end]) input.addEventListener('change', filter);
+    for (const input of [camera, registration, form.elements.start, form.elements.end]) input.addEventListener('change', filter);
     camera.addEventListener('change', updateStats);
     form.addEventListener('submit', event => {
         if (event.submitter?.hasAttribute('data-export')) {
@@ -409,6 +422,7 @@ if (form) {
         form.reset();
         plate.value = '';
         camera.value = '';
+        registration.value = '';
         form.elements.start.value = '';
         form.elements.end.value = '';
         filter();
@@ -560,6 +574,7 @@ class RegisterFilters:
     start_ms: int | None
     end_ms: int | None
     zone: timezone | ZoneInfo
+    registration: str = ""
 
 
 def time_bound(text: str, zone: timezone | ZoneInfo, *, end: bool = False) -> int | None:
@@ -637,12 +652,13 @@ def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | Zo
     counts = Counter(row["camera"] for row in rows)
     summary = [("Filter", "Value"), ("From (inclusive)", filters.start or "Any time"),
                ("To (inclusive minute)", filters.end or "Any time"), ("Time zone", str(zone)),
-               ("Registration", filters.plate or "All registrations"),
+               ("Vehicle Registration", filters.plate or "All registrations"),
+               ("Site registration", {"registered": "Site Registered", "unregistered": "Site Unregistered"}.get(filters.registration, "All vehicles")),
                ("Camera", CAMERA_NAMES.get(filters.camera, filters.camera) or "All cameras"),
                ("Passages", len(rows)), ("Embedded photos", "Included" if include_photos else "Omitted"),
                (), ("Camera", "Passages"),
                *((CAMERA_NAMES.get(camera, camera), count) for camera, count in sorted(counts.items()))]
-    passages = [("Image", "Reg", "Date", "Time", "UTC offset", "Camera", "Direction", "Make", "Model", "Colour", "Photos")]
+    passages = [("Image", "Vehicle Registration", "Date", "Time", "UTC offset", "Camera", "Direction", "Make", "Model", "Colour", "Photos")]
     output = BytesIO()
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
         anchors = []
@@ -1188,7 +1204,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         elif section == "system":
             timezone_field = field("timezone", "Time zone", f'<input name="timezone" maxlength="128" value="{escape(zone)}" required>',
                                    "Use an IANA time zone, such as Australia/Sydney. This controls displayed times and daily schedules. It does not change the Windows or camera clock.")
-            history_field = field("history-days", "Unregistered history (days)",
+            history_field = field("history-days", "Site Unregistered history (days)",
                                   f'<input type="number" name="days" min="1" max="3650" value="{store.unregistered_history_days()}" required>',
                                   "Default: 30 days. For currently unregistered vehicles, History shows earlier unregistered passages across all cameras in the rolling window ending at that read, excluding the current passage. Registered vehicles show a dash. Later CSV imports do not rewrite the recorded status. Counts use retained passage records, independently of photo retention.")
             content = f'''<section><h3>Display</h3><form class="form-grid" method="post" action="/admin/timezone">
@@ -1834,16 +1850,19 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         return ZoneInfo(saved_zone) if saved_zone else display_zone
 
     def filters_for_request(plate: str = Query("", max_length=128), camera: str = Query("", max_length=128),
-                            start: str = Query("", max_length=16), end: str = Query("", max_length=16)) -> RegisterFilters:
+                            start: str = Query("", max_length=16), end: str = Query("", max_length=16),
+                            registration: str = Query("", max_length=16)) -> RegisterFilters:
+        if registration not in {"", "registered", "unregistered"}:
+            raise HTTPException(400, "Choose All vehicles, Site Registered or Site Unregistered.")
         zone = register_zone()
         lower = time_bound(start, zone)
         upper = time_bound(end, zone, end=True)
         if lower is not None and upper is not None and (start > end or lower >= upper):
             raise HTTPException(400, "To must be the same minute as From or later.")
-        return RegisterFilters(plate.strip(), camera, start, end, lower, upper, zone)
+        return RegisterFilters(plate.strip(), camera, start, end, lower, upper, zone, registration)
 
     def filter_params(filters: RegisterFilters) -> dict[str, str]:
-        return {key: value for key in ("plate", "camera", "start", "end") if (value := getattr(filters, key))}
+        return {key: value for key in ("plate", "camera", "registration", "start", "end") if (value := getattr(filters, key))}
 
     def clock_header(zone: timezone | ZoneInfo) -> str:
         last_read = store.last_received_ms()
@@ -1881,8 +1900,11 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         for key in sorted(set(CAMERAS) | store.passage_cameras()):
             selected = " selected" if filters.camera == key else ""
             options.append(f'<option value="{escape(key)}"{selected}>{escape(CAMERA_NAMES.get(key, key))}</option>')
-        controls = f'''<form id="register-search" action="/" method="get"><label>Plate <input type="search" name="plate" maxlength="128" value="{escape(filters.plate)}" autocomplete="off" spellcheck="false"></label>
+        registration_options = "".join(f'<option value="{key}"{" selected" if filters.registration == key else ""}>{label}</option>'
+                                       for key, label in (("", "All vehicles"), ("registered", "Site Registered"), ("unregistered", "Site Unregistered")))
+        controls = f'''<form id="register-search" action="/" method="get"><label>Vehicle Registration <input type="search" name="plate" maxlength="128" value="{escape(filters.plate)}" autocomplete="off" spellcheck="false"></label>
             <label>Camera <select name="camera">{"".join(options)}</select></label>
+            <label>Site registration <select name="registration" title="Matches the current site registration list, as shown beside each vehicle.">{registration_options}</select></label>
             <label>From <input type="datetime-local" name="start" value="{escape(filters.start)}"></label>
             <label>To <input type="datetime-local" name="end" value="{escape(filters.end)}"></label>
             <button type="submit">Search</button><button type="submit" formaction="/register/export" data-export>Export Excel</button>
@@ -1892,9 +1914,9 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                           for key in ("history", "camera", *VEHICLE_COLUMNS))
         toolbar = f'<div class="toolbar">{controls}<fieldset><legend>Columns</legend>{toggles}</fieldset></div>'
         activity = render_stats(store, time.time_ns() // 1_000_000, filters.camera, filters.zone)
-        stats = f'''<section class="register-stats" aria-labelledby="stats-heading">
-            <h2 id="stats-heading">Vehicle activity · Last 24 hours</h2>
-            <div id="register-stats-content">{activity}</div></section>'''
+        stats = f'''<details id="register-activity" class="register-stats" open aria-labelledby="stats-heading">
+            <summary id="stats-heading" title="Show or hide the 24-hour summary. Uses the selected camera; table search filters apply below.">Vehicle activity · Last 24 hours</summary>
+            <div id="register-stats-content">{activity}</div></details>'''
         return register_page(request, "Plate log", register_sign_out_form(request) + REGISTER_CONTROL + stats + toolbar +
                              '<p id="search-status" role="status"></p>' +
                              f'<div id="register-results">{render_results(filters, page)}</div>',
@@ -1924,11 +1946,12 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
 
     def render_results(filters: RegisterFilters, page: int) -> str:
         rows, total, page = store.passage_page(filters.plate, filters.camera, page, REGISTER_PAGE_SIZE,
-                                              start_ms=filters.start_ms, end_ms=filters.end_ms)
+                                              start_ms=filters.start_ms, end_ms=filters.end_ms,
+                                              registration=filters.registration)
         if not rows:
             return '<div data-register-page="1"><p class="register-live muted">Live updates</p><p role="status">No matching passages.</p></div>'
         history_days = rows[0]["history_days"]
-        history_help = help_tip("unregistered-history", "Previous unregistered passes",
+        history_help = help_tip("unregistered-history", "Previous Site Unregistered passes",
             f"Shown only for currently unregistered vehicles. Counts earlier unregistered passages for this plate across all cameras in the {history_days} days ending at this row's read time, excluding this passage. Zero means no confirmed earlier unregistered passage in that window. A dash on a registered vehicle means history is hidden. Unknown means no reliable historical classification. Counts use retained passage records; later CSV imports do not rewrite the recorded status. Hide this column using the History checkbox.")
         first = (page - 1) * REGISTER_PAGE_SIZE + 1
         last = (total + REGISTER_PAGE_SIZE - 1) // REGISTER_PAGE_SIZE
@@ -1941,7 +1964,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             link = f"/passages/{row['id']}"
             plate_text = escape(row["plate"])
             registered = "true" if row["registered"] else "false"
-            registration = "Registered" if row["registered"] else "Unregistered"
+            registration = "Site Registered" if row["registered"] else "Site Unregistered"
             photo_label = "Image expired" if row["photo_expired"] else "No image"
             photo = f'<span class="photo no-photo muted">{photo_label}</span>'
             if row["photo_id"]:
@@ -1954,9 +1977,9 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             cells = "".join(f'<td data-column="{key}">{escape(row[key]) if row[key] else "—"}</td>'
                             for key in VEHICLE_COLUMNS)
             count, unknown = row["unregistered_passes"], row["history_unknown"]
-            recorded = "Unknown" if row["registered_at_read"] is None else "Registered" if row["registered_at_read"] else "Unregistered"
+            recorded = "Unknown" if row["registered_at_read"] is None else "Site Registered" if row["registered_at_read"] else "Site Unregistered"
             if row["registered"]:
-                history_cell = '<td class="passage-history muted" data-column="history" title="Currently registered; unregistered history is hidden.">—</td>'
+                history_cell = '<td class="passage-history muted" data-column="history" title="Currently Site Registered; Site Unregistered history is hidden.">—</td>'
             else:
                 history_title = escape(f"{count} confirmed previous unregistered passages in {history_days} days before this read; this passage is excluded. "
                                        f"{unknown} earlier passages have unknown historical status.")
@@ -1964,14 +1987,14 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                                 f'<strong>{count if count or not unknown else "—"}</strong>'
                                 f'{f"<span class=history-unknown>{unknown} unknown</span>" if unknown else ""}</td>')
             result.append(f'''<tr data-registered="{registered}"><td>{photo}</td>
-                <td class="registration"><a href="{link}">{plate_text}</a><span class="registration-status" title="Current list status. At first receipt: {recorded}.">{registration}</span></td>
+                <td class="registration"><a href="{link}">{plate_text}</a><span class="registration-status" title="Current site registration. At first receipt: {recorded}.">{registration}</span></td>
                 {history_cell}<td data-column="camera">{camera_name}</td>
                 <td>{date}</td><td><time datetime="{capture.isoformat()}" title="{capture.strftime('%Z %z')}">{time}</time></td>{cells}</tr>''')
         headings = "".join(f'<th scope="col" data-column="{key}">{key.title()}</th>' for key in VEHICLE_COLUMNS)
         return f'''<div data-register-page="{page}">{top}<p id="register-summary" class="muted">{caption}</p>
             <div class="scroll"><table aria-labelledby="register-summary">
-            <thead><tr><th scope="col">Image</th><th scope="col">Reg</th>
-            <th scope="col" class="history-heading" data-column="history"><span class="history-label">Previous unregistered<span class="history-window">passes · {history_days} days</span></span> {history_help}</th>
+            <thead><tr><th scope="col">Image</th><th scope="col">Vehicle Registration</th>
+            <th scope="col" class="history-heading" data-column="history"><span class="history-label">Previous Site Unregistered<span class="history-window">passes · {history_days} days</span></span> {history_help}</th>
             <th scope="col" data-column="camera">Camera</th><th scope="col">Date</th><th scope="col">Time</th>{headings}</tr></thead>
             <tbody>{"".join(result)}</tbody></table></div>{bottom}</div>'''
 
@@ -1997,7 +2020,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             return reject("Another Excel export is being prepared. Wait a moment and try again.", busy=True)
         try:
             rows = store.export_passages(filters.plate, filters.camera, REPORT_LIMIT,
-                                         start_ms=filters.start_ms, end_ms=filters.end_ms)
+                                         start_ms=filters.start_ms, end_ms=filters.end_ms,
+                                         registration=filters.registration)
             if rows is None:
                 return reject(f"More than {REPORT_LIMIT:,} passages match. Narrow From and To and try again.")
             report = excel_report(rows, filters, filters.zone, store.image_path, include_photos=photos)

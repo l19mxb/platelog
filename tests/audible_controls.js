@@ -103,7 +103,7 @@ test('saved mute choices give two independent controls accurate action labels', 
         assert.equal(e.state(kind), 'Muted');
         assert.equal(e.channels[kind].button.textContent, 'Unmute');
         assert.equal(e.channels[kind].button.attributes['aria-pressed'], 'false');
-        assert.equal(e.channels[kind].button.attributes['aria-label'], `Unmute ${kind} vehicles`);
+        assert.equal(e.channels[kind].button.attributes['aria-label'], `Unmute Site ${kind === 'registered' ? 'Registered' : 'Unregistered'} vehicles`);
     }
     await e.click('registered');
     assert.equal(e.state('registered'), 'Sound on');

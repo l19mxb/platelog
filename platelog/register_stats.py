@@ -40,7 +40,7 @@ def render_stats(store: Store, end_ms: int, camera: str, zone: timezone | ZoneIn
     time_labels = "".join(f"<span>{value}</span>" for value in (*ticks, "Now"))
     return f'''<dl class="stats-metrics">
         <div><dt>Total vehicle passes</dt><dd data-total>{len(rows):,}</dd></div>
-        <div><dt title="Distinct plates absent from the current registered list">Unregistered vehicles</dt><dd data-unregistered>{len(unregistered):,}</dd></div>
+        <div><dt title="Distinct plates absent from the current site registration list">Site Unregistered vehicles</dt><dd data-unregistered>{len(unregistered):,}</dd></div>
         </dl>
         <div class="stats-chart"><div class="stats-y" aria-hidden="true"><span>{peak:,}</span><span>0</span></div>
         <svg viewBox="0 0 960 60" preserveAspectRatio="none" role="img"

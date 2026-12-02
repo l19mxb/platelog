@@ -155,18 +155,24 @@ COMMIT;
 """
 
 PACKET_ORDER = "capture_ms DESC, counter DESC, received_ms DESC, rowid DESC"
-PASSAGE_MATCH = """FROM passages p WHERE p.first_ms BETWEEN ? AND ?
+PASSAGE_MATCH = f"""FROM passages p WHERE p.first_ms BETWEEN ? AND ?
     AND (?='' OR p.camera=?) AND (?='' OR EXISTS (
         SELECT 1 FROM packets r WHERE r.passage_id=p.id
-        AND (r.plate_key=? OR (? AND instr(r.plate_key,?)>0))))"""
+        AND (r.plate_key=? OR (? AND instr(r.plate_key,?)>0))))
+    AND (?='' OR (?='registered')=EXISTS (
+        SELECT 1 FROM registered_plates site WHERE site.plate_key=(
+            SELECT plate_key FROM packets WHERE passage_id=p.id ORDER BY {PACKET_ORDER} LIMIT 1)))"""
 
 
-def passage_match_args(plate: str, camera: str, partial_plate: bool, start_ms: int | None, end_ms: int | None):
+def passage_match_args(plate: str, camera: str, partial_plate: bool, start_ms: int | None, end_ms: int | None,
+                       registration: str = ""):
+    if registration not in {"", "registered", "unregistered"}:
+        raise ValueError("Choose All vehicles, Site Registered or Site Unregistered.")
     key = plate_key(plate)
     if plate and not key:
         return None
     return (start_ms if start_ms is not None else 0, end_ms - 1 if end_ms is not None else 253402300799999,
-            camera, camera, key, key, partial_plate, key)
+            camera, camera, key, key, partial_plate, key, registration, registration)
 DEFAULT_REGISTER_ACCESS = {"required": False, "verifier": "", "revision": ""}
 
 
@@ -919,8 +925,9 @@ class Store:
                 **vehicle_details(packets)}
 
     def passages(self, plate: str, camera: str, limit: int, *, partial_plate: bool = False,
-                 start_ms: int | None = None, end_ms: int | None = None) -> list[dict]:
-        args = passage_match_args(plate, camera, partial_plate, start_ms, end_ms)
+                 start_ms: int | None = None, end_ms: int | None = None,
+                 registration: str = "") -> list[dict]:
+        args = passage_match_args(plate, camera, partial_plate, start_ms, end_ms, registration)
         if args is None:
             return []
         with closing(self.connect()) as db:
@@ -928,8 +935,9 @@ class Store:
             return self._matching_passages(db, args, limit)
 
     def passage_page(self, plate: str, camera: str, page: int, size: int, *,
-                     start_ms: int | None = None, end_ms: int | None = None) -> tuple[list[dict], int, int]:
-        args = passage_match_args(plate, camera, True, start_ms, end_ms)
+                     start_ms: int | None = None, end_ms: int | None = None,
+                     registration: str = "") -> tuple[list[dict], int, int]:
+        args = passage_match_args(plate, camera, True, start_ms, end_ms, registration)
         if args is None:
             return [], 0, 1
         with closing(self.connect()) as db:
@@ -961,9 +969,10 @@ class Store:
             return rows, total, page
 
     def export_passages(self, plate: str, camera: str, limit: int, *,
-                        start_ms: int | None = None, end_ms: int | None = None) -> list[dict] | None:
+                        start_ms: int | None = None, end_ms: int | None = None,
+                        registration: str = "") -> list[dict] | None:
         """Return a complete report snapshot, or None if it would exceed the limit."""
-        args = passage_match_args(plate, camera, True, start_ms, end_ms)
+        args = passage_match_args(plate, camera, True, start_ms, end_ms, registration)
         if args is None:
             return []
         with closing(self.connect()) as db:
