@@ -1,0 +1,38 @@
+{
+  "result": "Passed",
+  "date": "2026-12-02",
+  "application_commit": "69ec830e16c8f49def08361b1a268b75468998f5",
+  "tested_zip_sha256": "d870eb81100574a87875f2926ba92832e90756301a19b6cc693831d66634dcda",
+  "environment": "Offline Windows Server 2025 evaluation VM",
+  "python": "3.15.2",
+  "sqlite": "3.53.4",
+  "packaged_python_tests": 166,
+  "focused_blacklist_tests": 13,
+  "local_audible_javascript_cases": 14,
+  "browser": {
+    "path": "Computer Use browser API; actual server-rendered app",
+    "synthetic_desktop_width": 1280,
+    "synthetic_narrow_width": 390,
+    "checks": [
+      "Admin add, normalisation, edit, enable and disable",
+      "Explicit removal confirmation",
+      "No expiry date",
+      "Blacklisted row and independent Site Registered status",
+      "Registration link opens reason and vehicle photo",
+      "Contextual tooltips",
+      "No captured console warnings or errors",
+      "Deployed VM Admin page verified with empty blacklist"
+    ]
+  },
+  "deployment": {
+    "database_backup_verified": true,
+    "existing_data_and_settings_preserved": true,
+    "installed_application_matches_tested_source": true,
+    "sqlite_quick_check": "ok",
+    "guest_default_routes": 0,
+    "new_blacklist_entries": 0,
+    "existing_relay_rule": "Unchanged Log only",
+    "camera_relay_or_email_actions_sent": 0
+  },
+  "scope": "Functional regression and deployment evidence. No new full security audit, SOC 2 certification, physical relay test or hosted CI result is claimed. A documentation-only handover rebuild may carry this receipt when its program, setup and wheel bytes match the tested ZIP."
+}
