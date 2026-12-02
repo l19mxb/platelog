@@ -5,7 +5,13 @@ from html import escape
 from .admin_ui import help_tip
 
 
-DEFAULT_SETTINGS = {"registered": False, "unregistered": False}
+DEFAULT_SETTINGS = {"registered": False, "unregistered": False, "blacklisted": True}
+
+
+def effective_settings(saved: dict | None) -> dict[str, bool]:
+    saved = saved or {}
+    return {key: saved[key] if type(saved.get(key)) is bool else default
+            for key, default in DEFAULT_SETTINGS.items()}
 
 REGISTER_CONTROL = """<section id="register-audio" class="register-audio" aria-label="Vehicle sounds">
     <div class="audio-channel" data-audio-channel="registered" data-state="checking">
@@ -14,6 +20,9 @@ REGISTER_CONTROL = """<section id="register-audio" class="register-audio" aria-l
     <div class="audio-channel" data-audio-channel="unregistered" data-state="checking">
         <div><strong>Site Unregistered vehicles</strong><span data-audio-kind-status role="status">Checking...</span></div>
         <button type="button" data-audio-toggle="unregistered" aria-label="Mute Site Unregistered vehicles" aria-pressed="true" disabled>Mute</button></div>
+    <div class="audio-channel audio-blacklist" data-audio-channel="blacklisted" data-state="checking">
+        <div><strong>Blacklisted vehicles</strong><span data-audio-kind-status role="status">Checking...</span></div>
+        <span class="audio-admin-only">Admin only · no operator mute</span></div>
     <p class="audio-note" data-audio-preference-note>Mute choices are remembered for this browser tab.</p>
     <button type="button" class="audio-resume" data-resume-audio hidden>Resume sound</button>
     <span class="audio-feedback" data-audio-status role="status">Checking sound settings.</span></section>"""
@@ -22,27 +31,34 @@ REGISTER_CONTROL = """<section id="register-audio" class="register-audio" aria-l
 def settings_form(csrf: str, settings: dict) -> str:
     known = " checked" if settings["registered"] else ""
     unknown = " checked" if settings["unregistered"] else ""
+    blacklisted = " checked" if settings["blacklisted"] else ""
     registered_help = help_tip("sound-registered", "Site Registered vehicle sound", "A soft success chime for a fresh read that matches the current site registration list. The plate log's camera filter applies.")
     unregistered_help = help_tip("sound-unregistered", "Site Unregistered vehicle sound", "A sharper four-pulse alert for a fresh read absent from the current site registration list. An empty registered list, hidden tab or duplicate replay will not sound.")
+    blacklist_help = help_tip("sound-blacklisted", "Blacklisted vehicle sound", "A distinct urgent triple-beep, enabled by default. Takes priority over either normal vehicle chime and works without a registration CSV. Operators cannot mute it from Plate log. The selected camera filter applies; the browser needs sound permission and a visible tab.")
     return f"""<section id="audible-alerts"><h3>Vehicle sounds</h3>
         <form class="form-grid" method="post" action="/admin/audible-alerts">
         <input type="hidden" name="csrf" value="{escape(csrf)}">
+        <input type="hidden" name="sound_version" value="2">
         <div class="enable field-wide"><label class="enable"><input type="checkbox" name="registered" value="yes"{known}> Site Registered vehicle · success chime</label>{registered_help}</div>
         <div class="enable field-wide"><label class="enable"><input type="checkbox" name="unregistered" value="yes"{unknown}> Site Unregistered vehicle · alert chime</label>{unregistered_help}</div>
+        <div class="enable field-wide"><label class="enable"><input type="checkbox" name="blacklisted" value="yes"{blacklisted}> Blacklisted vehicle · urgent triple-beep</label>{blacklist_help}</div>
         <div class="form-actions"><button type="submit">Save sounds</button></div></form>
         <div class="sound-tests"><button type="button" data-test-audio="registered">Test success sound</button>
         <button type="button" data-test-audio="unregistered">Test alert sound</button>
+        <button type="button" data-test-audio="blacklisted">Test blacklist sound</button>
         <span data-audio-test-status role="status"></span></div>
         <p>The Plate log defaults both sounds to unmuted. Each tab remembers its mute choices across refresh.
+        Blacklist alerts have no operator mute control; only Admin can disable them.
         Use Resume sound if the browser requires a click. Sounds play while the tab is visible.</p></section>"""
 
 
 JS = """
 (() => {
     let audio;
-    const kinds = ['registered', 'unregistered'];
-    const active = { registered: true, unregistered: true };
-    const kindVersion = { registered: 0, unregistered: 0 };
+    const mutableKinds = ['registered', 'unregistered'];
+    const kinds = [...mutableKinds, 'blacklisted'];
+    const active = { registered: true, unregistered: true, blacklisted: true };
+    const kindVersion = { registered: 0, unregistered: 0, blacklisted: 0 };
     const after = {};
     let settings;
     let hasList = false;
@@ -81,21 +97,23 @@ JS = """
 
     function chime(kind, offset = 0) {
         const success = kind === 'registered';
-        const notes = success ? [660, 880] : [880, 1320, 880, 1320];
+        const blacklist = kind === 'blacklisted';
+        const notes = blacklist ? [1046, 784, 1046] : success ? [660, 880] : [880, 1320, 880, 1320];
         const begins = audio.currentTime + 0.02 + offset;
         notes.forEach((frequency, index) => {
-            const at = begins + index * (success ? 0.16 : 0.125);
+            const at = begins + index * (blacklist ? 0.30 : success ? 0.16 : 0.125);
             const oscillator = audio.createOscillator();
             const gain = audio.createGain();
             oscillator.type = success ? 'sine' : 'square';
             oscillator.frequency.value = frequency;
             gain.gain.setValueAtTime(0, at);
-            gain.gain.linearRampToValueAtTime(success ? 0.18 : 0.16, at + (success ? 0.015 : 0.006));
-            gain.gain.exponentialRampToValueAtTime(0.001, at + (success ? 0.14 : 0.10));
+            gain.gain.linearRampToValueAtTime(blacklist ? 0.17 : success ? 0.18 : 0.16, at + (success ? 0.015 : 0.006));
+            if (blacklist) gain.gain.setValueAtTime(0.17, at + 0.12);
+            gain.gain.exponentialRampToValueAtTime(0.001, at + (blacklist ? 0.21 : success ? 0.14 : 0.10));
             oscillator.connect(gain);
             gain.connect(audio.destination);
             oscillator.start(at);
-            oscillator.stop(at + (success ? 0.15 : 0.11));
+            oscillator.stop(at + (blacklist ? 0.23 : success ? 0.15 : 0.11));
             playing.set(oscillator, kind);
             oscillator.onended = () => { playing.delete(oscillator); oscillator.disconnect(); gain.disconnect(); };
         });
@@ -107,7 +125,8 @@ JS = """
             try {
                 await enableAudio();
                 chime(test.dataset.testAudio);
-                feedback.textContent = test.dataset.testAudio === 'registered' ? 'Success sound played.' : 'Alert sound played.';
+                feedback.textContent = test.dataset.testAudio === 'blacklisted' ? 'Blacklist triple-beep played.' :
+                    test.dataset.testAudio === 'registered' ? 'Success sound played.' : 'Alert sound played.';
             } catch (error) {
                 feedback.textContent = error.message;
             }
@@ -120,12 +139,13 @@ JS = """
         const value = window.sessionStorage.getItem(preferenceKey);
         try { saved = JSON.parse(value); } catch { /* Ignore a corrupt old preference. */ }
         if (saved?.version === 1) {
-            for (const kind of kinds) if (typeof saved[kind] === 'boolean') active[kind] = saved[kind];
+            for (const kind of mutableKinds) if (typeof saved[kind] === 'boolean') active[kind] = saved[kind];
         }
     } catch { storageAvailable = false; }
 
     function remember() {
-        try { window.sessionStorage.setItem(preferenceKey, JSON.stringify({ version: 1, ...active })); }
+        try { window.sessionStorage.setItem(preferenceKey, JSON.stringify({ version: 1,
+            registered: active.registered, unregistered: active.unregistered })); }
         catch { storageAvailable = false; }
     }
 
@@ -152,12 +172,13 @@ JS = """
             else if (active[kind]) {
                 if (document.hidden) { state = 'paused'; text = 'Paused - tab hidden'; }
                 else if (connection !== 'ready') { state = 'paused'; text = 'Paused - disconnected'; }
-                else if (!hasList) { state = 'paused'; text = 'Waiting for vehicle list'; }
+                else if (!hasList && kind !== 'blacklisted') { state = 'paused'; text = 'Waiting for vehicle list'; }
                 else if (audio?.state !== 'running') { state = 'paused'; text = 'Unmuted - click Resume sound'; }
                 else { state = 'on'; text = 'Sound on'; }
             }
             channel.row.dataset.state = state;
             if (channel.status.textContent !== text) channel.status.textContent = text;
+            if (kind === 'blacklisted') continue;
             channel.button.textContent = active[kind] ? 'Mute' : 'Unmute';
             const siteLabel = kind === 'registered' ? 'Site Registered' : 'Site Unregistered';
             channel.button.setAttribute('aria-label', (active[kind] ? 'Mute ' : 'Unmute ') + siteLabel + ' vehicles');
@@ -228,7 +249,7 @@ JS = """
 
     resume.addEventListener('click', resumePlayback);
 
-    for (const kind of kinds) {
+    for (const kind of mutableKinds) {
         channels[kind].button.addEventListener('click', () => {
             if (active[kind]) {
                 mute(kind);
@@ -260,8 +281,14 @@ JS = """
             if (!response.ok) throw new Error('Sign in or check the connection to resume sound.');
             const result = await response.json();
             if (version !== generation || document.hidden) return;
-            settings = { registered: result.settings.registered === true, unregistered: result.settings.unregistered === true };
+            settings = { registered: result.settings.registered === true, unregistered: result.settings.unregistered === true,
+                blacklisted: result.settings.blacklisted === true };
+            const previousList = hasList;
             hasList = result.has_registered_list === true;
+            if (previousList !== hasList) for (const kind of mutableKinds) {
+                after[kind] = result.server_ms;
+                stopChimes(kind);
+            }
             connection = 'ready';
             const changed = settingsKey !== JSON.stringify(settings);
             settingsKey = JSON.stringify(settings);
@@ -286,7 +313,7 @@ JS = """
                 status.textContent = 'Sound is unmuted. If audio is waiting for the browser, click Resume sound.';
                 return;
             }
-            if (!hasList) {
+            if (!hasList && !settings.blacklisted) {
                 started = result.server_ms;
                 reconnecting = true;
                 status.textContent = 'Load a registered vehicle list to use sound.';
@@ -299,7 +326,8 @@ JS = """
                 for (const kind of kinds) {
                     if (active[kind] && versions[kind] === kindVersion[kind]) after[kind] = result.server_ms;
                 }
-                status.textContent = 'Sound ready for new reads. Each vehicle sound has its own mute control.';
+                status.textContent = settings.blacklisted ? 'Sound ready. Blacklist alerts are controlled in Admin only.' :
+                    'Sound ready for new reads. Each ordinary vehicle sound has its own mute control.';
             } else {
                 // A newly unmuted category starts at a fresh server timestamp;
                 // it cannot replay reads accumulated while it was muted.
@@ -307,16 +335,23 @@ JS = """
                     if (active[kind] && after[kind] === undefined && versions[kind] === kindVersion[kind]) after[kind] = result.server_ms;
                 }
                 for (const [id, received] of heard) {
-                    if (received < result.server_ms - 60000) heard.delete(id);
+                    if (received.at < result.server_ms - 60000) heard.delete(id);
                 }
-                const fresh = result.events.filter(event => !heard.has(event.id));
-                fresh.forEach(event => heard.set(event.id, event.received_ms));
+                // A late OCR correction may upgrade an already-chimed passage
+                // to blacklisted once. Never follow a blacklist alert with a success chime.
+                const fresh = result.events.filter(event => kinds.includes(event.kind) &&
+                    (!heard.has(event.id) || event.kind === 'blacklisted' && heard.get(event.id).kind !== 'blacklisted'));
+                fresh.forEach(event => heard.set(event.id, {at:event.received_ms,kind:event.kind}));
                 const audible = fresh.filter(event => active[event.kind] && settings[event.kind] &&
+                    (hasList || event.kind === 'blacklisted') &&
                     versions[event.kind] === kindVersion[event.kind] && event.received_ms > after[event.kind]);
-                audible.forEach((event, index) => chime(event.kind, index * 0.55));
+                audible.sort((a,b) => Number(b.kind === 'blacklisted') - Number(a.kind === 'blacklisted'));
+                let offset = 0;
+                audible.forEach(event => { chime(event.kind, offset); offset += event.kind === 'blacklisted' ? 0.95 : 0.55; });
                 if (audible.length) {
                     const last = audible[audible.length - 1];
-                    status.textContent = last.kind === 'registered' ? 'Site Registered vehicle · success sound played.' : 'Site Unregistered vehicle · alert sound played.';
+                    status.textContent = audible.some(event => event.kind === 'blacklisted') ? 'Blacklisted vehicle · urgent triple-beep played.' :
+                        last.kind === 'registered' ? 'Site Registered vehicle · success sound played.' : 'Site Unregistered vehicle · alert sound played.';
                 }
             }
             reconnecting = false;

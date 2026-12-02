@@ -17,7 +17,7 @@ class Element {
     async click() { assert.equal(this.disabled, false); await this.handlers.click(); await flush(); }
 }
 const storageKey = 'platelog.vehicle-sounds.v1';
-async function setup({ allowed = { registered: true, unregistered: true }, supported = true,
+async function setup({ allowed = { registered: true, unregistered: true, blacklisted: false }, supported = true,
     preferences = { registered: false, unregistered: false }, storage = new Map(), autoplayBlocked = false,
     storageBlocked = false } = {}) {
     const env = { requests: [], oscillators: [], now: 0, payload: {
@@ -30,8 +30,8 @@ async function setup({ allowed = { registered: true, unregistered: true }, suppo
     const control = new Element(), feedback = new Element(), camera = new Element(), clear = new Element();
     const resume = new Element(), preferenceNote = new Element();
     camera.value = '';
-    const channels = Object.fromEntries(['registered', 'unregistered'].map(kind => [kind,
-        { row: new Element(), button: new Element(), status: new Element() }]));
+    const channels = Object.fromEntries(['registered', 'unregistered', 'blacklisted'].map(kind => [kind,
+        { row: new Element(), button: kind === 'blacklisted' ? null : new Element(), status: new Element() }]));
     control.querySelector = selector => {
         if (selector === '[data-audio-status]') return feedback;
         if (selector === '[data-resume-audio]') return resume;
@@ -302,6 +302,105 @@ test('a poll already in flight cannot play pre-unmute reads for the new category
     assert.equal(e.oscillators.length, 2);
     await e.tick({ server_ms: 115000, events: [event('u3', 'unregistered', 111000)] });
     assert.equal(e.oscillators.length, 6);
+});
+
+test('blacklist alerts work with both operator channels muted and no blacklist button', async () => {
+    const e = await setup({ allowed: { registered:true, unregistered:true, blacklisted:true } });
+    assert.equal(e.state('registered'),'Muted');
+    assert.equal(e.state('unregistered'),'Muted');
+    assert.equal(e.state('blacklisted'),'Sound on');
+    assert.equal(e.channels.blacklisted.button,null);
+    await e.tick({server_ms:105000,events:[event('black1','blacklisted',101000),event('r1','registered',101001)]});
+    assert.equal(e.oscillators.length,3);
+    assert.deepEqual(e.oscillators.map(x=>x.frequency.value),[1046,784,1046]);
+    assert(e.oscillators.every(x=>x.type==='square'));
+});
+
+test('muting both normal channels cannot stop a playing or subsequent blacklist tone', async () => {
+    const e = await setup({ preferences:null, allowed:{registered:true,unregistered:true,blacklisted:true} });
+    await e.tick({server_ms:105000,events:[event('r1','registered',101000),event('b1','blacklisted',101001),event('u1','unregistered',101002)]});
+    assert.equal(e.oscillators.length,9);
+    assert.deepEqual(e.oscillators.slice(0,3).map(x=>x.frequency.value),[1046,784,1046]);
+    await e.click('registered');await e.click('unregistered');
+    assert.equal(e.audio.state,'running');
+    assert.equal(e.state('blacklisted'),'Sound on');
+    assert(e.oscillators.slice(0,3).every(x=>x.stops.length===1));
+    await e.tick({server_ms:110000,events:[event('b2','blacklisted',106000),event('r2','registered',106001)]});
+    assert.equal(e.oscillators.length,12);
+});
+
+test('saved or forged blacklist mute preferences cannot alter the Admin-only channel', async () => {
+    const e = await setup({preferences:{registered:false,unregistered:false,blacklisted:false},
+        allowed:{registered:true,unregistered:true,blacklisted:true}});
+    assert.equal(e.state('blacklisted'),'Sound on');
+    await e.click('registered');
+    const saved=JSON.parse(e.storage.get(storageKey));
+    assert(!Object.hasOwn(saved,'blacklisted'));
+    await e.tick({server_ms:105000,events:[event('b1','blacklisted',101000)]});
+    assert.equal(e.oscillators.length,3);
+});
+
+test('blacklist sound works without a CSV, and only Admin can disable or re-enable it', async () => {
+    const e=await setup({allowed:{registered:false,unregistered:false,blacklisted:true}});
+    await e.tick({has_registered_list:false,server_ms:105000,events:[event('b1','blacklisted',101000)]});
+    assert.equal(e.oscillators.length,3);
+    assert.equal(e.state('blacklisted'),'Sound on');
+    await e.tick({server_ms:110000,settings:{registered:false,unregistered:false,blacklisted:false}});
+    assert.equal(e.audio.state,'suspended');
+    assert.equal(e.state('blacklisted'),'Disabled in Admin');
+    await e.tick({server_ms:115000,settings:{registered:false,unregistered:false,blacklisted:true},events:[event('b2','blacklisted',111000)]});
+    assert.equal(e.oscillators.length,3,'Admin re-enable must not replay a backlog');
+    await e.tick({server_ms:120000,events:[event('b3','blacklisted',116000)]});
+    assert.equal(e.oscillators.length,6);
+});
+
+test('a late OCR correction upgrades a normal chime to blacklist once, without a success downgrade', async () => {
+    const e=await setup({preferences:null,allowed:{registered:true,unregistered:true,blacklisted:true}});
+    await e.tick({server_ms:105000,events:[event('pass1','unregistered',101000)]});
+    assert.equal(e.oscillators.length,4);
+    await e.tick({server_ms:110000,events:[event('pass1','blacklisted',101000)]});
+    assert.equal(e.oscillators.length,7);
+    await e.tick({server_ms:115000,events:[event('pass1','blacklisted',101000)]});
+    await e.tick({server_ms:120000,events:[event('pass1','registered',101000)]});
+    assert.equal(e.oscillators.length,7);
+});
+
+test('blacklist respects browser playback permission and hidden-tab baseline without backlog', async () => {
+    const e=await setup({autoplayBlocked:true,allowed:{registered:false,unregistered:false,blacklisted:true}});
+    assert.equal(e.state('blacklisted'),'Unmuted - click Resume sound');
+    assert.equal(e.resume.hidden,false);
+    await e.resumeClick();
+    await e.tick({server_ms:105000,events:[event('b1','blacklisted',101000)]});
+    assert.equal(e.oscillators.length,3);
+    e.document.hidden=true;e.document.handlers.visibilitychange();await flush();
+    assert.equal(e.state('blacklisted'),'Paused - tab hidden');
+    e.payload={...e.payload,server_ms:110000,events:[event('b2','blacklisted',106000)]};
+    e.document.hidden=false;e.document.handlers.visibilitychange();await flush();
+    assert.equal(e.oscillators.length,3);
+    assert.equal(e.state('blacklisted'),'Unmuted - click Resume sound');
+    await e.resumeClick();
+    await e.tick({server_ms:115000,events:[event('b3','blacklisted',111000)]});
+    assert.equal(e.oscillators.length,6);
+});
+
+test('Admin changing ordinary sound settings cannot disable the blacklist channel', async () => {
+    const e=await setup({preferences:null,allowed:{registered:true,unregistered:true,blacklisted:true}});
+    await e.tick({server_ms:105000,settings:{registered:false,unregistered:false,blacklisted:true}});
+    assert.equal(e.state('blacklisted'),'Sound on');
+    assert.equal(e.audio.state,'running');
+    await e.tick({server_ms:110000,events:[event('b1','blacklisted',106000)]});
+    assert.equal(e.oscillators.length,3);
+});
+
+test('an allowed browser resumes blacklist audio after visibility changes without replay', async () => {
+    const e=await setup({allowed:{registered:false,unregistered:false,blacklisted:true}});
+    e.document.hidden=true;e.document.handlers.visibilitychange();await flush();
+    e.payload={...e.payload,server_ms:110000,events:[event('old','blacklisted',106000)]};
+    e.document.hidden=false;e.document.handlers.visibilitychange();await flush();
+    assert.equal(e.state('blacklisted'),'Sound on');
+    assert.equal(e.oscillators.length,0);
+    await e.tick({server_ms:115000,events:[event('fresh','blacklisted',111000)]});
+    assert.equal(e.oscillators.length,3);
 });
 
 (async () => {

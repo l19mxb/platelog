@@ -10,7 +10,9 @@ The design sections below retain proposals for later work, including individual 
 
 Admin maintains an independent `blacklisted_plates` table: stable entry ID, canonical plate key (unique), display registration, plain-text reason, enabled flag and optimistic edit revision. There is no expiry date. CSV replacement and passage retention leave it intact. SQLite database backups retain it.
 
-The main page and passage details match the latest effective OCR against the current enabled list. A match adds a highlighted row, Blacklisted badge and operator-visible reason in details, independently of site registration. There is no historical blacklist snapshot, automatic gate denial or new device/sound action. Reasons do not appear in report formats or diagnostics ZIPs.
+The main page and passage details match the latest effective OCR against the current enabled list. A match adds a highlighted row, Blacklisted badge and operator-visible reason in details, independently of site registration. Fresh settled reads have a distinct triple-beep, enabled by default and controlled only by Admin. The operator mute controls cannot disable this category; a registration CSV is not needed. A blacklist alert takes priority over the normal vehicle chime. Browser playback permission, visibility, deduplication, stale-capture checks and the selected camera filter still apply. A late OCR upgrade to blacklisted can alert once without replaying the normal chime.
+
+There is no historical blacklist snapshot or automatic gate denial. Existing VAPIX/SMTP rules and report formats are unchanged. Reasons do not appear in diagnostics ZIPs. Legacy two-channel sound settings and cached Admin forms preserve the new blacklist default; only the new Admin checkbox changes it.
 
 All mutations use the existing administrator session, same-origin and CSRF checks. Changes and audit records commit together; stale edits/actions fail without overwriting newer work. Removal requires explicit confirmation. Registrations and reasons are validated and HTML-escaped. The list is bounded to 1,000 manual entries. Existing staff access settings govern viewing; administrator access governs changes.
 

@@ -255,3 +255,27 @@ class BlacklistAdminTests(unittest.IsolatedAsyncioTestCase):
         entry = self.store.blacklist_entries()[0]
         await self.post(action='save', id=entry['id'], revision=entry['revision'], plate='ABC123', reason='', enabled='yes')
         self.assertIn(b'No reason provided. Contact an administrator', (await request(self.app, 'GET', '/passages/' + passage))[2])
+
+    async def test_only_admin_can_change_blacklist_audio_and_legacy_forms_preserve_it(self):
+        fields = {'csrf':self.csrf,'sound_version':'2','registered':'yes','unregistered':'yes'}
+        self.assertEqual((await request(self.app,'POST','/admin/audible-alerts',fields=fields))[0],403)
+        self.assertEqual((await request(self.app,'POST','/admin/audible-alerts',fields={**fields,'csrf':'wrong'},cookie=self.cookie))[0],403)
+        self.assertTrue(self.store.audible_settings()['blacklisted'])
+        self.assertEqual((await request(self.app,'POST','/admin/audible-alerts',fields=fields,cookie=self.cookie))[0],303)
+        self.assertFalse(self.store.audible_settings()['blacklisted'])
+        self.assertEqual((await request(self.app,'POST','/admin/audible-alerts',fields={'csrf':self.csrf,'registered':'yes'},cookie=self.cookie))[0],303)
+        self.assertFalse(self.store.audible_settings()['blacklisted'], 'Old cached forms must preserve the new setting')
+        self.assertEqual((await request(self.app,'POST','/admin/audible-alerts',fields={**fields,'blacklisted':'yes'},cookie=self.cookie))[0],303)
+        self.assertTrue(self.store.audible_settings()['blacklisted'])
+
+    async def test_main_page_has_status_but_no_blacklist_mute_control(self):
+        _,_,body=await request(self.app,'GET','/')
+        self.assertIn(b'data-audio-channel="blacklisted"',body)
+        self.assertIn(b'Admin only',body)
+        self.assertNotIn(b'data-audio-toggle="blacklisted"',body)
+        self.assertNotIn(b'name="blacklisted"',body)
+        _,_,admin=await request(self.app,'GET','/admin?section=audible-alerts',cookie=self.cookie)
+        self.assertIn(b'name="blacklisted" value="yes" checked',admin)
+        self.assertIn(b'data-test-audio="blacklisted"',admin)
+        await request(self.app,'GET','/register/audible-alerts?blacklisted=false&muted=true')
+        self.assertTrue(self.store.audible_settings()['blacklisted'])

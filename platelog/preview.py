@@ -92,6 +92,10 @@ header { margin-bottom: 28px; } header p, .muted, caption { color: #4b5d70; }
 .audio-channel[data-state="on"] { border-color: #37815a; background: #f3faf5; }
 .audio-channel[data-state="on"] [data-audio-kind-status] { color: #17613a; }
 .audio-channel[data-state="paused"] [data-audio-kind-status] { color: #805400; }
+.audio-blacklist { grid-column:1/-1; }
+.audio-blacklist[data-state="on"] { border-color:#b64239; background:#fff0ed; }
+.audio-blacklist[data-state="on"] [data-audio-kind-status] { color:#8b211b; }
+.audio-admin-only { color:#4b5d70; font-size:.8125rem; text-align:right; }
 .audio-note, .audio-feedback { grid-column: 1/-1; margin: 0; font-size: .8125rem; color: #4b5d70; }
 .audio-resume { grid-column: 1/-1; justify-self: start; }
 .audio-resume[hidden] { display: none; }
@@ -1521,9 +1525,11 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
     @app.post("/admin/audible-alerts")
     async def save_audible_alerts(request: Request):
         csrf, fields = await authorized_form(request)
-        if any(fields.get(key, "") not in {"", "yes"} for key in ("registered", "unregistered")):
+        if any(fields.get(key, "") not in {"", "yes"} for key in ("registered", "unregistered", "blacklisted")):
             return dashboard(csrf, "Choose which vehicle sounds to enable.", 400, section="audible-alerts")
         settings = {key: fields.get(key) == "yes" for key in ("registered", "unregistered")}
+        # A previously opened two-channel form must not silently disable the new alert.
+        settings["blacklisted"] = fields.get("blacklisted") == "yes" if fields.get("sound_version") == "2" else store.audible_settings()["blacklisted"]
         await run_in_threadpool(store.set_setting, "audible_alerts", json.dumps(settings), "Audible alert settings saved")
         return RedirectResponse("/admin?sounds_saved=true#audible-alerts", status_code=303)
 

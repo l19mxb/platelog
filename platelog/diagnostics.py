@@ -402,8 +402,8 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
             if isinstance(attempt, dict):
                 config["latest_refresh"].update({key: attempt[key] for key in ("added", "removed", "total") if type(attempt.get(key)) is int})
             sounds = saved.get("audible_alerts", {})
-            config["audible_alerts"] = {key: sounds[key] for key in ("registered", "unregistered")
-                                        if isinstance(sounds, dict) and type(sounds.get(key)) is bool}
+            config["audible_alerts"] = {key: sounds[key] if isinstance(sounds, dict) and type(sounds.get(key)) is bool else default
+                                        for key, default in {"registered":False, "unregistered":False, "blacklisted":True}.items()}
             config["cameras"] = []
             config["tester"] = {"built_in": True, "enabled": True, "alarm_actions": False,
                                 "paired": (directory / "tester-credentials.json").is_file()}

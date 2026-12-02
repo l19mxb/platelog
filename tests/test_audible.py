@@ -42,13 +42,13 @@ class AudibleTests(unittest.TestCase):
         return self.store.audible_events(since, camera, now_ms=at)["events"]
 
     def test_defaults_and_saved_settings_survive_restart(self):
-        self.assertEqual(self.store.audible_settings(), {"registered": False, "unregistered": False})
+        self.assertEqual(self.store.audible_settings(), {"registered": False, "unregistered": False, "blacklisted": True})
         self.register()
         self.event("L19MXB", 1)
         self.assertEqual(self.events(), [])
         self.configure(registered=False)
         reopened = Store(self.data)
-        self.assertEqual(reopened.audible_settings(), {"registered": False, "unregistered": True})
+        self.assertEqual(reopened.audible_settings(), {"registered": False, "unregistered": True, "blacklisted": True})
         self.assertEqual(reopened.alarm_overview(), ([], []))
 
     def test_fresh_reads_and_selected_camera_use_current_plate_status(self):
@@ -95,3 +95,48 @@ class AudibleTests(unittest.TestCase):
             db.execute("UPDATE passages SET review=1 WHERE id=?", (ambiguous["passage_id"],))
         ids = {row["id"] for row in self.events()}
         self.assertTrue(ids.isdisjoint({stale["passage_id"], future["passage_id"], ambiguous["passage_id"]}))
+
+    def test_blacklist_defaults_on_for_legacy_settings_and_overrides_success(self):
+        self.register()
+        self.configure()
+        self.store.save_blacklist_entry('L19MXB', 'Contact security.', True)
+        saved = self.event('L19-MXB', 1)
+        self.assertEqual(self.events(), [{'id': saved['passage_id'], 'received_ms': NOW, 'kind': 'blacklisted'}])
+        self.assertTrue(Store(self.data).audible_settings()['blacklisted'])
+        self.assertEqual(self.store.alarm_overview(), ([], []))
+
+    def test_blacklist_works_without_a_csv_or_ordinary_sound_settings(self):
+        self.configure(registered=False, unregistered=False)
+        self.store.save_blacklist_entry('ALERT1', 'Call the supervisor.', True)
+        expected = self.event('ALERT1', 1)
+        self.event('OTHER2', 2)
+        response = self.store.audible_events(NOW - 1, now_ms=NOW + 2500)
+        self.assertFalse(response['has_registered_list'])
+        self.assertEqual(response['events'], [{'id': expected['passage_id'], 'received_ms': NOW, 'kind': 'blacklisted'}])
+
+    def test_admin_disabling_the_alert_never_substitutes_a_success_chime(self):
+        self.register()
+        identity = self.store.save_blacklist_entry('L19MXB', 'Contact security.', True)
+        self.event('L19MXB', 1)
+        self.store.set_setting('audible_alerts', json.dumps({'registered': True, 'unregistered': True, 'blacklisted': False}), 'Synthetic sound settings')
+        self.assertEqual(self.events(), [])
+        entry = next(row for row in self.store.blacklist_entries() if row['id'] == identity)
+        self.store.change_blacklist_entry(identity, entry['revision'], 'disable')
+        self.assertEqual(self.events()[0]['kind'], 'registered')
+
+    def test_blacklist_corrections_duplicates_age_and_camera_scope_remain_guarded(self):
+        self.store.save_blacklist_entry('ALERT1', 'Contact security.', True)
+        first = self.event('MISREAD', 1, track='one')
+        self.event('ALERT1', 2, at=NOW + 800, track='one', state='update')
+        self.assertEqual(self.events(at=NOW + 2799), [])
+        self.assertEqual(self.events(at=NOW + 2800), [{'id': first['passage_id'], 'received_ms': NOW, 'kind': 'blacklisted'}])
+        self.assertTrue(self.event('ALERT1', 2, at=NOW + 1000, capture=NOW + 800, track='one', state='update')['duplicate'])
+        self.assertEqual(len(self.events(at=NOW + 2800)), 1)
+        self.assertEqual(self.events(camera='exit', at=NOW + 2800), [])
+        self.assertEqual(self.events(since=None), [])
+        self.event('ALERT1', 3, capture=NOW - 120_000)
+        self.event('ALERT1', 4, capture=NOW + 10_000)
+        ambiguous = self.event('ALERT1', 5)
+        with closing(self.store.connect()) as db, db:
+            db.execute('UPDATE passages SET review=1 WHERE id=?', (ambiguous['passage_id'],))
+        self.assertEqual(len(self.events(at=NOW + 2800)), 1)

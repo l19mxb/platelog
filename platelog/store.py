@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .alarms import ALL_CAMERAS, MAX_LIVE_AGE_MS, MAX_LIVE_FUTURE_MS, SETTLE_MS, AlarmRule
-from .audible import DEFAULT_SETTINGS as DEFAULT_SOUNDS
+from .audible import effective_settings as effective_sounds
 from .axis import Event, plate_key
 from .blacklist import BlacklistChanged, MAX_ENTRIES as BLACKLIST_LIMIT, validate_entry
 from .email_alerts import DEFAULT_SMTP, DEFAULT_SUBJECT, parse_smtp_settings, smtp_ready
@@ -584,20 +584,22 @@ class Store:
 
     def audible_settings(self) -> dict[str, bool]:
         saved = self.setting("audible_alerts")
-        return json.loads(saved) if saved else DEFAULT_SOUNDS.copy()
+        return effective_sounds(json.loads(saved) if saved else None)
 
     def audible_events(self, since: int | None, camera: str = "", *, now_ms: int | None = None) -> dict:
         now = time.time_ns() // 1_000_000 if now_ms is None else now_ms
         with closing(self.connect()) as db:
             db.execute("BEGIN")
             saved = db.execute("SELECT value FROM settings WHERE name='audible_alerts'").fetchone()
-            settings = json.loads(saved[0]) if saved else DEFAULT_SOUNDS.copy()
+            settings = effective_sounds(json.loads(saved[0]) if saved else None)
             has_list = db.execute("SELECT 1 FROM registered_plates LIMIT 1").fetchone() is not None
             rows = []
-            if since is not None and has_list and any(settings.values()):
+            if since is not None and any(settings.values()):
                 rows = db.execute(f"""SELECT p.id,
                     (SELECT min(received_ms) FROM packets WHERE passage_id=p.id) AS first_received,
-                    CASE WHEN EXISTS (SELECT 1 FROM registered_plates WHERE plate_key=latest.plate_key)
+                    CASE WHEN EXISTS (SELECT 1 FROM blacklisted_plates WHERE plate_key=latest.plate_key AND enabled=1)
+                         THEN 'blacklisted'
+                         WHEN EXISTS (SELECT 1 FROM registered_plates WHERE plate_key=latest.plate_key)
                          THEN 'registered' ELSE 'unregistered' END AS kind
                     FROM passages p JOIN packets latest ON latest.id=(
                         SELECT id FROM packets WHERE passage_id=p.id ORDER BY {PACKET_ORDER} LIMIT 1)
@@ -610,7 +612,7 @@ class Store:
                      now - MAX_LIVE_AGE_MS, now + MAX_LIVE_FUTURE_MS, camera, camera,
                      max(since, now - MAX_LIVE_AGE_MS), now, now - SETTLE_MS)).fetchall()
         events = [{"id": row["id"], "received_ms": row["first_received"], "kind": row["kind"]}
-                  for row in reversed(rows) if settings[row["kind"]]]
+                  for row in reversed(rows) if settings[row["kind"]] and (has_list or row["kind"] == "blacklisted")]
         return {"server_ms": now, "settings": settings, "has_registered_list": has_list, "events": events}
 
     def registration_import(self, plates: dict[str, str], replace: bool,
