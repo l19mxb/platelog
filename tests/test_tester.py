@@ -223,15 +223,23 @@ class TesterAdminTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.camera(TESTER_CAMERA)['mode'], 'basic')
 
     async def test_only_admin_download_includes_the_current_registered_sample(self):
-        plates = {'known1': 'KNOWN1', 'known2': 'KNOWN2'}
-        review = self.store.registration_import(plates, True)
-        self.store.registration_import(plates, True, review['revision'])
+        from platelog.vehicle_import import parse_plate_import
+        imported=parse_plate_import(b'Cardholder Name,PSF #,Vehicle,Cardholder Authorised\nActive Private Example,001,KNOWN1,Yes\nActive Private Two,002,KNOWN2,Yes\nFormer Private Example,003,FORMER1,No\n','csv')
+        plates=imported.plates
+        review = self.store.registration_import(plates, True, imported=imported)
+        self.store.registration_import(plates, True, review['revision'], imported=imported)
         self.assertEqual((await request(self.app, 'POST', '/admin/tester/download', fields={'csrf': self.csrf}))[0], 403)
         self.assertEqual((await request(self.app, 'POST', '/admin/tester/download', fields={'csrf': 'wrong'}, cookie=self.cookie))[0], 403)
         status, headers, body = await request(self.app, 'POST', '/admin/tester/download', fields={'csrf': self.csrf}, cookie=self.cookie)
         self.assertEqual(status, 200)
         self.assertEqual(headers[b'cache-control'], b'no-store')
         with ZipFile(io.BytesIO(body)) as archive:
-            sample = json.loads(archive.read(CONNECTION_FILE))['registered_sample']
+            pairing=json.loads(archive.read(CONNECTION_FILE))
+            sample = pairing['registered_sample']
             self.assertEqual(sample['total'], 2)
             self.assertEqual(set(sample['plates']), {'KNOWN1', 'KNOWN2'})
+            self.assertEqual(pairing['offboarded_sample'],{'total':1,'plates':['FORMER1']})
+            self.assertEqual(len(pairing['unregistered_sample']['plates']),100)
+            self.assertFalse(set(pairing['unregistered_sample']['plates'])&{'KNOWN1','KNOWN2','FORMER1'})
+            self.assertNotIn(b'Private Example',archive.read(CONNECTION_FILE))
+            self.assertNotIn('cardholders',pairing)

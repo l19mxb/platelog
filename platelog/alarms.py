@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from .store import Store
 
 ALARM_MODES = {"off": "Off", "log": "Log only", "live": "Live"}
-ALARM_TRIGGERS = {"registered": "Registered", "unregistered": "Unregistered"}
+ALARM_TRIGGERS = {"registered": "Site Registered", "unregistered": "Site Unregistered", "offboarded": "Offboarded User"}
 ALARM_ACTIONS = {"vapix": "VAPIX", "smtp": "Email (SMTP)", "both": "VAPIX + Email"}
 ALL_CAMERAS = "*"
 ACTIVATE_PATH = "/axis-cgi/virtualinput/activate.cgi"
@@ -74,7 +74,7 @@ def parse_rule(fields: dict[str, str]) -> AlarmRule:
     if mode not in ALARM_MODES:
         raise ValueError("Choose Off, Log only or Live.")
     if trigger not in ALARM_TRIGGERS:
-        raise ValueError("Choose Registered or Unregistered.")
+        raise ValueError("Choose Site Registered, Site Unregistered or Offboarded User.")
     action = fields.get("action", "vapix")
     if action not in ALARM_ACTIONS:
         raise ValueError("Choose VAPIX, Email (SMTP), or VAPIX + Email.")

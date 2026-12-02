@@ -80,7 +80,7 @@ class SMTPTests(unittest.TestCase):
             self.assertEqual(client.starttls.call_args.kwargs["context"].verify_mode, ssl.CERT_REQUIRED)
             self.assertTrue(client.starttls.call_args.kwargs["context"].check_hostname)
             message = client.send_message.call_args.args[0]
-            self.assertEqual(str(message["Subject"]), "[PlateLog] Registered: L19MXB")
+            self.assertEqual(str(message["Subject"]), "[PlateLog] Site Registered: L19MXB")
             self.assertIn("Time zone: Australia/Sydney", message.get_content())
             self.assertIn("+11:00", message.get_content())
             self.assertFalse(message.is_multipart())

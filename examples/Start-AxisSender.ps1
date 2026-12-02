@@ -86,23 +86,31 @@ function Set-AxisSenderBusy([bool]$Busy) {
     $ui.Copy.Enabled=!$ui.AutoRunning;$ui.Save.Enabled=!$ui.AutoRunning
     $ui.Auto.Enabled=$ui.AutoRunning -or !$Busy
     $ui.MixRegistered.Enabled=!$locked -and $ui.RegisteredPlates.Count-gt0
+    $ui.MixOffboarded.Enabled=!$locked -and $ui.OffboardedPlates.Count-gt0
 }
 function Set-AxisSenderRandomFields {
     $u=$script:AxisSenderUi
     if($u.MixRegistered.Checked-and!$u.RegisteredPlates.Count){throw 'No registered plates are available. Import registrations in PlateLog, then download a new Tester.'}
+    if($u.MixOffboarded.Checked-and!$u.OffboardedPlates.Count){throw 'No offboarded plates are available. Import No records in PlateLog, then download a new Tester.'}
     $v=Get-AxisSenderRandomVehicle
-    while($v.Registration-eq$u.Registration.Text-or($u.MixRegistered.Checked-and$u.RegisteredPlates-contains$v.Registration)){$v=Get-AxisSenderRandomVehicle}
-    $registered=$u.MixRegistered.Checked-and$u.NextRegistered
-    if($registered){
-        $choices=@($u.RegisteredPlates|Where-Object{$_-ne$u.Registration.Text})
-        if(!$choices.Count){$choices=$u.RegisteredPlates}
+    $scenarios=@()
+    if($u.MixRegistered.Checked){$scenarios+='registered'}
+    if($u.MixOffboarded.Checked){$scenarios+='offboarded'}
+    $scenarios+='unregistered'
+    $scenario=$scenarios[$u.ScenarioIndex%$scenarios.Count]
+    $pool=@(if($scenario-eq'registered'){$u.RegisteredPlates}elseif($scenario-eq'offboarded'){$u.OffboardedPlates}else{$u.UnregisteredPlates})
+    if($pool.Count){
+        $choices=@($pool|Where-Object{$_-ne$u.Registration.Text})
+        if(!$choices.Count){$choices=@($pool)}
         $v.Registration=$choices[(Get-Random -Minimum 0 -Maximum $choices.Count)]
+    }else{
+        while($v.Registration-eq$u.Registration.Text-or$u.RegisteredPlates-contains$v.Registration-or$u.OffboardedPlates-contains$v.Registration){$v=Get-AxisSenderRandomVehicle}
     }
     $u.Registration.Text=$v.Registration;$u.Make.Text=$v.Make;$u.Model.Text=$v.Model;$u.Colour.Text=$v.Colour
     $u.Now.Checked=$true;$u.Timestamp.Value=[DateTime]::Now
     $null=New-AxisSenderFormDocument
-    if($u.MixRegistered.Checked){$u.NextRegistered=!$u.NextRegistered}
-    Set-AxisSenderStatus $(if($registered){'Registered-list sample ready. Vehicle details and photo are simulated.'}else{'Random sample ready. Review the payload or edit the fields, then Send.'})
+    $u.ScenarioIndex=($u.ScenarioIndex+1)%$scenarios.Count
+    Set-AxisSenderStatus ($scenario+' sample ready. PlateLog looks up Name and PSF from its import; vehicle details and photo are simulated.')
 }
 function Update-AxisSenderAutoStatus {
     $u=$script:AxisSenderUi
@@ -157,7 +165,7 @@ function Send-AxisSenderAutoPass {
 function Start-AxisSenderAuto {
     $u=$script:AxisSenderUi
     if($u.Operation -or $u.AutoRunning){return}
-    $u.AutoAccepted=0;$u.AutoRunning=$true;$u.AutoStopReason='';$u.AutoNextMs=0;$u.NextRegistered=$true;$u.AutoClock.Restart()
+    $u.AutoAccepted=0;$u.AutoRunning=$true;$u.AutoStopReason='';$u.AutoNextMs=0;$u.NextRegistered=$true;$u.ScenarioIndex=0;$u.AutoClock.Restart()
     $u.Auto.Text='Stop auto-send';Set-AxisSenderBusy $false
     Send-AxisSenderAutoPass
 }
@@ -190,7 +198,8 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     $ui=[pscustomobject]@{Form=$null;Document=$null;Operation=$null;ImagePath='';LastClock='';Fields=@{};
         ImageDirectory=(Join-Path $PSScriptRoot 'VehicleImages');LastRandomImagePath='';RandomImageNeedsPick=$false;
         AutoRunning=$false;AutoAccepted=0;AutoNextMs=[long]0;AutoClock=[Diagnostics.Stopwatch]::new();AutoStopReason='Stopped';OperationAuto=$false;
-        RegisteredPlates=@($Pairing.RegisteredPlates|Where-Object{$_});NextRegistered=$true}
+        RegisteredPlates=@($Pairing.RegisteredPlates|Where-Object{$_});NextRegistered=$true;ScenarioIndex=0;
+        OffboardedPlates=@($Pairing.OffboardedPlates|Where-Object{$_});UnregisteredPlates=@($Pairing.UnregisteredPlates|Where-Object{$_})}
     $script:AxisSenderUi=$ui
     $ui|Add-Member Pairing $Pairing
     $form=[Windows.Forms.Form]::new();$ui.Form=$form
@@ -269,14 +278,20 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     $vehicleScroll=[Windows.Forms.Panel]::new();$vehicleScroll.Dock='Fill';$vehicleScroll.AutoScroll=$true;$vehicleScroll.Controls.Add($fields)
     $vehicle.Controls.Add($vehicleScroll);$body.Controls.Add($vehicle,0,0)
     $right=[Windows.Forms.TableLayoutPanel]::new();$right.Dock='Fill';$right.ColumnCount=1;$right.RowCount=4;$right.Margin=[Windows.Forms.Padding]::new(0,8,0,0)
-    [void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',26));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',42));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',100));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',42))
+    [void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',26));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',76));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',100));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',42))
     $full=[Windows.Forms.CheckBox]::new();$full.Text='Show full image base64 in preview';$full.AutoSize=$true;$ui|Add-Member FullImage $full;$right.Controls.Add($full,0,0)
-    $mixPanel=[Windows.Forms.TableLayoutPanel]::new();$mixPanel.Dock='Fill';$mixPanel.ColumnCount=2;$mixPanel.RowCount=1
+    $mixPanel=[Windows.Forms.TableLayoutPanel]::new();$mixPanel.Dock='Fill';$mixPanel.ColumnCount=2;$mixPanel.RowCount=2
     [void]$mixPanel.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('AutoSize'));[void]$mixPanel.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100))
-    [void]$mixPanel.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',100))
+    [void]$mixPanel.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',50));[void]$mixPanel.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',50))
     $mix=[Windows.Forms.CheckBox]::new();$mix.Text='Mix in registered plates';$mix.AutoSize=$true;$mix.Enabled=$ui.RegisteredPlates.Count-gt0;$ui|Add-Member MixRegistered $mix;$mixPanel.Controls.Add($mix,0,0)
     $available=New-AxisSenderLabel $(if($ui.RegisteredPlates.Count){'{0} imported plates in this download' -f $ui.RegisteredPlates.Count}else{'None available - import vehicles, then download Tester again.'})
     $available.AutoSize=$false;$available.AutoEllipsis=$true;$available.Dock='Fill';$ui|Add-Member RegisteredAvailability $available;$mixPanel.Controls.Add($available,1,0)
+    $offboarded=[Windows.Forms.CheckBox]::new();$offboarded.Text='Include offboarded vehicles';$offboarded.AutoSize=$true;$offboarded.Enabled=$ui.OffboardedPlates.Count-gt0;$ui|Add-Member MixOffboarded $offboarded;$mixPanel.Controls.Add($offboarded,0,1)
+    $offAvailable=New-AxisSenderLabel $(if($ui.OffboardedPlates.Count){'{0} offboarded plates in this download' -f $ui.OffboardedPlates.Count}else{'None available - import No records, then download Tester again.'})
+    $offAvailable.AutoSize=$false;$offAvailable.AutoEllipsis=$true;$offAvailable.Dock='Fill';$mixPanel.Controls.Add($offAvailable,1,1)
+    $tips.SetToolTip($offboarded,'Include plates from No rows. With both options selected the tester cycles registered, offboarded, then unknown. Name and PSF are looked up on the server. Download again after import changes.')
+    $offboarded.add_CheckedChanged({$script:AxisSenderUi.ScenarioIndex=0;Reset-AxisSenderDocument})
+    $mix.add_CheckedChanged({$script:AxisSenderUi.ScenarioIndex=0})
     $tips.SetToolTip($mix,'Alternate an imported registered plate and a generated plate when using Random vehicle or auto-send. Requires registrations in the Admin-downloaded Tester. This is a snapshot: download again after the imported list changes. Make, model, colour and photos remain simulated. Stop auto-send to change this option.')
     $tips.SetToolTip($available,$available.Text+' The Tester includes at most 100 real plates from the imported registration list, not plates from the passage log. Download again after changing the list.')
     $right.Controls.Add($mixPanel,0,1)

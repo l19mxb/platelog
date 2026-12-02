@@ -16,6 +16,8 @@ from .blacklist import BlacklistChanged, MAX_ENTRIES as BLACKLIST_LIMIT, validat
 from .email_alerts import DEFAULT_SMTP, DEFAULT_SUBJECT, parse_smtp_settings, smtp_ready
 from .diagnostics import record_event
 from .vehicle_import import PlateImport
+from .directory import (SCHEMA as DIRECTORY_SCHEMA, STATUS_LABELS, RegistrationChanged,
+                        changes as directory_changes, details as directory_details, status_sql)
 from .tester import TESTER_CAMERA, tester_credentials
 
 TRACK_WINDOW_MS = 60_000
@@ -27,7 +29,7 @@ DEFAULT_HISTORY_DAYS = 30
 ALARM_RULE_SCHEMA = f"""CREATE TABLE IF NOT EXISTS alarm_rules (
     camera TEXT PRIMARY KEY,
     mode TEXT NOT NULL CHECK (mode IN ('off', 'log', 'live')),
-    plate_status TEXT NOT NULL CHECK (plate_status IN ('registered', 'unregistered')),
+    plate_status TEXT NOT NULL CHECK (plate_status IN ('registered', 'unregistered', 'offboarded')),
     module TEXT NOT NULL,
     virtual_input INTEGER NOT NULL,
     pulse_seconds INTEGER NOT NULL,
@@ -103,6 +105,7 @@ CREATE TABLE IF NOT EXISTS admin_audit (
 );
 CREATE TABLE IF NOT EXISTS expired_photos (passage_id TEXT PRIMARY KEY REFERENCES passages(id));
 CREATE TABLE IF NOT EXISTS registered_plates (plate_key TEXT PRIMARY KEY, plate TEXT NOT NULL);
+{DIRECTORY_SCHEMA}
 CREATE TABLE IF NOT EXISTS blacklisted_plates (
     id TEXT PRIMARY KEY,
     plate_key TEXT NOT NULL UNIQUE,
@@ -168,15 +171,15 @@ PASSAGE_MATCH = f"""FROM passages p WHERE p.first_ms BETWEEN ? AND ?
     AND (?='' OR p.camera=?) AND (?='' OR EXISTS (
         SELECT 1 FROM packets r WHERE r.passage_id=p.id
         AND (r.plate_key=? OR (? AND instr(r.plate_key,?)>0))))
-    AND (?='' OR (?='registered')=EXISTS (
-        SELECT 1 FROM registered_plates site WHERE site.plate_key=(
-            SELECT plate_key FROM packets WHERE passage_id=p.id ORDER BY {PACKET_ORDER} LIMIT 1)))"""
+    AND (?='' OR ?=coalesce((
+        SELECT site.status FROM vehicle_directory site WHERE site.plate_key=(
+            SELECT plate_key FROM packets WHERE passage_id=p.id ORDER BY {PACKET_ORDER} LIMIT 1)), 'unregistered'))"""
 
 
 def passage_match_args(plate: str, camera: str, partial_plate: bool, start_ms: int | None, end_ms: int | None,
                        registration: str = ""):
-    if registration not in {"", "registered", "unregistered"}:
-        raise ValueError("Choose All vehicles, Site Registered or Site Unregistered.")
+    if registration not in {"", "registered", "unregistered", "offboarded"}:
+        raise ValueError("Choose All vehicles, Site Registered, Offboarded User or Site Unregistered.")
     key = plate_key(plate)
     if plate and not key:
         return None
@@ -205,10 +208,6 @@ def vehicle_details(packets: list[sqlite3.Row]) -> dict[str, str | None]:
         if all(details.values()):
             break
     return details
-
-
-class RegistrationChanged(ValueError):
-    """The registered list changed after the import preview."""
 
 
 class Store:
@@ -243,7 +242,8 @@ class Store:
                 db.execute("ALTER TABLE alarm_rules ADD COLUMN action TEXT NOT NULL DEFAULT 'vapix'")
                 db.execute("ALTER TABLE alarm_rules ADD COLUMN email_recipients TEXT NOT NULL DEFAULT ''")
                 db.execute(f"ALTER TABLE alarm_rules ADD COLUMN email_subject TEXT NOT NULL DEFAULT '{DEFAULT_SUBJECT}'")
-            if db.execute("PRAGMA foreign_key_list(alarm_rules)").fetchone():
+            alarm_sql = db.execute("SELECT sql FROM sqlite_schema WHERE name='alarm_rules'").fetchone()[0]
+            if db.execute("PRAGMA foreign_key_list(alarm_rules)").fetchone() or "offboarded" not in alarm_sql:
                 db.execute(ALARM_RULE_SCHEMA.replace("alarm_rules (", "alarm_rules_upgrade (", 1))
                 names = ",".join(row["name"] for row in db.execute("PRAGMA table_info(alarm_rules_upgrade)"))
                 db.execute(f"INSERT INTO alarm_rules_upgrade ({names}) SELECT {names} FROM alarm_rules")
@@ -265,6 +265,13 @@ class Store:
             created = db.execute("INSERT OR IGNORE INTO settings VALUES ('registration_generation','1')")
             if created.rowcount:
                 db.execute("INSERT INTO registration_membership SELECT plate_key,1,NULL FROM registered_plates")
+            db.execute("INSERT OR IGNORE INTO vehicle_directory SELECT plate_key,plate,'registered','[]' FROM registered_plates")
+            if "site_status_at_read" not in passage_columns:
+                db.execute("ALTER TABLE passages ADD COLUMN site_status_at_read TEXT")
+                db.execute("""UPDATE passages SET site_status_at_read=CASE registered_at_read
+                              WHEN 1 THEN 'registered' WHEN 0 THEN 'unregistered' ELSE NULL END""")
+            db.execute("""CREATE INDEX IF NOT EXISTS passage_site_history
+                          ON passages(history_plate_key,site_status_at_read,first_ms)""")
             if db.execute("PRAGMA foreign_key_check").fetchone():
                 raise sqlite3.IntegrityError("Foreign key validation failed during schema migration.")
 
@@ -464,7 +471,7 @@ class Store:
                                   LEFT JOIN camera_settings c ON c.id=p.camera""", (now_ms,)).fetchone()
             if run is None:
                 return None
-            latest = db.execute(f"""SELECT plate, capture_ms, received_ms, EXISTS (
+            latest = db.execute(f"""SELECT plate, capture_ms, received_ms, {status_sql('p')} AS site_status, EXISTS (
                                         SELECT 1 FROM registered_plates r WHERE r.plate_key=p.plate_key
                                     ) AS registered FROM packets p WHERE passage_id=?
                                     ORDER BY {PACKET_ORDER} LIMIT 1""", (run["passage_id"],)).fetchone()
@@ -478,17 +485,16 @@ class Store:
             elif (run["revision"] != run["rule_revision"] or run["mode"] == "off" or overridden
                   or (not tester and run["source_mode"] not in {"basic", "none"})):
                 result, detail = "held", "Alarm rule or source camera is disabled or changed."
-            elif not db.execute("SELECT 1 FROM registered_plates LIMIT 1").fetchone():
+            elif not db.execute("SELECT 1 FROM vehicle_directory LIMIT 1").fetchone():
                 result, detail = "held", "Load a registered vehicle list before evaluating alarms."
             elif run["review"]:
                 result, detail = "held", "The camera packets could not be matched to one passage."
-            elif bool(latest["registered"]) != (run["plate_status"] == "registered"):
-                result, detail = ("registered", "Plate matches the registered list.") if latest["registered"] else (
-                    "unregistered", "Plate is absent from the registered list.")
+            elif latest["site_status"] != run["plate_status"]:
+                result, detail = latest["site_status"], STATUS_LABELS[latest["site_status"]] + ": rule trigger does not match."
             elif run["mode"] == "log":
                 result = "logged"
                 action = {"vapix": "VAPIX", "smtp": "Email", "both": "VAPIX and email"}[run["action"]]
-                detail = f'{run["plate_status"].capitalize()} plate matched. {action} would be requested in Live mode.'
+                detail = f'{STATUS_LABELS[run["plate_status"]]} plate matched. {action} would be requested in Live mode.'
             elif run["action"] != "smtp" and not (run["username"] and run["secret_name"]):
                 result, detail = "held", "Set the Axis username and password variable for this rule."
             elif run["action"] != "vapix" and not (run["email_recipients"] and smtp_ready(smtp_config)):
@@ -501,7 +507,8 @@ class Store:
                        (latest["plate"], result, now_ms, detail, run["passage_id"]))
             return {**dict(run), "rule_camera": run["camera"], "camera": run["source_camera"],
                     "plate": latest["plate"], "capture_ms": latest["capture_ms"],
-                    "received_ms": latest["received_ms"], "smtp_config": smtp_config, "result": result}
+                    "received_ms": latest["received_ms"], "smtp_config": smtp_config, "result": result,
+                    **directory_details(db, plate_key(latest["plate"]))}
 
     def record_alarm_delivery(self, passage: str, action: str, result: str, detail: str) -> None:
         with closing(self.connect()) as db, db:
@@ -520,6 +527,12 @@ class Store:
     def registered_count(self) -> int:
         with closing(self.connect()) as db:
             return db.execute("SELECT count(*) FROM registered_plates").fetchone()[0]
+
+    def directory_counts(self) -> dict:
+        with closing(self.connect()) as db:
+            counts = dict(db.execute("SELECT status,count(*) FROM vehicle_directory GROUP BY status"))
+        return {"registered": counts.get("registered", 0), "offboarded": counts.get("offboarded", 0),
+                "total": sum(counts.values())}
 
     def blacklist_entries(self) -> list[dict]:
         with closing(self.connect()) as db:
@@ -574,6 +587,21 @@ class Store:
                 "SELECT upper(plate_key) FROM registered_plates ORDER BY random() LIMIT 100")]
         return {"total": total, "plates": plates}
 
+    def tester_scenario_samples(self) -> dict:
+        """Bounded plate-only pools; no cardholder names or PSF IDs leave in a tester download."""
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            counts = dict(db.execute("SELECT status,count(*) FROM vehicle_directory GROUP BY status"))
+            pools = {state: {"total": counts.get(state, 0), "plates": [row[0] for row in db.execute(
+                "SELECT upper(plate_key) FROM vehicle_directory WHERE status=? ORDER BY random() LIMIT 100", (state,))]}
+                for state in ("registered", "offboarded")}
+            absent = []
+            while len(absent) < 100:
+                candidate = "TST" + uuid4().hex[:8].upper()
+                if candidate not in absent and not db.execute("SELECT 1 FROM vehicle_directory WHERE plate_key=?", (candidate.lower(),)).fetchone():
+                    absent.append(candidate)
+        return {**pools, "unregistered": {"total": len(absent), "plates": absent}}
+
     def unregistered_history_days(self) -> int:
         return int(self.setting("unregistered_history_days") or DEFAULT_HISTORY_DAYS)
 
@@ -592,11 +620,12 @@ class Store:
             db.execute("BEGIN")
             saved = db.execute("SELECT value FROM settings WHERE name='audible_alerts'").fetchone()
             settings = effective_sounds(json.loads(saved[0]) if saved else None)
-            has_list = db.execute("SELECT 1 FROM registered_plates LIMIT 1").fetchone() is not None
+            has_list = db.execute("SELECT 1 FROM vehicle_directory LIMIT 1").fetchone() is not None
             rows = []
             if since is not None and any(settings.values()):
                 rows = db.execute(f"""SELECT p.id,
                     (SELECT min(received_ms) FROM packets WHERE passage_id=p.id) AS first_received,
+                    {status_sql('latest')} AS site_status,
                     CASE WHEN EXISTS (SELECT 1 FROM blacklisted_plates WHERE plate_key=latest.plate_key AND enabled=1)
                          THEN 'blacklisted'
                          WHEN EXISTS (SELECT 1 FROM registered_plates WHERE plate_key=latest.plate_key)
@@ -611,7 +640,8 @@ class Store:
                     (now - MAX_LIVE_AGE_MS, now + MAX_LIVE_FUTURE_MS,
                      now - MAX_LIVE_AGE_MS, now + MAX_LIVE_FUTURE_MS, camera, camera,
                      max(since, now - MAX_LIVE_AGE_MS), now, now - SETTLE_MS)).fetchall()
-        events = [{"id": row["id"], "received_ms": row["first_received"], "kind": row["kind"]}
+        events = [{"id": row["id"], "received_ms": row["first_received"], "kind": row["kind"],
+                   **({"offboarded": True} if row["site_status"] == "offboarded" and row["kind"] != "blacklisted" else {})}
                   for row in reversed(rows) if settings[row["kind"]] and (has_list or row["kind"] == "blacklisted")]
         return {"server_ms": now, "settings": settings, "has_registered_list": has_list, "events": events}
 
@@ -622,10 +652,10 @@ class Store:
         with closing(self.connect()) as db, db:
             db.execute("BEGIN" if expected_revision is None else "BEGIN IMMEDIATE")
             applying = expected_revision is not None
-            result = self._registration_changes(db, plates, replace, apply=applying, expected_revision=expected_revision)
-            if applying and (result["added"] or result["removed"]):
+            result = self._registration_changes(db, plates, replace, apply=applying, expected_revision=expected_revision, imported=imported)
+            if applying and (result["added"] or result["removed"] or result["updated"]):
                 mode = "replaced" if replace else "imported"
-                self._audit(db, f"Registered list {mode}: {result['added']} added, {result['removed']} removed")
+                self._audit(db, f"Vehicle directory {mode}: {result['added']} added, {result['removed']} removed, {result['updated']} updated")
             if applying and imported is not None:
                 result["import_run"] = self._record_registration_import(
                     db, "manual", source, "replace" if replace else "add", imported, result)
@@ -694,33 +724,9 @@ class Store:
                                  WHERE r.run_id=? GROUP BY r.source_row ORDER BY r.source_row""", (run_id,)).fetchall()
 
     def _registration_changes(self, db: sqlite3.Connection, plates: dict[str, str], replace: bool,
-                              *, apply: bool, expected_revision: str | None = None) -> dict:
-        saved = db.execute("SELECT value FROM settings WHERE name='registered_plates_revision'").fetchone()
-        revision = saved[0] if saved else ""
-        if expected_revision is not None and expected_revision != revision:
-            raise RegistrationChanged("The registered list changed. Preview the file again before importing.")
-
-        current = dict(db.execute("SELECT plate_key, plate FROM registered_plates"))
-        added = plates.keys() - current.keys()
-        removed = current.keys() - plates.keys() if replace else set()
-        total = len(current) + len(added) - len(removed)
-        if total > 50_000:
-            raise ValueError("The registered list can hold up to 50,000 plates.")
-        if apply and (added or removed):
-            generation = int(db.execute("SELECT value FROM settings WHERE name='registration_generation'").fetchone()[0]) + 1
-            db.executemany("""UPDATE registration_membership SET removed_generation=?
-                              WHERE plate_key=? AND removed_generation IS NULL""", ((generation, key) for key in removed))
-            db.executemany("INSERT INTO registration_membership VALUES (?,?,NULL)", ((key, generation) for key in added))
-            db.execute("UPDATE settings SET value=? WHERE name='registration_generation'", (str(generation),))
-            db.executemany("DELETE FROM registered_plates WHERE plate_key=?", ((key,) for key in removed))
-            db.executemany("INSERT INTO registered_plates VALUES (?,?)", ((key, plates[key]) for key in added))
-            db.execute("""INSERT INTO settings VALUES ('registered_plates_revision',?)
-                          ON CONFLICT(name) DO UPDATE SET value=excluded.value""", (uuid4().hex,))
-        return {"revision": revision, "total": total, "added": len(added), "removed": len(removed),
-                "existing": len(plates) - len(added),
-                "sample": [{"plate": plates[key], "action": "Add" if key in added else "Keep"}
-                           for key in list(plates)[:20]],
-                "removed_sample": [current[key] for key in sorted(removed)[:20]]}
+                              *, apply: bool, expected_revision: str | None = None,
+                              imported: PlateImport | None = None) -> dict:
+        return directory_changes(db, plates, replace, apply=apply, expected_revision=expected_revision, imported=imported)
 
     def save_registered_refresh_schedule(self, config: dict, configured_at: str) -> None:
         with closing(self.connect()) as db, db:
@@ -752,7 +758,7 @@ class Store:
                 return
             latest = {"revision": revision, "day": day, "attempted_at": attempted_at, "error": error}
             if plates:
-                result = self._registration_changes(db, plates, True, apply=True)
+                result = self._registration_changes(db, plates, True, apply=True, imported=imported)
                 latest.update({key: result[key] for key in ("added", "removed", "total")})
                 if import_report is not None:
                     latest["import_report"] = import_report
@@ -774,7 +780,8 @@ class Store:
         """Read one effective plate per passage from the same snapshot as its list match."""
         with closing(self.connect()) as db:
             return db.execute(f"""
-                SELECT p.first_ms, latest.plate_key, r.plate_key IS NOT NULL AS registered
+                SELECT p.first_ms, latest.plate_key, r.plate_key IS NOT NULL AS registered,
+                       {status_sql('latest')} AS site_status
                 FROM passages p
                 JOIN packets latest ON latest.rowid=(
                     SELECT rowid FROM packets WHERE passage_id=p.id ORDER BY {PACKET_ORDER} LIMIT 1
@@ -819,6 +826,7 @@ class Store:
             generation = int(db.execute("SELECT value FROM settings WHERE name='registration_generation'").fetchone()[0])
             oldest = db.execute("SELECT min(registration_generation) FROM passages").fetchone()[0]
             db.execute("DELETE FROM registration_membership WHERE removed_generation<=?", (oldest if oldest is not None else generation,))
+            db.execute("DELETE FROM offboarded_membership WHERE removed_generation<=?", (oldest if oldest is not None else generation,))
             db.execute("INSERT INTO settings VALUES ('retention_last_run',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", (str(now),))
             if manual or photos or passages:
                 action = "Manual purge" if manual else "Retention"
@@ -941,15 +949,21 @@ class Store:
                                                                   ORDER BY {PACKET_ORDER} LIMIT 1)
                              WHERE p.id=?""", (passage,)).fetchone()
         generation = row["registration_generation"]
-        if new_passage and db.execute("SELECT 1 FROM registered_plates LIMIT 1").fetchone():
+        if new_passage and db.execute("SELECT 1 FROM vehicle_directory LIMIT 1").fetchone():
             generation = int(db.execute("SELECT value FROM settings WHERE name='registration_generation'").fetchone()[0])
         registered = None
         if generation is not None and not row["review"]:
             registered = int(db.execute("""SELECT 1 FROM registration_membership WHERE plate_key=?
                                           AND added_generation<=? AND (removed_generation IS NULL OR removed_generation>?) LIMIT 1""",
                                        (row["plate_key"], generation, generation)).fetchone() is not None)
-        db.execute("UPDATE passages SET history_plate_key=?,registered_at_read=?,registration_generation=? WHERE id=?",
-                   (row["plate_key"], registered, generation, passage))
+        status = None
+        if registered is not None:
+            offboarded = db.execute("""SELECT 1 FROM offboarded_membership WHERE plate_key=? AND added_generation<=?
+                                      AND (removed_generation IS NULL OR removed_generation>?) LIMIT 1""",
+                                   (row["plate_key"], generation, generation)).fetchone()
+            status = "registered" if registered else "offboarded" if offboarded else "unregistered"
+        db.execute("UPDATE passages SET history_plate_key=?,registered_at_read=?,registration_generation=?,site_status_at_read=? WHERE id=?",
+                   (row["plate_key"], registered, generation, status, passage))
 
     def reconcile(self) -> None:
         with closing(self.connect()) as db, db:
@@ -977,10 +991,11 @@ class Store:
                 "plate": packets[0]["plate"], "direction": direction,
                 "blacklisted": blacklist is not None, "blacklist_reason": blacklist["reason"] if blacklist else "",
                 "registered_at_read": bool(row["registered_at_read"]) if row["registered_at_read"] is not None else None,
+                "site_status_at_read": row["site_status_at_read"],
                 "closed": bool(row["closed"]), "review": bool(row["review"]),
                 "packets": len(packets), "images": len(photos), "photo_id": photos[0]["id"] if photos else None,
                 "photo_expired": not photos and db.execute("SELECT 1 FROM expired_photos WHERE passage_id=?", (row["id"],)).fetchone() is not None,
-                **vehicle_details(packets)}
+                **vehicle_details(packets), **directory_details(db, plate_key(packets[0]["plate"]))}
 
     def passages(self, plate: str, camera: str, limit: int, *, partial_plate: bool = False,
                  start_ms: int | None = None, end_ms: int | None = None,
@@ -1016,13 +1031,13 @@ class Store:
                     lower, upper = row["capture_ms"] - days * 86_400_000, row["capture_ms"]
                     # Two covering-index range counts, independent of the visible filters.
                     counts = db.execute("""SELECT
-                        (SELECT count(*) FROM passages WHERE history_plate_key=? AND registered_at_read=0
+                        (SELECT count(*) FROM passages WHERE history_plate_key=? AND site_status_at_read='unregistered'
                          AND first_ms>=? AND first_ms<=?) AS unregistered,
                         (SELECT count(*) FROM passages WHERE history_plate_key=? AND registered_at_read IS NULL
                          AND first_ms>=? AND first_ms<=?) AS unknown""", (key, lower, upper, key, lower, upper)).fetchone()
                     # The column shows earlier visits, so remove this passage's own contribution.
                     row.update(history_days=days,
-                               unregistered_passes=counts["unregistered"] - int(row["registered_at_read"] is False),
+                               unregistered_passes=counts["unregistered"] - int(row["site_status_at_read"] == "unregistered"),
                                history_unknown=counts["unknown"] - int(row["registered_at_read"] is None))
             return rows, total, page
 

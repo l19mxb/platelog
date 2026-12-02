@@ -33,7 +33,7 @@ def settings_form(csrf: str, settings: dict) -> str:
     unknown = " checked" if settings["unregistered"] else ""
     blacklisted = " checked" if settings["blacklisted"] else ""
     registered_help = help_tip("sound-registered", "Site Registered vehicle sound", "A soft success chime for a fresh read that matches the current site registration list. The plate log's camera filter applies.")
-    unregistered_help = help_tip("sound-unregistered", "Site Unregistered vehicle sound", "A sharper four-pulse alert for a fresh read absent from the current site registration list. An empty registered list, hidden tab or duplicate replay will not sound.")
+    unregistered_help = help_tip("sound-unregistered", "Site Unregistered vehicle sound", "A sharper four-pulse alert for a fresh Site Unregistered or Offboarded User read. An empty imported directory, hidden tab or duplicate replay will not sound.")
     blacklist_help = help_tip("sound-blacklisted", "Blacklisted vehicle sound", "A short, rounded police-style whoop-whoop chirp, enabled by default. Takes priority over either normal vehicle chime and works without a registration CSV. Operators cannot mute it from Plate log. The selected camera filter applies; the browser needs sound permission and a visible tab.")
     return f"""<section id="audible-alerts"><h3>Vehicle sounds</h3>
         <form class="form-grid" method="post" action="/admin/audible-alerts">
@@ -371,6 +371,7 @@ JS = """
                 if (audible.length) {
                     const last = audible[audible.length - 1];
                     status.textContent = audible.some(event => event.kind === 'blacklisted') ? 'Blacklisted vehicle · whoop-whoop chirp played.' :
+                        audible.some(event => event.offboarded) ? 'Offboarded User · alert sound played.' :
                         last.kind === 'registered' ? 'Site Registered vehicle · success sound played.' : 'Site Unregistered vehicle · alert sound played.';
                 }
             }

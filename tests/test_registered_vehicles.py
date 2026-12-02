@@ -113,9 +113,11 @@ class RegistrationTests(unittest.TestCase):
                   'Third person,9012,"L19MXB,shared1",yes\r\n'
                   'Fourth person,3456,"NO123,shared1",no\r\n').encode()
         imported = parse_plate_import(source, "csv")
-        self.assertEqual(imported.plates, {"l19mxb": "L19MXB", "0012": "0012", "shared1": "SHARED1"})
+        self.assertEqual(imported.plates, {"l19mxb": "L19MXB", "0012": "0012", "shared1": "SHARED1", "no123": "NO123"})
         self.assertEqual((imported.rows, imported.duplicates, imported.excluded_rows,
-                          imported.spaces_removed, imported.shared_plates), (4, 2, 2, 2, 2))
+                          imported.spaces_removed, imported.shared_plates), (4, 5, 0, 2, 2))
+        self.assertEqual(imported.offboarded, {"no123"})
+        self.assertEqual(imported.unauthorised_rows, 2)
         self.assertEqual(imported.warnings, [])
         self.assertNotIn("Private person", json.dumps(imported.report()))
         self.assertNotIn("1234", json.dumps(imported.report()))
@@ -138,8 +140,7 @@ class RegistrationTests(unittest.TestCase):
             (b"Plate,Vehicle,Cardholder Authorised\nL19MXB,L19MXB,Yes\n", "one Vehicle column"),
             (b"Vehicle,Cardholder Authorised\nL19MXB,Yes\nNEW001,Maybe\n", "Row 3.*Yes or No"),
             (b"Vehicle,Cardholder Authorised\nL19MXB,NEW001,Yes\n", "Quote fields containing commas"),
-            (b"Vehicle,Cardholder Authorised\nL19MXB,No\n", "No authorised registrations"),
-            (b'Vehicle,Cardholder Authorised\n"!,",Yes\n', "No authorised registrations"),
+            (b'Vehicle,Cardholder Authorised\n"!,",Yes\n', "No valid registrations"),
         ):
             with self.subTest(source=source), self.assertRaisesRegex(ValueError, message):
                 parse_plate_import(source, "csv")
@@ -217,7 +218,7 @@ class RegistrationTests(unittest.TestCase):
         run, rows, _, _ = self.store.registration_import_page(run_id)
         self.assertEqual(len(rows), 2)
         self.assertEqual(rows[0]["vehicle"], "!,")
-        self.assertIn("No authorised registrations", run["error"])
+        self.assertIn("No valid registrations", run["error"])
         self.assertEqual(run["summary"]["total"], 1)
         self.assertEqual(self.store.registration_import({"l19mxb": "L19MXB"}, False)["existing"], 1)
 
@@ -264,8 +265,8 @@ class RegistrationTests(unittest.TestCase):
     def test_cardholder_import_changes_unregistered_reporting(self):
         imported = parse_plate_import(
             b'Vehicle,Cardholder Authorised\n"L19 MXB,ABC 123",Yes\nNO123,No\nBAD/PLATE,Yes\n', "csv")
-        draft = self.store.registration_import(imported.plates, True)
-        self.store.registration_import(imported.plates, True, draft["revision"])
+        draft = self.store.registration_import(imported.plates, True, imported=imported)
+        self.store.registration_import(imported.plates, True, draft["revision"], imported=imported)
         end = 1_800_000_000_000
         for counter, plate in enumerate(("L19MXB", "ABC123", "NO123", "BADPLATE"), 1):
             event = parse_event("application/json", json.dumps(payload(end - counter * 1000, counter, plate, "new")).encode())
@@ -275,7 +276,7 @@ class RegistrationTests(unittest.TestCase):
                          {"L19MXB": True, "ABC123": True, "NO123": False, "BADPLATE": False})
         rendered = render_stats(self.store, end, "", timezone.utc)
         self.assertIn("data-total>4", rendered)
-        self.assertIn("data-unregistered>2", rendered)
+        self.assertIn("data-unregistered>1", rendered)
 
     def test_scheduled_cardholder_refresh_saves_review_and_keeps_good_list_on_error(self):
         source = self.store.database.with_name("cardholders.csv")
@@ -285,8 +286,9 @@ class RegistrationTests(unittest.TestCase):
         due = midnight + timedelta(hours=1, minutes=15)
         refresh_due_registrations(self.store, timezone.utc, due)
         success = refresh_status(self.store)["last_success"]
-        self.assertEqual(success["total"], 1)
-        self.assertEqual((success["import_report"]["skipped_entries"], success["import_report"]["excluded_rows"]), (1, 1))
+        self.assertEqual(success["total"], 2)
+        self.assertEqual((success["import_report"]["skipped_entries"], success["import_report"]["excluded_rows"]), (1, 0))
+        self.assertEqual(success["import_report"]["offboarded_plates"], 1)
         self.assertIn("Row 2", success["import_report"]["warnings"][0])
         run, rows, _, _ = self.store.registration_import_page(success["import_run"])
         self.assertEqual(run["kind"], "scheduled")

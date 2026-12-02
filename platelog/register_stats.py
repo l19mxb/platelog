@@ -17,9 +17,10 @@ def render_stats(store: Store, end_ms: int, camera: str, zone: timezone | ZoneIn
     rows = store.passage_activity(start_ms, end_ms, camera)
     bins = [0] * BIN_COUNT
     unregistered = set()
-    for capture_ms, plate, registered in rows:
+    for row in rows:
+        capture_ms, plate = row["first_ms"], row["plate_key"]
         bins[(capture_ms - start_ms) // BIN_MS] += 1
-        if not registered:
+        if row["site_status"] == "unregistered":
             unregistered.add(plate)
 
     def local(value: int) -> datetime:

@@ -143,9 +143,10 @@ def test_smtp_connection(config: dict, *, data_dir: Path | None = None) -> tuple
 
 
 def send_alarm_email(config: dict, run: dict, zone_name: str, *, data_dir: Path | None = None) -> tuple[str, str]:
+    from .directory import STATUS_LABELS
     message = EmailMessage()
     values = {"plate": " ".join(run["plate"].split()), "camera": run["camera"],
-              "status": run["plate_status"].capitalize()}
+              "status": STATUS_LABELS.get(run["plate_status"], run["plate_status"].capitalize())}
     subject = run["email_subject"]
     for key, value in values.items():
         subject = subject.replace("{" + key + "}", value)
@@ -160,6 +161,7 @@ def send_alarm_email(config: dict, run: dict, zone_name: str, *, data_dir: Path 
     received = datetime.fromtimestamp(run["received_ms"] / 1000, zone).isoformat(timespec="seconds")
     message.set_content(f"PlateLog vehicle alert\n\nPlate: {values['plate']}\nCamera: {values['camera']}\n"
                         f"Status: {values['status']}\nCaptured: {captured}\nReceived: {received}\n"
+                        f"Name: {run.get('cardholder_name') or 'Not provided'}\nPSF #: {run.get('psf_number') or 'Not provided'}\n"
                         f"Time zone: {zone_name}\nPassage: {run['passage_id']}\n")
     sending = False
     try:

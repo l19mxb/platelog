@@ -178,7 +178,8 @@ class PassageHistoryTests(unittest.TestCase):
         saved, _ = self.event()
         with closing(self.store.connect()) as db, db:
             db.execute("DROP INDEX passage_registration_history")
-            for column in ("history_plate_key", "registered_at_read", "registration_generation"):
+            db.execute("DROP INDEX passage_site_history")
+            for column in ("site_status_at_read", "history_plate_key", "registered_at_read", "registration_generation"):
                 db.execute(f"ALTER TABLE passages DROP COLUMN {column}")
             db.execute("DROP TABLE registration_membership")
             db.execute("DELETE FROM settings WHERE name='registration_generation'")

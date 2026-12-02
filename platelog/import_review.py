@@ -17,8 +17,8 @@ def review_url(run_id: str, page: int = 1) -> str:
 
 def review_content(store: Store, run_id: str | None, number: int, zone) -> str:
     history = store.registration_import_history()
-    intro = ('<div class="import-review"><p>Fix the source file and import it again. This view lists invalid or empty authorised registrations. '
-             'Non-authorised No rows are excluded from registration matching.</p>')
+    intro = ('<div class="import-review"><p>Fix the source file and import it again. This view lists invalid or empty registrations from both Yes and No rows. '
+             'Valid No rows are imported as Offboarded User. Older import runs retain the details available at that time.</p>')
     if not history:
         return intro + ('<p>No import history yet. Detailed records are saved for imports run after this update.</p></div>')
     run_id = run_id or history[0]["id"]

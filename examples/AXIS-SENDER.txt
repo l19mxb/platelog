@@ -40,7 +40,8 @@ camera track and counter so repeated tests become separate vehicle passages.
 Random vehicle fills the vehicle fields and current timestamp and refreshes the
 payload preview. It sends nothing. Editing a field clears the previous preview;
 select Preview payload to inspect the edited JSON, or Send to build and send it.
-PlateLog determines registered/unregistered status from its imported vehicle list.
+PlateLog determines Site Registered / Offboarded User / Site Unregistered from its
+current imported directory. Name and PSF come from that directory, not this JSON.
 L19MXB / Subaru / WRX Sportswagon / Black is the initial demo entry.
 
 Start auto-send sends a random vehicle immediately, then every 5 seconds with
@@ -53,14 +54,14 @@ Slow sends never overlap or catch up in a burst. Any error or unconfirmed
 response stops auto-send with details in Response. Nothing is retried.
 Closing the window stops auto-send. It is always stopped when the tester opens.
 
-Mix in registered plates alternates an imported registration with a generated
-plate when using Random vehicle or auto-send. Stop auto-send to change it.
-It requires a nonempty imported registration list when Admin downloads Tester.
-The private download includes up to 100 sample registrations. If none are
-available, the checkbox is disabled: import vehicles, then download Tester again.
-This is a snapshot, so download again after changing the imported list.
-Vehicle details and photos remain simulated, even when a registration is real.
-PlateLog uses its current list to decide the status of every received event.
+Mix in registered plates includes Yes records; Include offboarded vehicles
+includes No-only records. With both ticked, Random vehicle and auto-send cycle
+Site Registered -> Offboarded User -> Site Unregistered. Stop auto-send to change
+options. A category without imported records is disabled. Download a fresh Tester
+after changing the directory. Each snapshot contains up to 100 active and 100
+offboarded registrations, plus generated absent plates; no Name or PSF.
+Make, model, colour and photos remain simulated. Name and PSF are looked up by
+PlateLog from its current directory, which also determines the actual status.
 
 The payload follows the supplied Q1700-LE JSON structure, including vehicle_info
 and an optional JPEG in ImageArray.BinaryImage. Source camera metadata uses the

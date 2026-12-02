@@ -28,6 +28,9 @@ class PlateImport:
     skipped_entries: int = 0
     spaces_removed: int = 0
     shared_plates: int = 0
+    offboarded: set[str] = field(default_factory=set)
+    cardholders: dict[str, list[dict]] = field(default_factory=dict)
+    unauthorised_rows: int = 0
     warnings: list[str] = field(default_factory=list)
     skipped: list[dict] = field(default_factory=list)
     source_rows: dict[int, str] = field(default_factory=dict)
@@ -36,6 +39,8 @@ class PlateImport:
         return {"format": self.source_format, "rows": self.rows, "duplicates": self.duplicates,
                 "excluded_rows": self.excluded_rows, "skipped_entries": self.skipped_entries,
                 "spaces_removed": self.spaces_removed, "shared_plates": self.shared_plates,
+                "offboarded_plates": len(self.offboarded), "unauthorised_rows": self.unauthorised_rows,
+                "registered_plates": len(self.plates) - len(self.offboarded),
                 "skipped_rows": len(self.source_rows),
                 "warnings": self.warnings.copy()}
 
@@ -135,8 +140,10 @@ def csv_rows(data: bytes):
         yield number, {index: (value, True) for index, value in enumerate(row) if value.strip()}
 
 
-def cardholder_plates(rows, vehicle_column, authorised_column, result: PlateImport) -> PlateImport:
+def cardholder_plates(rows, vehicle_column, authorised_column, result: PlateImport,
+                      name_column=None, psf_column=None) -> PlateImport:
     unauthorised = set()
+    authorised_keys = set()
     entries = 0
     for number, cells in rows:
         if not cells:
@@ -149,13 +156,22 @@ def cardholder_plates(rows, vehicle_column, authorised_column, result: PlateImpo
             raise ValueError(f"Row {number}: Cardholder Authorised must contain Yes or No.")
         authorised = status.strip().casefold() == "yes"
         if not authorised:
-            result.excluded_rows += 1
+            result.unauthorised_rows += 1
+        person = {"authorised": authorised}
+        for label, column, limit in (("name", name_column, 200), ("psf", psf_column, 80)):
+            value, is_text = cells.get(column, ("", True)) if column is not None else ("", True)
+            if not is_text:
+                raise ValueError(f"Row {number}: enter {label.upper() if label == 'psf' else 'Cardholder Name'} as text to preserve its value.")
+            value = " ".join(value.split())
+            if any(ord(char) < 32 or char in '\ufffe\uffff' for char in value):
+                raise ValueError(f"Row {number}: {label.upper() if label == 'psf' else 'Cardholder Name'} contains unsupported control characters.")
+            if len(value) > limit:
+                raise ValueError(f"Row {number}: {label.upper() if label == 'psf' else 'Cardholder Name'} exceeds {limit} characters.")
+            person[label] = value
         value, is_text = cells.get(vehicle_column, ("", True))
         if not is_text:
-            if authorised:
-                result.skip(number, 1, value, value, "Vehicle registrations must be text to preserve leading zeros.")
-                raise ValueError(f"Row {number}: enter Vehicle registrations as text to keep leading zeros.")
-            continue
+            result.skip(number, 1, value, value, "Vehicle registrations must be text to preserve leading zeros.")
+            raise ValueError(f"Row {number}: enter Vehicle registrations as text to keep leading zeros.")
         for entry_number, entry in enumerate(value.split(","), 1):
             entries += 1
             if entries > MAX_PLATES:
@@ -164,10 +180,6 @@ def cardholder_plates(rows, vehicle_column, authorised_column, result: PlateImpo
             compact = "".join(trimmed.split())
             plate = compact.upper()
             valid = compact.isascii() and plate.isalnum() and 1 <= len(plate) <= 32
-            if not authorised:
-                if valid:
-                    unauthorised.add(plate_key(plate))
-                continue
             if not valid:
                 reason = ("Empty registration." if not plate else
                           "Registration exceeds 32 characters." if len(plate) > 32 else
@@ -176,10 +188,18 @@ def cardholder_plates(rows, vehicle_column, authorised_column, result: PlateImpo
                 continue
             if any(char.isspace() for char in trimmed):
                 result.spaces_removed += 1
-            result.add(plate_key(plate), plate)
-    result.shared_plates = len(result.plates.keys() & unauthorised)
+            key = plate_key(plate)
+            (authorised_keys if authorised else unauthorised).add(key)
+            result.add(key, plate)
+            people = result.cardholders.setdefault(key, [])
+            if person not in people:
+                if len(people) >= 100:
+                    raise ValueError(f"Row {number}: one registration can link to at most 100 cardholder records.")
+                people.append(person.copy())
+    result.shared_plates = len(authorised_keys & unauthorised)
+    result.offboarded = unauthorised - authorised_keys
     if not result.plates:
-        raise ValueError("No authorised registrations were found. Check Vehicle and Cardholder Authorised.")
+        raise ValueError("No valid registrations were found. Check Vehicle and Cardholder Authorised.")
     return result
 
 
@@ -203,7 +223,11 @@ def parse_plate_import(data: bytes, file_type: str) -> PlateImport:
             if columns or len(vehicle) != 1 or len(authorised) != 1:
                 raise ValueError("Use one Vehicle column and one Cardholder Authorised column, or a separate Plate list.")
             result = PlateImport(source_format="cardholders")
-            return cardholder_plates(rows, vehicle[0], authorised[0], result)
+            name, psf = columns_named("cardholder name"), columns_named("psf #")
+            if len(name) > 1 or len(psf) > 1:
+                raise ValueError("Use at most one Cardholder Name column and one PSF # column.")
+            return cardholder_plates(rows, vehicle[0], authorised[0], result,
+                                      name[0] if name else None, psf[0] if psf else None)
         if len(columns) != 1:
             raise ValueError("The first row needs a Plate column, or Vehicle and Cardholder Authorised columns.")
         result = PlateImport()

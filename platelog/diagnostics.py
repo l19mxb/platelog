@@ -37,7 +37,7 @@ EVENTS = {"service.launch", "service.ready", "service.stopped", "service.failed"
           "registration.refresh_failed", "registration.import_completed", "registration.import_failed", "alarm.delivery",
           "alarm.failed", "smtp.test", "admin.folder_test", "support.download", "excel.completed"}
 OUTCOMES = {"accepted", "partial", "failed", "unconfirmed", "logged", "held", "pending", "dispatching",
-            "registered", "unregistered", "off", "written", "exists", "error", "success"}
+            "registered", "unregistered", "offboarded", "off", "written", "exists", "error", "success"}
 ENUM_FIELDS = {"outcome": OUTCOMES, "channel": {"vapix", "smtp", "both"},
                "security": {"none", "starttls", "tls"}, "mode": {"preview", "pilot", "simulation"},
                "route": {"admin", "camera", "photo", "excel", "plate_log", "health", "other"},
@@ -348,9 +348,11 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
             db.execute("BEGIN")
             names = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
             health["database"] = "readable"
-            for table in ("passages", "packets", "images", "registered_plates", "blacklisted_plates"):
+            for table in ("passages", "packets", "images", "registered_plates", "blacklisted_plates", "vehicle_directory"):
                 if table in names:
                     health["counts"][table] = db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+            if "vehicle_directory" in names:
+                health["counts"]["offboarded_plates"] = db.execute("SELECT count(*) FROM vehicle_directory WHERE status='offboarded'").fetchone()[0]
             if "packets" in names:
                 last = db.execute("SELECT received_ms,capture_ms FROM packets ORDER BY rowid DESC LIMIT 1").fetchone()
                 if last:
@@ -422,7 +424,7 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
                     rule["scope"] = {"*": "all_cameras", "platelog-tester": "tester_only"}.get(row["camera"], "camera")
                     if "include_tester" in selected:
                         rule["include_tester"] = bool(row["include_tester"])
-                    for key, values in (("mode", {"off", "log", "live"}), ("plate_status", {"registered", "unregistered"}),
+                    for key, values in (("mode", {"off", "log", "live"}), ("plate_status", {"registered", "unregistered", "offboarded"}),
                                         ("action", {"vapix", "smtp", "both"}), ("pulse_kind", {"virtual", "output"})):
                         if key in selected and row[key] in values:
                             rule[key] = row[key]
@@ -482,6 +484,7 @@ def build_support_bundle(directory: Path, days: str = "1", *, now_ms: int | None
                 "log_limits": {"maximum_days": HISTORY_DAYS, "maximum_bytes": FILE_BYTES * FILE_COUNT},
                 "activity_limit_per_file": MAX_ACTIVITY, "new_logs_start_with_this_version": True,
                 "privacy": {"raw_payloads": False, "plates": False, "photos": False, "passwords_and_verifiers": False,
+                            "cardholder_names": False, "psf_numbers": False,
                             "addresses_and_usernames": False, "file_paths": False, "environment_values": False},
                 "files": {}}
     files = {"system.json": json.dumps(system, indent=2).encode(), "configuration.json": json.dumps(config, indent=2).encode(),

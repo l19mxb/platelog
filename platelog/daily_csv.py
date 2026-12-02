@@ -13,11 +13,12 @@ from zoneinfo import ZoneInfo
 
 from .store import Store
 from .diagnostics import record_event
+from .directory import STATUS_LABELS
 
 
 DEFAULT_SCHEDULE = {"enabled": False, "run_time": "00:05", "folder": ""}
 HEADERS = ("Plate", "Capture time", "Camera", "Direction", "Make", "Model", "Colour",
-           "Event count", "Photo count", "Passage ID")
+           "Event count", "Photo count", "Passage ID", "Site status", "Status at read", "Name", "PSF #")
 _export_lock = Lock()
 _folder_check_lock = Lock()
 
@@ -105,7 +106,9 @@ def write_report(store: Store, target: Path, start: datetime, end: datetime) -> 
                     writer.writerow((csv_text(row["plate"]), captured.isoformat(timespec="milliseconds"),
                                      csv_text(row["camera"]), row["direction"], csv_text(row["make"]),
                                      csv_text(row["model"]), csv_text(row["colour"]), row["packets"],
-                                     row["images"], row["id"]))
+                                     row["images"], row["id"], STATUS_LABELS.get(row.get("site_status"), "Site Unregistered"),
+                                     STATUS_LABELS.get(row.get("site_status_at_read"), "Unknown"),
+                                     csv_text(row.get("cardholder_name")), csv_text(row.get("psf_number"))))
                     count += 1
             output.flush()
             os.fsync(output.fileno())

@@ -446,6 +446,17 @@ test('an allowed browser resumes blacklist audio after visibility changes withou
     assert.equal(e.oscillators.length,2);
 });
 
+test('offboarded users use the ordinary alert channel and retain its mute control', async () => {
+    const e=await setup();
+    await e.click('unregistered');
+    await e.tick({server_ms:105000,events:[{...event('former1','unregistered',101000),offboarded:true}]});
+    assert.equal(e.oscillators.length,4);
+    assert.equal(e.feedback.textContent,'Offboarded User · alert sound played.');
+    await e.click('unregistered');
+    await e.tick({server_ms:110000,events:[{...event('former2','unregistered',106000),offboarded:true}]});
+    assert.equal(e.oscillators.length,4);
+});
+
 (async () => {
     for (const [name, fn] of cases) {
         await fn();

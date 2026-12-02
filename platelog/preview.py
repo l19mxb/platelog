@@ -51,6 +51,7 @@ from .register_stats import render_stats
 from .registered_refresh import refresh_due_registrations, refresh_schedule, refresh_status, save_refresh_schedule
 from .store import RegistrationChanged, Store
 from .vehicle_import import IMPORT_BYTES, parse_plate_import
+from .directory import STATUS_LABELS
 
 CSS = """
 :root { font: 16px/1.5 system-ui, sans-serif; color: #172638; background: #f4f7fa; }
@@ -189,6 +190,9 @@ thead { background: #e3ebf4; } .registration { font-weight: 650; } section { mar
 .no-photo { display: grid; place-items: center; font-size: .78rem; }
 tr[data-registered] { --registration-color: #161616; }
 tr[data-registered="false"] { --registration-color: #a21b25; }
+tr[data-site-status="offboarded"] { --registration-color: #915800; background: #fff8e9; }
+.directory-conflict { display: block; font-size: .75rem; color: #805400; font-weight: 650; }
+.directory-person { display: block; max-width: 16rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 tr[data-registered] .photo { box-sizing: border-box; border: 2px solid var(--registration-color); }
 tr[data-registered] .registration a, .registration-status { color: var(--registration-color); }
 .registration-status { display: block; font-size: .75rem; }
@@ -209,6 +213,8 @@ td[data-column] { white-space: normal; overflow-wrap: anywhere; }
 td[data-column="make"], td[data-column="colour"] { white-space: nowrap; overflow-wrap: normal; }
 figure { margin: 12px 0; } figure img { display: block; width: auto; max-width: min(100%, 640px); height: auto; border-radius: 5px; }
 main:has(#show-history:not(:checked)) [data-column="history"],
+main:has(#show-name:not(:checked)) [data-column="name"],
+main:has(#show-psf:not(:checked)) [data-column="psf"],
 main:has(#show-camera:not(:checked)) [data-column="camera"],
 main:has(#show-make:not(:checked)) [data-column="make"],
 main:has(#show-model:not(:checked)) [data-column="model"],
@@ -515,17 +521,18 @@ if (vehicleImport) {
             reviewed = { file, mode, format, receipt: result.receipt };
             preview.querySelector('[data-import-summary]').textContent =
                 `${result.added.toLocaleString()} added · ${result.existing.toLocaleString()} kept from file · ` +
-                `${result.removed.toLocaleString()} removed · ${result.duplicates.toLocaleString()} duplicate registrations skipped · ` +
-                `${result.total.toLocaleString()} plates after import`;
+                `${result.removed.toLocaleString()} removed · ${result.duplicates.toLocaleString()} duplicate registrations merged · ` +
+                `${result.updated.toLocaleString()} updated · ${result.total.toLocaleString()} plates after import ` +
+                `(${result.registered.toLocaleString()} Site Registered / ${result.offboarded.toLocaleString()} Offboarded User)`;
             const report = result.import_report;
             preview.querySelector('[data-import-notes]').textContent = report.format === 'cardholders'
-                ? `${report.excluded_rows.toLocaleString()} non-authorised rows excluded · ` +
+                ? `${report.unauthorised_rows.toLocaleString()} No rows included · ` +
                   `${report.skipped_entries.toLocaleString()} invalid or empty entries skipped · ` +
                   `${report.spaces_removed.toLocaleString()} entries had spaces removed. ` +
                   'Check that commas separate different registrations. ' +
                   (report.shared_plates ? `${report.shared_plates.toLocaleString()} plates appear under both Yes and No; an authorised Yes entry takes priority.` : '')
                 : '';
-            showSample('[data-import-sample]', result.sample.map(row => `${row.action}: ${row.plate}`));
+            showSample('[data-import-sample]', result.sample.map(row => `${row.action}: ${row.plate} · ${row.status}`));
             showSample('[data-import-removals]', result.removed_sample);
             showSample('[data-import-warnings]', report.warnings);
             replaceCheck.required = mode === 'replace';
@@ -542,6 +549,7 @@ if (vehicleImport) {
         withUpload(async () => {
             const result = await upload('apply', reviewed);
             region.querySelector('[data-registered-count]').textContent = result.total.toLocaleString();
+            region.querySelector('[data-directory-status-counts]').textContent = `${result.registered.toLocaleString()} Site Registered · ${result.offboarded.toLocaleString()} Offboarded User`;
             message.textContent = `Import complete. ${result.added.toLocaleString()} added, ${result.removed.toLocaleString()} removed.` +
                 (result.import_report.skipped_entries ? ` ${result.import_report.skipped_entries.toLocaleString()} invalid or empty entries were skipped. Open Skipped entries for the full details.` : '');
             vehicleImport.reset();
@@ -612,7 +620,8 @@ def worksheet(rows, image_rows: set[int] | None = None):
         height = ' ht="78" customHeight="1"' if image_rows and number in image_rows else ""
         content.append(f'<row r="{number}"{height}>{"".join(cells)}</row>')
     columns = ('<col min="1" max="1" width="24" customWidth="1"/>'
-               '<col min="2" max="11" width="18" customWidth="1"/>' if image_rows is not None else
+               '<col min="2" max="13" width="18" customWidth="1"/><col min="14" max="14" width="28" customWidth="1"/>'
+               '<col min="15" max="15" width="18" customWidth="1"/>' if image_rows is not None else
                '<col min="1" max="2" width="22" customWidth="1"/>')
     drawing = '<drawing r:id="rId1"/>' if image_rows else ""
     return (f'<worksheet xmlns="{OOXML}spreadsheetml/2006/main" xmlns:r="{OFFICE_REL}">'
@@ -658,12 +667,12 @@ def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | Zo
     summary = [("Filter", "Value"), ("From (inclusive)", filters.start or "Any time"),
                ("To (inclusive minute)", filters.end or "Any time"), ("Time zone", str(zone)),
                ("Vehicle Registration", filters.plate or "All registrations"),
-               ("Site registration", {"registered": "Site Registered", "unregistered": "Site Unregistered"}.get(filters.registration, "All vehicles")),
+               ("Site registration", STATUS_LABELS.get(filters.registration, "All vehicles")),
                ("Camera", CAMERA_NAMES.get(filters.camera, filters.camera) or "All cameras"),
                ("Passages", len(rows)), ("Embedded photos", "Included" if include_photos else "Omitted"),
                (), ("Camera", "Passages"),
                *((CAMERA_NAMES.get(camera, camera), count) for camera, count in sorted(counts.items()))]
-    passages = [("Image", "Vehicle Registration", "Date", "Time", "UTC offset", "Camera", "Direction", "Make", "Model", "Colour", "Photos")]
+    passages = [("Image", "Vehicle Registration", "Date", "Time", "UTC offset", "Camera", "Direction", "Make", "Model", "Colour", "Photos", "Site status", "Status at read", "Name", "PSF #")]
     output = BytesIO()
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
         anchors = []
@@ -694,7 +703,10 @@ def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | Zo
                     image_label = ""
             passages.append((image_label, row["plate"], capture.strftime("%Y-%m-%d"), capture.strftime("%H:%M:%S"),
                              capture.strftime("%z"), CAMERA_NAMES.get(row["camera"], row["camera"]), row["direction"].title(),
-                             row["make"], row["model"], row["colour"], row["images"]))
+                             row["make"], row["model"], row["colour"], row["images"],
+                             STATUS_LABELS.get(row.get("site_status"), "Site Unregistered"),
+                             STATUS_LABELS.get(row.get("site_status_at_read"), "Unknown"),
+                             row.get("cardholder_name", ""), row.get("psf_number", "")))
 
         types = ['<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>']
         if anchors:
@@ -905,7 +917,9 @@ def registered_refresh_form(store: Store, csrf: str, zone: str, *, draft: dict |
                   f'{success["total"]:,} plates · {success["added"]:,} added · {success["removed"]:,} removed.</p>')
         report = success.get("import_report", {})
         if report.get("format") == "cardholders":
-            result += (f'<p>{report["excluded_rows"]:,} non-authorised rows excluded · '
+            row_note = (f'{report["unauthorised_rows"]:,} No rows included' if "unauthorised_rows" in report else
+                        f'Legacy import: {report["excluded_rows"]:,} No rows were excluded by the previous importer')
+            result += (f'<p>{row_note} · '
                        f'{report["skipped_entries"]:,} invalid or empty entries skipped · '
                        f'{report["spaces_removed"]:,} entries had spaces removed. '
                        'Check that commas separate different registrations.</p>')
@@ -926,7 +940,7 @@ def registered_refresh_form(store: Store, csrf: str, zone: str, *, draft: dict |
     time_field = field("refresh-time", "Refresh time", f'<input type="time" name="run_time" value="{escape(schedule["run_time"])}" required>',
                        f"Run once each day in {zone} time. Invalid or empty authorised entries are recorded in Skipped entries.")
     return f'''<section id="registered-refresh"><h4>Scheduled list refresh</h4>
-        <p>Replace the registered list once a day from a CSV in {escape(zone)} time.</p>
+        <p>Replace the vehicle directory once a day from a CSV in {escape(zone)} time.</p>
         <form class="form-grid" method="post" action="/admin/registered-refresh#registered-refresh">
             <input type="hidden" name="csrf" value="{csrf}">
             <label class="enable field-wide"><input type="checkbox" name="enabled" value="yes" {'checked' if schedule["enabled"] else ''}> Enable scheduled refresh</label>
@@ -934,16 +948,18 @@ def registered_refresh_form(store: Store, csrf: str, zone: str, *, draft: dict |
         {message}{result}</section>'''
 
 
-def registered_vehicles_form(csrf: str, count: int, refresh: str) -> str:
+def registered_vehicles_form(csrf: str, count: int, refresh: str, directory_counts: dict | None = None) -> str:
+    counts = directory_counts or {"total": count, "registered": count, "offboarded": 0}
     upload = field("plate-file", "Plate list", '<input type="file" name="plate_file" accept=".csv,.xlsx" required>',
                    "Use a CSV or XLSX with a Plate column, or Vehicle and Cardholder Authorised columns. Keep registrations as Text in Excel to preserve leading zeros. Commas separate plates; spaces are removed; punctuation is skipped for review.")
     mode = field("import-mode", "Import mode", '<select name="import_mode"><option value="replace" selected>Replace entire list</option><option value="add">Add to existing list</option></select>',
                  "Add keeps existing registrations. Replace removes registrations absent from the file, after you preview and confirm the change.")
     return f'''<section id="registered-vehicles"><h3>Import list</h3>
-        <p><strong data-registered-count>{count:,}</strong> registered plates ·
+        <p><strong data-registered-count>{counts['total']:,}</strong> imported vehicles ·
+        <span data-directory-status-counts>{counts['registered']:,} Site Registered · {counts['offboarded']:,} Offboarded User</span> ·
         <a href="/admin/registered-vehicles/template.csv">Download CSV template</a> ·
         <a href="/admin/import-review">Skipped entries</a></p>
-        <p>Comma-separated registrations; spaces removed. Only authorised Yes rows are registered in cardholder exports.</p>
+        <p>Both Yes and No rows are imported. Yes = Site Registered; No = Offboarded User. Optional Cardholder Name and PSF # columns appear in the plate log. Commas separate registrations; spaces are removed.</p>
         <form class="form-grid" id="vehicle-import" data-csrf="{csrf}" method="post">{upload}{mode}
             <div class="form-actions"><button type="submit">Preview import</button></div></form>
         <p data-import-message role="status"></p>
@@ -954,7 +970,7 @@ def registered_vehicles_form(csrf: str, count: int, refresh: str) -> str:
                 <div hidden>First 20 entries for review<ul data-import-warnings></ul></div></div>
             <form data-import-confirm method="post">
                 <label class="enable" hidden><input type="checkbox" name="confirm_replace" value="yes">
-                Remove all currently registered plates missing from this file</label>
+                Remove all imported vehicles missing from this file</label>
                 <button type="submit">Apply import</button></form>
         </div>{refresh}</section>'''
 
@@ -1163,7 +1179,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             actions = '<a class="camera-add" href="/admin?section=axis-cameras&amp;camera=#camera-editor">Add camera</a>'
         elif section == "registered-vehicles":
             refresh = registered_refresh_form(store, csrf, zone, draft=refresh_draft, notice=refresh_notice)
-            content = registered_vehicles_form(csrf, store.registered_count(), refresh)
+            content = registered_vehicles_form(csrf, store.registered_count(), refresh, store.directory_counts())
         elif section == "audible-alerts":
             content = audible_settings_form(csrf, store.audible_settings())
         elif section == "csv-reports":
@@ -1416,7 +1432,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
     def registration_template(request: Request):
         if not admin_csrf(request):
             raise HTTPException(403, "Sign in as administrator.")
-        return Response("Plate\r\n", media_type="text/csv",
+        return Response("Cardholder Name,PSF #,Vehicle,Cardholder Authorised\r\n", media_type="text/csv",
                         headers={"Content-Disposition": 'attachment; filename="platelog-registered-plates.csv"'})
 
     @app.get("/admin/import-review", response_class=HTMLResponse)
@@ -1611,8 +1627,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             return dashboard(csrf, "Download Tester requires staff HTTPS and an enabled HTTPS camera listener.", 400, section="axis-cameras")
         try:
             uri = tester_uri(tester_host or request.url.hostname, camera_port)
-            sample = await run_in_threadpool(store.tester_registration_sample)
-            data = await run_in_threadpool(build_tester_bundle, store.database.parent, uri, registration_sample=sample)
+            sample = await run_in_threadpool(store.tester_scenario_samples)
+            data = await run_in_threadpool(build_tester_bundle, store.database.parent, uri, scenario_samples=sample)
         except (OSError, ValueError) as exc:
             record_event(store.database.parent, "request.failed", "admin", level="error", error=exc, route="admin")
             return dashboard(csrf, "The Tester download could not be created. Check the complete package, data-folder permissions and server DNS name.", 500, section="axis-cameras")
@@ -1891,8 +1907,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
     def filters_for_request(plate: str = Query("", max_length=128), camera: str = Query("", max_length=128),
                             start: str = Query("", max_length=16), end: str = Query("", max_length=16),
                             registration: str = Query("", max_length=16)) -> RegisterFilters:
-        if registration not in {"", "registered", "unregistered"}:
-            raise HTTPException(400, "Choose All vehicles, Site Registered or Site Unregistered.")
+        if registration not in {"", "registered", "unregistered", "offboarded"}:
+            raise HTTPException(400, "Choose All vehicles, Site Registered, Offboarded User or Site Unregistered.")
         zone = register_zone()
         lower = time_bound(start, zone)
         upper = time_bound(end, zone, end=True)
@@ -1940,7 +1956,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             selected = " selected" if filters.camera == key else ""
             options.append(f'<option value="{escape(key)}"{selected}>{escape(CAMERA_NAMES.get(key, key))}</option>')
         registration_options = "".join(f'<option value="{key}"{" selected" if filters.registration == key else ""}>{label}</option>'
-                                       for key, label in (("", "All vehicles"), ("registered", "Site Registered"), ("unregistered", "Site Unregistered")))
+                                       for key, label in (("", "All vehicles"), *STATUS_LABELS.items()))
         controls = f'''<form id="register-search" action="/" method="get"><label>Vehicle Registration <input type="search" name="plate" maxlength="128" value="{escape(filters.plate)}" autocomplete="off" spellcheck="false"></label>
             <label>Camera <select name="camera">{"".join(options)}</select></label>
             <label>Site registration <select name="registration" title="Matches the current site registration list, as shown beside each vehicle.">{registration_options}</select></label>
@@ -1949,8 +1965,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             <button type="submit">Search</button><button type="submit" formaction="/register/export" data-export>Export Excel</button>
             <button type="submit" formaction="/register/export" data-export name="photos" value="false">Excel without photos</button>
             <a href="/" data-clear-search>Clear</a></form>'''
-        toggles = "".join(f'<label><input type="checkbox" id="show-{key}" data-column-toggle="{key}" checked> {key.title()}</label>'
-                          for key in ("history", "camera", *VEHICLE_COLUMNS))
+        toggles = "".join(f'<label><input type="checkbox" id="show-{key}" data-column-toggle="{key}" checked> {"PSF #" if key == "psf" else key.title()}</label>'
+                          for key in ("name", "psf", "history", "camera", *VEHICLE_COLUMNS))
         toolbar = f'<div class="toolbar">{controls}<fieldset><legend>Columns</legend>{toggles}</fieldset></div>'
         activity = render_stats(store, time.time_ns() // 1_000_000, filters.camera, filters.zone)
         stats = f'''<details id="register-activity" class="register-stats" open aria-labelledby="stats-heading">
@@ -2003,7 +2019,18 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             link = f"/passages/{row['id']}"
             plate_text = escape(row["plate"])
             registered = "true" if row["registered"] else "false"
-            registration = "Site Registered" if row["registered"] else "Site Unregistered"
+            registration = STATUS_LABELS[row["site_status"]]
+            conflict_badge = '<span class="directory-conflict">Shared authorisation conflict</span>' if row["registration_conflict"] else ""
+            people = row["cardholders"]
+            def person_cell(key, label):
+                values = [person[key] or "—" for person in people[:3]]
+                if not values:
+                    values = ["Unknown" if key == "name" and row["site_status"] == "unregistered" else "—"]
+                content = "".join(f'<span class="directory-person" title="{escape(value)}">{escape(value)}</span>' for value in values)
+                if len(people) > 3:
+                    content += f'<a href="{link}">+{len(people)-3} more</a>'
+                return f'<td data-column="{label}">{content}</td>'
+            people_cells = person_cell("name", "name") + person_cell("psf", "psf")
             blacklisted = "true" if row["blacklisted"] else "false"
             blacklist_badge = '<span class="blacklist-badge">⚠ Blacklisted</span>' if row["blacklisted"] else ""
             photo_label = "Image expired" if row["photo_expired"] else "No image"
@@ -2018,23 +2045,25 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             cells = "".join(f'<td data-column="{key}">{escape(row[key]) if row[key] else "—"}</td>'
                             for key in VEHICLE_COLUMNS)
             count, unknown = row["unregistered_passes"], row["history_unknown"]
-            recorded = "Unknown" if row["registered_at_read"] is None else "Site Registered" if row["registered_at_read"] else "Site Unregistered"
-            if row["registered"]:
-                history_cell = '<td class="passage-history muted" data-column="history" title="Currently Site Registered; Site Unregistered history is hidden.">—</td>'
+            recorded = STATUS_LABELS.get(row["site_status_at_read"], "Unknown")
+            if row["site_status"] != "unregistered":
+                history_cell = f'<td class="passage-history muted" data-column="history" title="Currently {registration}; Site Unregistered history is hidden.">—</td>'
             else:
                 history_title = escape(f"{count} confirmed previous unregistered passages in {history_days} days before this read; this passage is excluded. "
                                        f"{unknown} earlier passages have unknown historical status.")
                 history_cell = (f'<td class="passage-history" data-column="history" data-unregistered-count="{count}" data-history-unknown="{unknown}" title="{history_title}">'
                                 f'<strong>{count if count or not unknown else "—"}</strong>'
                                 f'{f"<span class=history-unknown>{unknown} unknown</span>" if unknown else ""}</td>')
-            result.append(f'''<tr data-registered="{registered}" data-blacklisted="{blacklisted}"><td>{photo}</td>
-                <td class="registration"><a href="{link}">{plate_text}</a>{blacklist_badge}<span class="registration-status" title="Current site registration. At first receipt: {recorded}.">{registration}</span></td>
-                {history_cell}<td data-column="camera">{camera_name}</td>
+            result.append(f'''<tr data-registered="{registered}" data-blacklisted="{blacklisted}" data-site-status="{row['site_status']}"><td>{photo}</td>
+                <td class="registration"><a href="{link}">{plate_text}</a>{blacklist_badge}<span class="registration-status" title="Current site registration. At first receipt: {recorded}.">{registration}</span>{conflict_badge}</td>
+                {people_cells}{history_cell}<td data-column="camera">{camera_name}</td>
                 <td>{date}</td><td><time datetime="{capture.isoformat()}" title="{capture.strftime('%Z %z')}">{time}</time></td>{cells}</tr>''')
         headings = "".join(f'<th scope="col" data-column="{key}">{key.title()}</th>' for key in VEHICLE_COLUMNS)
         return f'''<div data-register-page="{page}">{top}<p id="register-summary" class="muted">{caption}</p>
             <div class="scroll"><table aria-labelledby="register-summary">
             <thead><tr><th scope="col">Image</th><th scope="col">Vehicle Registration</th>
+            <th scope="col" data-column="name" title="Linked cardholders from the current import; the camera does not identify the driver.">Name</th>
+            <th scope="col" data-column="psf" title="PSF # from the current import; leading zeros are preserved.">PSF #</th>
             <th scope="col" class="history-heading" data-column="history"><span class="history-label">Previous Site Unregistered<span class="history-window">passes · {history_days} days</span></span> {history_help}</th>
             <th scope="col" data-column="camera">Camera</th><th scope="col">Date</th><th scope="col">Time</th>{headings}</tr></thead>
             <tbody>{"".join(result)}</tbody></table></div>{bottom}</div>'''
@@ -2087,6 +2116,16 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             reason = escape(detail["blacklist_reason"]) or "No reason provided. Contact an administrator for instructions."
             heading += f'''<section class="blacklist-alert" aria-label="Blacklist reason and operator instructions">
                 <h2>⚠ Blacklisted vehicle</h2><p class="blacklist-reason">{reason}</p></section>'''
+        directory_rows = "".join(f'<tr><td>{escape(person["name"]) or "—"}</td><td>{escape(person["psf"]) or "—"}</td>'
+                                 f'<td>{"Site Registered" if person["authorised"] else "Offboarded User"}</td></tr>'
+                                 for person in detail["cardholders"])
+        conflict = '<p class="directory-conflict">Shared authorisation conflict: this registration appears on both Yes and No records. Site Registered takes precedence.</p>' if detail["registration_conflict"] else ""
+        heading += f'<section><h2>{STATUS_LABELS[detail["site_status"]]}</h2>{conflict}'
+        if directory_rows:
+            heading += f'<p>Linked cardholders from the current import. Driver identity is not verified by a plate read.</p><div class="scroll"><table><thead><tr><th>Name</th><th>PSF #</th><th>Status</th></tr></thead><tbody>{directory_rows}</tbody></table></div>'
+        else:
+            heading += '<p>No cardholder details are available in the current import.</p>'
+        heading += '</section>'
         history = []
         photos = []
         for packet in detail["history"]:

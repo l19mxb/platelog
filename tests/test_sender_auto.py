@@ -20,7 +20,7 @@ if not EXAMPLES.is_dir():
 PS51 = Path(os.environ.get('SystemRoot', 'C:/Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
 
 DRIVER = r'''
-param([string]$Examples,[string]$Root,[string]$Uri='http://127.0.0.1:1/api/axis/auto-test/events',[switch]$Live,[switch]$Mixed)
+param([string]$Examples,[string]$Root,[string]$Uri='http://127.0.0.1:1/api/axis/auto-test/events',[switch]$Live,[switch]$Mixed,[switch]$Three)
 $ErrorActionPreference='Stop'
 . (Join-Path $Examples 'Start-AxisSender.ps1') -NoShow -Uri $Uri
 function Save-Result($Value){[IO.File]::WriteAllText((Join-Path $Root 'auto-result.json'),($Value|ConvertTo-Json -Depth 8),[Text.UTF8Encoding]::new($false))}
@@ -29,6 +29,7 @@ if($Live){
     try{
         $window.Form.Show();$window.RandomImage.Checked=$true
         if($Mixed){$window.RegisteredPlates=@('KNOWN001','KNOWN002');$window.MixRegistered.Enabled=$true;$window.MixRegistered.Checked=$true}
+        if($Three){$window.OffboardedPlates=@('FORMER001');$window.UnregisteredPlates=@('UNKNOWN001');$window.MixOffboarded.Enabled=$true;$window.MixOffboarded.Checked=$true}
         $stoppedByDefault=(!$window.AutoRunning-and$null-eq$window.Operation)
         $window.Auto.PerformClick();$deadline=[DateTime]::UtcNow.AddSeconds(32)
         do{[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 25}while($window.AutoRunning-and$window.AutoAccepted-lt3-and[DateTime]::UtcNow-lt$deadline)
@@ -115,6 +116,18 @@ try{
     $mix.selected=$selected;$mix.pool_unchanged=(@($paired.RegisteredPlates).Count-eq2-and$paired.RegisteredPlates[0]-eq'KNOWN001'-and$paired.RegisteredPlates[1]-eq'KNOWN002')
     $mix.no_request=($script:Calls.Count-eq7)
 }finally{$mixedWindow.Form.Close();$mixedWindow.Form.Dispose()}
+$pairData.offboarded_sample=@{total=1;plates=@('FORMER001')};$pairData.unregistered_sample=@{total=1;plates=@('UNKNOWN001')}
+[IO.File]::WriteAllText($pairPath,($pairData|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
+$threePair=Get-AxisSenderPairing $pairPath;$threeWindow=New-AxisSenderWindow $threePair.Uri $threePair
+try{
+    $threeWindow.Form.Show();$threeWindow.Timer.Stop();$threeWindow.MixRegistered.Checked=$true;$threeWindow.MixOffboarded.Checked=$true
+    $mix.three_offboarded_enabled=$threeWindow.MixOffboarded.Enabled;$triples=@()
+    foreach($index in 1..9){Set-AxisSenderRandomFields;$triples+=$threeWindow.Document.Registration}
+    $mix.three_selected=$triples
+    $threeWindow.OffboardedPlates=@();$threeWindow.MixRegistered.Checked=$false;Start-AxisSenderAuto
+    $mix.empty_offboarded_stopped=(!$threeWindow.AutoRunning-and$null-eq$threeWindow.Operation-and$script:Calls.Count-eq7)
+    $mix.empty_offboarded_message=$threeWindow.Response.Text
+}finally{$threeWindow.Form.Close();$threeWindow.Form.Dispose()}
 $pairData.Remove('registered_sample');[IO.File]::WriteAllText($pairPath,($pairData|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
 $legacy=Get-AxisSenderPairing $pairPath;$emptyWindow=New-AxisSenderWindow $legacy.Uri $legacy
 try{
@@ -201,6 +214,15 @@ class AutoSenderTests(unittest.TestCase):
         self.assertTrue(closed['stopped'] and closed['timer_stopped'] and closed['disposed'])
         self.assertEqual(closed['count'], 7)
 
+    def test_three_scenario_cycle_and_missing_offboarded_pool_stop_before_post(self):
+        mix=self.probe['mix']
+        self.assertTrue(mix['three_offboarded_enabled'] and mix['empty_offboarded_stopped'])
+        self.assertIn('No offboarded plates',mix['empty_offboarded_message'])
+        for index,plate in enumerate(mix['three_selected']):
+            if index%3==0:self.assertIn(plate,{'KNOWN001','KNOWN002'})
+            elif index%3==1:self.assertEqual(plate,'FORMER001')
+            else:self.assertEqual(plate,'UNKNOWN001')
+
     def test_rejection_timeout_cancel_and_bad_image_stop_without_retry(self):
         for key, count in (('rejected', 3), ('timeout', 4), ('cancel', 5), ('malformed', 6), ('invalid', 6)):
             self.assertTrue(self.probe[key]['stopped'], key)
@@ -216,16 +238,24 @@ class AutoSenderTests(unittest.TestCase):
     def test_real_timer_mixes_registered_and_generated_photo_events(self):
         self.check_real_timer(mixed=True)
 
-    def check_real_timer(self, *, mixed):
+    def test_real_timer_delivers_registered_offboarded_and_unknown_with_directory_details(self):
+        self.check_real_timer(mixed=True,offboarded=True)
+
+    def check_real_timer(self, *, mixed, offboarded=False):
         import uvicorn
         from platelog.receiver import make_camera_receiver
-        folder = self.root/('mixed-live' if mixed else 'live')
+        folder = self.root/('three-live' if offboarded else 'mixed-live' if mixed else 'live')
         store = Store(folder)
         store.save_camera('auto-test', 'none', '', '')
         if mixed:
             plates = {'known001': 'KNOWN001', 'known002': 'KNOWN002'}
             review = store.registration_import(plates, True)
             store.registration_import(plates, True, review['revision'])
+        if offboarded:
+            from platelog.vehicle_import import parse_plate_import
+            imported=parse_plate_import(b'Cardholder Name,PSF #,Vehicle,Cardholder Authorised\nActive Demo,001,KNOWN001,Yes\nActive Two,002,KNOWN002,Yes\nFormer Demo,003,FORMER001,No\n','csv')
+            review=store.registration_import(imported.plates,True,imported=imported)
+            store.registration_import(imported.plates,True,review['revision'],imported=imported)
         listener = socket.socket()
         listener.bind(('127.0.0.1', 0))
         server = uvicorn.Server(uvicorn.Config(make_camera_receiver(folder, 'localhost'), log_level='critical'))
@@ -236,7 +266,7 @@ class AutoSenderTests(unittest.TestCase):
             while not server.started and time.monotonic()<deadline:
                 time.sleep(.02)
             self.assertTrue(server.started)
-            self.run_ps('-Live', *(['-Mixed'] if mixed else []), '-Uri', f'http://127.0.0.1:{listener.getsockname()[1]}/api/axis/auto-test/events')
+            self.run_ps('-Live', *(['-Mixed'] if mixed else []), *(['-Three'] if offboarded else []), '-Uri', f'http://127.0.0.1:{listener.getsockname()[1]}/api/axis/auto-test/events')
             result = json.loads((self.root/'auto-result.json').read_text())
             self.assertTrue(result['default_stopped'] and result['stopped'] and result['now'], result)
             self.assertEqual((result['accepted'], result['accepted_after_stop']), (3, 3), result)
@@ -250,11 +280,16 @@ class AutoSenderTests(unittest.TestCase):
             if mixed:
                 with closing(store.connect()) as db:
                     states = [row[0] for row in db.execute('SELECT registered_at_read FROM passages ORDER BY first_ms')]
-                self.assertEqual(states, [1, 0, 1])
+                self.assertEqual(states, [1, 0, 0] if offboarded else [1, 0, 1])
                 self.assertEqual(store.registered_count(), 2)
+            if offboarded:
+                states=[r['site_status'] for r in sorted(rows,key=lambda r:r['capture_ms'])]
+                self.assertEqual(states,['registered','offboarded','unregistered'])
+                former=next(r for r in rows if r['site_status']=='offboarded')
+                self.assertEqual((former['cardholder_name'],former['psf_number']),('Former Demo','003'))
             hashes = {hashlib.sha256(path.read_bytes()).hexdigest() for path in (EXAMPLES/'VehicleImages').glob('*.jpg')}
             for row in rows:
-                self.assertRegex(row['plate'], r'^(?:[A-Z]{3}\d{3}|KNOWN00[12])$')
+                self.assertRegex(row['plate'], r'^(?:[A-Z]{3}\d{3}|KNOWN00[12]|FORMER001|UNKNOWN001)$')
                 self.assertTrue(row['make'] and row['model'] and row['colour'])
                 self.assertIn(hashlib.sha256(store.image_path(row['photo_id']).read_bytes()).hexdigest(), hashes)
         finally:

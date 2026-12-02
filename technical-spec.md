@@ -6,6 +6,18 @@ The [offline Windows Server pilot](README.md#offline-windows-server-pilot) serve
 
 The design sections below retain proposals for later work, including individual accounts, per-user export auditing, a selected-day timeline and evidence ZIP archives.
 
+## Imported vehicle directory
+
+`vehicle_directory` stores each canonical plate, current registered/offboarded status and linked cardholders (name, PSF and Yes/No authorisation). `registered_plates` remains an active-only compatibility table. Yes wins when a plate has both Yes and No associations; the UI shows a conflict and lists both people. Missing plates are Site Unregistered. Camera JSON cannot set directory metadata or status. Import preview and apply share an optimistic revision; a metadata-only change also invalidates older previews.
+
+CSV/XLSX cardholder imports accept both Yes and No records. The optional headings are `Cardholder Name` and `PSF #`; the required headings are `Vehicle` and `Cardholder Authorised`. Plain Plate-only imports remain supported. Replacement applies to the whole directory. Add updates listed cardholder records and keeps absent entries. No-only files are valid. Names are limited to 200 characters, PSF to 80, and each plate to 100 distinct linked cardholders. Invalid vehicle entries remain available in Skipped entries.
+
+`offboarded_membership` records generation ranges alongside active `registration_membership`. Each passage saves `site_status_at_read`, using its first-receipt directory generation even after OCR corrections. Legacy Boolean classifications migrate to registered/unregistered; unknown remains unknown. Historical offboarding is never inferred. Current status, Name and PSF in the UI and reports follow the current directory. Previous Site Unregistered passes exclude registered/offboarded reads. Directory and membership records are included in normal database backup/restore; passage retention does not delete the directory.
+
+Alarm rules accept the third `offboarded` trigger; migration preserves existing scopes, modes and activity. Unregistered continues to mean absent from the directory. The original one-rule-per-source priority and delivery protections remain. Email includes current linked Name/PSF when available. Offboarded reads use the ordinary unregistered audible channel; the Admin-only blacklist chirp retains priority.
+
+Admin Tester downloads contain separate bounded plate-only snapshots (up to 100 active, 100 offboarded, 100 generated absent keys), with no Name or PSF. Selected categories cycle through active/offboarded/absent; server-side current classification remains authoritative. Downloads retain the existing intake-only credential and require Admin authentication/CSRF. Cardholder details are excluded from diagnostic bundles and public examples; exports and skipped-row reviews require the site's normal access controls.
+
 ## Implemented manual blacklist
 
 Admin maintains an independent `blacklisted_plates` table: stable entry ID, canonical plate key (unique), display registration, plain-text reason, enabled flag and optimistic edit revision. There is no expiry date. CSV replacement and passage retention leave it intact. SQLite database backups retain it.

@@ -12,8 +12,8 @@ from .alarms import ALL_CAMERAS, ALARM_ACTIONS, ALARM_MODES, ALARM_TRIGGERS, MAX
 from .email_alerts import DEFAULT_SUBJECT, SECURITY_LABELS, SMTP_SECRET_PREFIX
 from .tester import TESTER_CAMERA
 
-SITE_TRIGGERS = {key: "Site " + label for key, label in ALARM_TRIGGERS.items()}
-RESULTS = {"registered": "Site Registered", "unregistered": "Site Unregistered", "held": "Held", "logged": "Would send",
+SITE_TRIGGERS = ALARM_TRIGGERS
+RESULTS = {"registered": "Site Registered", "unregistered": "Site Unregistered", "offboarded": "Offboarded User", "held": "Held", "logged": "Would send",
            "dispatching": "Unconfirmed", "accepted": "Accepted", "failed": "Failed", "unconfirmed": "Unconfirmed", "partial": "Partial"}
 
 
@@ -41,7 +41,7 @@ def rule_editor(csrf: str, camera_control: str, fields: dict, *, editing: bool) 
     mode = field("rule-mode", "Mode", f'<select name="mode">{options(ALARM_MODES, fields.get("mode", "log"))}</select>',
                  "Off disables this rule. Log only records a match without sending a command or email. Use Live after testing.")
     trigger = field("rule-trigger", "Trigger", f'<select name="trigger">{options(SITE_TRIGGERS, fields.get("trigger", "unregistered"))}</select>',
-                    "Matches the latest plate against Registered vehicles after a two-second settling period. An empty list holds all actions.")
+                    "After two seconds, Yes records match Site Registered, No-only records match Offboarded User, and absent plates match Site Unregistered. A shared Yes/No plate stays Site Registered and shows a conflict. An empty directory holds all actions.")
     action = field("rule-action", "Action", f'<select name="action">{options(ALARM_ACTIONS, fields.get("action", "vapix"))}</select>',
                    "Choose a timed VAPIX command, an email, or both. Each enabled action is attempted once per qualifying passage.")
     command = field("rule-command", "VAPIX command URL", f'<textarea name="command" rows="2" maxlength="{MAX_COMMAND_LENGTH}" '
