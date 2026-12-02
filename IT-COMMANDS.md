@@ -126,7 +126,7 @@ Change `--days 1` to `2`, `3` or `all`. Detailed logs keep up to **30 days or 8 
 
 **CSV imports:** **Replace entire list** is the default. Preview the changes and confirm replacement before applying. Scheduled refreshes also replace the list.
 
-**Blacklist:** use **Admin → Blacklisted vehicles** to add a registration, reason/operator instructions and Enabled. No expiry date. CSV imports leave it intact. Operators click the flagged registration or photo to see the reason. The urgent triple-beep defaults on; only **Admin → Audible alerts** can disable it or preview it with **Test blacklist sound**. Main-page mute buttons leave this alert armed. Browser sound permission and a visible tab are required. Relay/email rules and gate access are unchanged. [Details](README.md#blacklisted-vehicles)
+**Blacklist:** use **Admin → Blacklisted vehicles** to add a registration, reason/operator instructions and Enabled. No expiry date. CSV imports leave it intact. Operators click the flagged registration or photo to see the reason. The short whoop-whoop siren defaults on; only **Admin → Audible alerts** can disable it or preview it with **Test blacklist sound**. Main-page mute buttons leave this alert armed. Browser sound permission and a visible tab are required. Relay/email rules and gate access are unchanged. [Details](README.md#blacklisted-vehicles)
 
 `START-HERE.md` and `HARDENING.md` inside the ZIP cover full deployment, live acceptance and rollback.
 

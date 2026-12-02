@@ -34,14 +34,14 @@ def settings_form(csrf: str, settings: dict) -> str:
     blacklisted = " checked" if settings["blacklisted"] else ""
     registered_help = help_tip("sound-registered", "Site Registered vehicle sound", "A soft success chime for a fresh read that matches the current site registration list. The plate log's camera filter applies.")
     unregistered_help = help_tip("sound-unregistered", "Site Unregistered vehicle sound", "A sharper four-pulse alert for a fresh read absent from the current site registration list. An empty registered list, hidden tab or duplicate replay will not sound.")
-    blacklist_help = help_tip("sound-blacklisted", "Blacklisted vehicle sound", "A distinct urgent triple-beep, enabled by default. Takes priority over either normal vehicle chime and works without a registration CSV. Operators cannot mute it from Plate log. The selected camera filter applies; the browser needs sound permission and a visible tab.")
+    blacklist_help = help_tip("sound-blacklisted", "Blacklisted vehicle sound", "A short police-style whoop-whoop siren, enabled by default. Takes priority over either normal vehicle chime and works without a registration CSV. Operators cannot mute it from Plate log. The selected camera filter applies; the browser needs sound permission and a visible tab.")
     return f"""<section id="audible-alerts"><h3>Vehicle sounds</h3>
         <form class="form-grid" method="post" action="/admin/audible-alerts">
         <input type="hidden" name="csrf" value="{escape(csrf)}">
         <input type="hidden" name="sound_version" value="2">
         <div class="enable field-wide"><label class="enable"><input type="checkbox" name="registered" value="yes"{known}> Site Registered vehicle · success chime</label>{registered_help}</div>
         <div class="enable field-wide"><label class="enable"><input type="checkbox" name="unregistered" value="yes"{unknown}> Site Unregistered vehicle · alert chime</label>{unregistered_help}</div>
-        <div class="enable field-wide"><label class="enable"><input type="checkbox" name="blacklisted" value="yes"{blacklisted}> Blacklisted vehicle · urgent triple-beep</label>{blacklist_help}</div>
+        <div class="enable field-wide"><label class="enable"><input type="checkbox" name="blacklisted" value="yes"{blacklisted}> Blacklisted vehicle · whoop-whoop siren</label>{blacklist_help}</div>
         <div class="form-actions"><button type="submit">Save sounds</button></div></form>
         <div class="sound-tests"><button type="button" data-test-audio="registered">Test success sound</button>
         <button type="button" data-test-audio="unregistered">Test alert sound</button>
@@ -98,22 +98,28 @@ JS = """
     function chime(kind, offset = 0) {
         const success = kind === 'registered';
         const blacklist = kind === 'blacklisted';
-        const notes = blacklist ? [1046, 784, 1046] : success ? [660, 880] : [880, 1320, 880, 1320];
+        const notes = blacklist ? [500, 500] : success ? [660, 880] : [880, 1320, 880, 1320];
         const begins = audio.currentTime + 0.02 + offset;
         notes.forEach((frequency, index) => {
-            const at = begins + index * (blacklist ? 0.30 : success ? 0.16 : 0.125);
+            const at = begins + index * (blacklist ? 0.65 : success ? 0.16 : 0.125);
             const oscillator = audio.createOscillator();
             const gain = audio.createGain();
-            oscillator.type = success ? 'sine' : 'square';
-            oscillator.frequency.value = frequency;
+            oscillator.type = blacklist ? 'sawtooth' : success ? 'sine' : 'square';
+            if (blacklist) {
+                // Two short rising sweeps with a quick return: "whoop whoop".
+                oscillator.frequency.setValueAtTime(frequency, at);
+                oscillator.frequency.linearRampToValueAtTime(1500, at + 0.42);
+                oscillator.frequency.linearRampToValueAtTime(frequency, at + 0.49);
+            } else oscillator.frequency.value = frequency;
             gain.gain.setValueAtTime(0, at);
-            gain.gain.linearRampToValueAtTime(blacklist ? 0.17 : success ? 0.18 : 0.16, at + (success ? 0.015 : 0.006));
-            if (blacklist) gain.gain.setValueAtTime(0.17, at + 0.12);
-            gain.gain.exponentialRampToValueAtTime(0.001, at + (blacklist ? 0.21 : success ? 0.14 : 0.10));
+            gain.gain.linearRampToValueAtTime(blacklist ? 0.17 : success ? 0.18 : 0.16, at + (blacklist ? 0.012 : success ? 0.015 : 0.006));
+            if (blacklist) gain.gain.setValueAtTime(0.17, at + 0.42);
+            gain.gain.exponentialRampToValueAtTime(0.001, at + (blacklist ? 0.52 : success ? 0.14 : 0.10));
+            if (blacklist) gain.gain.linearRampToValueAtTime(0, at + 0.54);
             oscillator.connect(gain);
             gain.connect(audio.destination);
             oscillator.start(at);
-            oscillator.stop(at + (blacklist ? 0.23 : success ? 0.15 : 0.11));
+            oscillator.stop(at + (blacklist ? 0.55 : success ? 0.15 : 0.11));
             playing.set(oscillator, kind);
             oscillator.onended = () => { playing.delete(oscillator); oscillator.disconnect(); gain.disconnect(); };
         });
@@ -125,7 +131,7 @@ JS = """
             try {
                 await enableAudio();
                 chime(test.dataset.testAudio);
-                feedback.textContent = test.dataset.testAudio === 'blacklisted' ? 'Blacklist triple-beep played.' :
+                feedback.textContent = test.dataset.testAudio === 'blacklisted' ? 'Blacklist whoop-whoop siren played.' :
                     test.dataset.testAudio === 'registered' ? 'Success sound played.' : 'Alert sound played.';
             } catch (error) {
                 feedback.textContent = error.message;
@@ -347,10 +353,10 @@ JS = """
                     versions[event.kind] === kindVersion[event.kind] && event.received_ms > after[event.kind]);
                 audible.sort((a,b) => Number(b.kind === 'blacklisted') - Number(a.kind === 'blacklisted'));
                 let offset = 0;
-                audible.forEach(event => { chime(event.kind, offset); offset += event.kind === 'blacklisted' ? 0.95 : 0.55; });
+                audible.forEach(event => { chime(event.kind, offset); offset += event.kind === 'blacklisted' ? 1.30 : 0.55; });
                 if (audible.length) {
                     const last = audible[audible.length - 1];
-                    status.textContent = audible.some(event => event.kind === 'blacklisted') ? 'Blacklisted vehicle · urgent triple-beep played.' :
+                    status.textContent = audible.some(event => event.kind === 'blacklisted') ? 'Blacklisted vehicle · whoop-whoop siren played.' :
                         last.kind === 'registered' ? 'Site Registered vehicle · success sound played.' : 'Site Unregistered vehicle · alert sound played.';
                 }
             }

@@ -63,7 +63,10 @@ async function setup({ allowed = { registered: true, unregistered: true, blackli
         }
         async suspend() { this.state = 'suspended'; }
         createOscillator() {
-            const osc = { frequency: {}, stops: [], connect() {}, disconnect() {}, start(at) { this.at = at; },
+            const frequency = { automation: [],
+                setValueAtTime(value, at) { this.automation.push({method:'set',value,at}); },
+                linearRampToValueAtTime(value, at) { this.automation.push({method:'linear',value,at}); } };
+            const osc = { frequency, stops: [], connect() {}, disconnect() {}, start(at) { this.at = at; },
                 stop(at) { this.stops.push(at); } };
             env.oscillators.push(osc);
             return osc;
@@ -311,22 +314,41 @@ test('blacklist alerts work with both operator channels muted and no blacklist b
     assert.equal(e.state('blacklisted'),'Sound on');
     assert.equal(e.channels.blacklisted.button,null);
     await e.tick({server_ms:105000,events:[event('black1','blacklisted',101000),event('r1','registered',101001)]});
-    assert.equal(e.oscillators.length,3);
-    assert.deepEqual(e.oscillators.map(x=>x.frequency.value),[1046,784,1046]);
-    assert(e.oscillators.every(x=>x.type==='square'));
+    assert.equal(e.oscillators.length,2);
+    assert(e.oscillators.every(x=>x.type==='sawtooth'));
+});
+
+test('blacklist is two brief sweeping siren whoops, with a gap and no overlapping alerts', async () => {
+    const e=await setup({allowed:{registered:false,unregistered:false,blacklisted:true}});
+    await e.tick({server_ms:105000,events:[event('b1','blacklisted',101000),event('b2','blacklisted',101001)]});
+    assert.equal(e.oscillators.length,4);
+    for (const osc of e.oscillators) {
+        const [low,high,back]=osc.frequency.automation;
+        assert.equal(low.method,'set');
+        assert.equal(high.method,'linear');
+        assert.equal(back.method,'linear');
+        assert(low.value>=300 && high.value>=low.value*2 && high.value<=2000);
+        assert.equal(back.value,low.value);
+        assert.equal(low.at,osc.at);
+        assert(high.at>low.at && back.at>high.at && osc.stops[0]>back.at);
+        assert(osc.stops[0]-osc.at<0.7,'each whoop must remain short');
+    }
+    assert(e.oscillators[1].at>e.oscillators[0].stops[0],'two audible whoops need a gap');
+    assert(e.oscillators[1].stops[0]-e.oscillators[0].at<1.5,'siren must finish promptly');
+    assert(e.oscillators[2].at>e.oscillators[1].stops[0],'separate blacklist alerts cannot overlap');
 });
 
 test('muting both normal channels cannot stop a playing or subsequent blacklist tone', async () => {
     const e = await setup({ preferences:null, allowed:{registered:true,unregistered:true,blacklisted:true} });
     await e.tick({server_ms:105000,events:[event('r1','registered',101000),event('b1','blacklisted',101001),event('u1','unregistered',101002)]});
-    assert.equal(e.oscillators.length,9);
-    assert.deepEqual(e.oscillators.slice(0,3).map(x=>x.frequency.value),[1046,784,1046]);
+    assert.equal(e.oscillators.length,8);
+    assert(e.oscillators.slice(0,2).every(x=>x.type==='sawtooth'));
     await e.click('registered');await e.click('unregistered');
     assert.equal(e.audio.state,'running');
     assert.equal(e.state('blacklisted'),'Sound on');
-    assert(e.oscillators.slice(0,3).every(x=>x.stops.length===1));
+    assert(e.oscillators.slice(0,2).every(x=>x.stops.length===1));
     await e.tick({server_ms:110000,events:[event('b2','blacklisted',106000),event('r2','registered',106001)]});
-    assert.equal(e.oscillators.length,12);
+    assert.equal(e.oscillators.length,10);
 });
 
 test('saved or forged blacklist mute preferences cannot alter the Admin-only channel', async () => {
@@ -337,21 +359,21 @@ test('saved or forged blacklist mute preferences cannot alter the Admin-only cha
     const saved=JSON.parse(e.storage.get(storageKey));
     assert(!Object.hasOwn(saved,'blacklisted'));
     await e.tick({server_ms:105000,events:[event('b1','blacklisted',101000)]});
-    assert.equal(e.oscillators.length,3);
+    assert.equal(e.oscillators.length,2);
 });
 
 test('blacklist sound works without a CSV, and only Admin can disable or re-enable it', async () => {
     const e=await setup({allowed:{registered:false,unregistered:false,blacklisted:true}});
     await e.tick({has_registered_list:false,server_ms:105000,events:[event('b1','blacklisted',101000)]});
-    assert.equal(e.oscillators.length,3);
+    assert.equal(e.oscillators.length,2);
     assert.equal(e.state('blacklisted'),'Sound on');
     await e.tick({server_ms:110000,settings:{registered:false,unregistered:false,blacklisted:false}});
     assert.equal(e.audio.state,'suspended');
     assert.equal(e.state('blacklisted'),'Disabled in Admin');
     await e.tick({server_ms:115000,settings:{registered:false,unregistered:false,blacklisted:true},events:[event('b2','blacklisted',111000)]});
-    assert.equal(e.oscillators.length,3,'Admin re-enable must not replay a backlog');
+    assert.equal(e.oscillators.length,2,'Admin re-enable must not replay a backlog');
     await e.tick({server_ms:120000,events:[event('b3','blacklisted',116000)]});
-    assert.equal(e.oscillators.length,6);
+    assert.equal(e.oscillators.length,4);
 });
 
 test('a late OCR correction upgrades a normal chime to blacklist once, without a success downgrade', async () => {
@@ -359,10 +381,10 @@ test('a late OCR correction upgrades a normal chime to blacklist once, without a
     await e.tick({server_ms:105000,events:[event('pass1','unregistered',101000)]});
     assert.equal(e.oscillators.length,4);
     await e.tick({server_ms:110000,events:[event('pass1','blacklisted',101000)]});
-    assert.equal(e.oscillators.length,7);
+    assert.equal(e.oscillators.length,6);
     await e.tick({server_ms:115000,events:[event('pass1','blacklisted',101000)]});
     await e.tick({server_ms:120000,events:[event('pass1','registered',101000)]});
-    assert.equal(e.oscillators.length,7);
+    assert.equal(e.oscillators.length,6);
 });
 
 test('blacklist respects browser playback permission and hidden-tab baseline without backlog', async () => {
@@ -371,16 +393,16 @@ test('blacklist respects browser playback permission and hidden-tab baseline wit
     assert.equal(e.resume.hidden,false);
     await e.resumeClick();
     await e.tick({server_ms:105000,events:[event('b1','blacklisted',101000)]});
-    assert.equal(e.oscillators.length,3);
+    assert.equal(e.oscillators.length,2);
     e.document.hidden=true;e.document.handlers.visibilitychange();await flush();
     assert.equal(e.state('blacklisted'),'Paused - tab hidden');
     e.payload={...e.payload,server_ms:110000,events:[event('b2','blacklisted',106000)]};
     e.document.hidden=false;e.document.handlers.visibilitychange();await flush();
-    assert.equal(e.oscillators.length,3);
+    assert.equal(e.oscillators.length,2);
     assert.equal(e.state('blacklisted'),'Unmuted - click Resume sound');
     await e.resumeClick();
     await e.tick({server_ms:115000,events:[event('b3','blacklisted',111000)]});
-    assert.equal(e.oscillators.length,6);
+    assert.equal(e.oscillators.length,4);
 });
 
 test('Admin changing ordinary sound settings cannot disable the blacklist channel', async () => {
@@ -389,7 +411,7 @@ test('Admin changing ordinary sound settings cannot disable the blacklist channe
     assert.equal(e.state('blacklisted'),'Sound on');
     assert.equal(e.audio.state,'running');
     await e.tick({server_ms:110000,events:[event('b1','blacklisted',106000)]});
-    assert.equal(e.oscillators.length,3);
+    assert.equal(e.oscillators.length,2);
 });
 
 test('an allowed browser resumes blacklist audio after visibility changes without replay', async () => {
@@ -400,7 +422,7 @@ test('an allowed browser resumes blacklist audio after visibility changes withou
     assert.equal(e.state('blacklisted'),'Sound on');
     assert.equal(e.oscillators.length,0);
     await e.tick({server_ms:115000,events:[event('fresh','blacklisted',111000)]});
-    assert.equal(e.oscillators.length,3);
+    assert.equal(e.oscillators.length,2);
 });
 
 (async () => {
