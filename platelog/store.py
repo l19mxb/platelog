@@ -12,6 +12,7 @@ from uuid import uuid4
 from .alarms import ALL_CAMERAS, MAX_LIVE_AGE_MS, MAX_LIVE_FUTURE_MS, SETTLE_MS, AlarmRule
 from .audible import DEFAULT_SETTINGS as DEFAULT_SOUNDS
 from .axis import Event, plate_key
+from .blacklist import BlacklistChanged, MAX_ENTRIES as BLACKLIST_LIMIT, validate_entry
 from .email_alerts import DEFAULT_SMTP, DEFAULT_SUBJECT, parse_smtp_settings, smtp_ready
 from .diagnostics import record_event
 from .vehicle_import import PlateImport
@@ -102,6 +103,14 @@ CREATE TABLE IF NOT EXISTS admin_audit (
 );
 CREATE TABLE IF NOT EXISTS expired_photos (passage_id TEXT PRIMARY KEY REFERENCES passages(id));
 CREATE TABLE IF NOT EXISTS registered_plates (plate_key TEXT PRIMARY KEY, plate TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS blacklisted_plates (
+    id TEXT PRIMARY KEY,
+    plate_key TEXT NOT NULL UNIQUE,
+    plate TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    enabled INTEGER NOT NULL CHECK (enabled IN (0,1)),
+    revision TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS registration_membership (
     plate_key TEXT NOT NULL,
     added_generation INTEGER NOT NULL,
@@ -512,6 +521,50 @@ class Store:
         with closing(self.connect()) as db:
             return db.execute("SELECT count(*) FROM registered_plates").fetchone()[0]
 
+    def blacklist_entries(self) -> list[dict]:
+        with closing(self.connect()) as db:
+            return [dict(row) for row in db.execute("SELECT * FROM blacklisted_plates ORDER BY plate_key")]
+
+    def save_blacklist_entry(self, plate: str, reason: str, enabled: bool, *,
+                             entry_id: str = "", revision: str = "") -> str:
+        plate, key, reason = validate_entry(plate, reason)
+        if type(enabled) is not bool:
+            raise ValueError("Choose whether this blacklist entry is enabled.")
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute("SELECT * FROM blacklisted_plates WHERE id=?", (entry_id,)).fetchone() if entry_id else None
+            if entry_id and (not existing or existing["revision"] != revision):
+                raise BlacklistChanged("This entry changed or was removed. Reload Blacklisted vehicles before editing it.")
+            if not entry_id and revision:
+                raise BlacklistChanged("Reload Blacklisted vehicles before adding an entry.")
+            duplicate = db.execute("SELECT id FROM blacklisted_plates WHERE plate_key=?", (key,)).fetchone()
+            if duplicate and duplicate["id"] != entry_id:
+                raise ValueError("This vehicle is already on the blacklist. Edit its existing entry.")
+            if not existing and db.execute("SELECT count(*) FROM blacklisted_plates").fetchone()[0] >= BLACKLIST_LIMIT:
+                raise ValueError(f"The blacklist is limited to {BLACKLIST_LIMIT:,} entries. Remove an unused entry first.")
+            identity = entry_id or uuid4().hex
+            db.execute("""INSERT INTO blacklisted_plates VALUES (?,?,?,?,?,?)
+                          ON CONFLICT(id) DO UPDATE SET plate_key=excluded.plate_key,plate=excluded.plate,
+                          reason=excluded.reason,enabled=excluded.enabled,revision=excluded.revision""",
+                       (identity, key, plate, reason, int(enabled), uuid4().hex))
+            self._audit(db, f"Blacklisted vehicle {plate} {'updated' if existing else 'added'}")
+        return identity
+
+    def change_blacklist_entry(self, entry_id: str, revision: str, action: str) -> None:
+        if action not in {"enable", "disable", "remove"}:
+            raise ValueError("Choose Enable, Disable or Remove for this blacklist entry.")
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM blacklisted_plates WHERE id=? AND revision=?", (entry_id, revision)).fetchone()
+            if not row:
+                raise BlacklistChanged("This entry changed or was removed. Reload Blacklisted vehicles before changing it.")
+            if action == "remove":
+                db.execute("DELETE FROM blacklisted_plates WHERE id=?", (entry_id,))
+            else:
+                db.execute("UPDATE blacklisted_plates SET enabled=?,revision=? WHERE id=?",
+                           (int(action == "enable"), uuid4().hex, entry_id))
+            self._audit(db, f"Blacklisted vehicle {row['plate']} { {'enable':'enabled','disable':'disabled','remove':'removed'}[action]}")
+
     def tester_registration_sample(self) -> dict:
         """A bounded snapshot of the imported list for an Admin-paired tester."""
         with closing(self.connect()) as db:
@@ -916,8 +969,11 @@ class Store:
             (row["id"],),
         ).fetchall()
         direction = next((packet["direction"] for packet in packets if packet["direction"] != "unknown"), "unknown")
+        blacklist = db.execute("SELECT reason FROM blacklisted_plates WHERE plate_key=? AND enabled=1",
+                               (plate_key(packets[0]["plate"]),)).fetchone()
         return {"id": row["id"], "camera": row["camera"], "capture_ms": row["first_ms"],
                 "plate": packets[0]["plate"], "direction": direction,
+                "blacklisted": blacklist is not None, "blacklist_reason": blacklist["reason"] if blacklist else "",
                 "registered_at_read": bool(row["registered_at_read"]) if row["registered_at_read"] is not None else None,
                 "closed": bool(row["closed"]), "review": bool(row["review"]),
                 "packets": len(packets), "images": len(photos), "photo_id": photos[0]["id"] if photos else None,

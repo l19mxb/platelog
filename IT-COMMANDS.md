@@ -126,6 +126,8 @@ Change `--days 1` to `2`, `3` or `all`. Detailed logs keep up to **30 days or 8 
 
 **CSV imports:** **Replace entire list** is the default. Preview the changes and confirm replacement before applying. Scheduled refreshes also replace the list.
 
+**Blacklist:** use **Admin → Blacklisted vehicles** to add a registration, reason/operator instructions and Enabled. No expiry date. CSV imports leave it intact. Operators click the flagged registration or photo to see the reason; only Admin can edit the list. Blacklisting adds a visual warning and does not change relay/email rules or gate access. [Details](README.md#blacklisted-vehicles)
+
 `START-HERE.md` and `HARDENING.md` inside the ZIP cover full deployment, live acceptance and rollback.
 
 **Test sender:** use **Admin → Axis cameras → Tester (built in) → Download Tester**. Extract the ZIP and run **Start-AxisSender.cmd**. Its server and dedicated credential are already configured. Allow camera HTTPS from the approved test workstation and retain certificate trust. Tester stays enabled and cannot be deleted. Rules exclude its events unless an Admin selects **Tester only** or **All cameras → Include Tester**; Live mode can then operate outputs or send email. Start in Log only. Its passes remain in normal logs and reports under `platelog-tester`.

@@ -33,6 +33,7 @@ from .admin_ui import CSS as ADMIN_CSS, JS as ADMIN_JS, SECTIONS, admin_shell, f
 from .alarm_admin import alarm_activity, alarm_table, smtp_form
 from .alarms import SECRET_PREFIX, parse_rule, run_due_alarms
 from .audible import JS as AUDIBLE_JS, REGISTER_CONTROL, settings_form as audible_settings_form
+from .blacklist import ADMIN_URL as BLACKLIST_URL, CSS as BLACKLIST_CSS, BlacklistChanged, admin_panel as blacklist_panel
 from .credentials import (
     INITIAL_ADMIN_PREFIX,
     MIN_PASSWORD_LENGTH,
@@ -1118,7 +1119,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
     def dashboard(csrf: str, message: str = "", status: int = 200, *, section: str = "axis-cameras",
                   camera_selection: str | None = None, camera_error: CameraFormError | None = None, camera_saved: str = "",
                   csv_draft: dict | None = None, folder_result: str = "",
-                  refresh_draft: dict | None = None, refresh_notice: str = "") -> HTMLResponse:
+                  refresh_draft: dict | None = None, refresh_notice: str = "",
+                  blacklist_selection: str = "", blacklist_draft: dict | None = None, blacklist_remove: bool = False) -> HTMLResponse:
         if csv_draft is not None or folder_result:
             section = "csv-reports"
         elif refresh_draft is not None or refresh_notice:
@@ -1128,7 +1130,14 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         section = section if section in SECTIONS and section != "alarms" else "axis-cameras"
         zone = store.setting("display_timezone") or str(display_zone)
         content, actions = "", ""
-        if section == "axis-cameras":
+        if section == "blacklisted-vehicles":
+            entries = store.blacklist_entries()
+            selected = next((entry for entry in entries if entry["id"] == blacklist_selection), None)
+            if blacklist_selection and selected is None and blacklist_draft is None:
+                message, status = "This blacklist entry no longer exists. Review the current list.", 404
+            content = blacklist_panel(csrf, entries, selected=selected, draft=blacklist_draft, removing=blacklist_remove)
+            actions = f'<a class="camera-add" href="{BLACKLIST_URL}#blacklist-editor">Add vehicle</a>'
+        elif section == "axis-cameras":
             rows = store.cameras()
             if camera_error:
                 camera_selection = camera_error.camera_id
@@ -1239,7 +1248,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
     @app.get("/admin", response_class=HTMLResponse)
     def admin(request: Request, saved: bool = False, password_changed: bool = False, csv_saved: bool = False,
               access_saved: bool = False, camera: str | None = None, camera_saved: str = "",
-              refresh_saved: bool = False, sounds_saved: bool = False, section: str = ""):
+              refresh_saved: bool = False, sounds_saved: bool = False, section: str = "",
+              blacklist_entry: str = "", blacklist_remove: bool = False, blacklist_saved: bool = False):
         if not persistent:
             return show("<p>Admin needs a persistent data directory and a password set on the server.</p>")
         if not transport_ok(request):
@@ -1252,13 +1262,14 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             if current.startswith(INITIAL_ADMIN_PREFIX):
                 return initial_password_page(csrf)
             message = ("Plate log access saved." if access_saved else "CSV schedule saved." if csv_saved else
-                       "Retention settings saved." if saved else "Sound settings saved." if sounds_saved else "")
+                       "Retention settings saved." if saved else "Sound settings saved." if sounds_saved else
+                       "Blacklist updated." if blacklist_saved else "")
             refresh_notice = "Refresh schedule saved." if refresh_saved else ""
             active = section or ("access" if access_saved else "csv-reports" if csv_saved else
                                  "retention" if saved else "audible-alerts" if sounds_saved else
                                  "registered-vehicles" if refresh_saved else "axis-cameras")
             return dashboard(csrf, message, section=active, camera_selection=camera, camera_saved=camera_saved,
-                             refresh_notice=refresh_notice)
+                             refresh_notice=refresh_notice, blacklist_selection=blacklist_entry, blacklist_remove=blacklist_remove)
         return login_page("Password changed. Sign in with your new password." if password_changed else "")
 
     @app.post("/admin/login")
@@ -1310,6 +1321,28 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         record_event(store.database.parent, "support.download", "admin", days=int(days) if days != "all" else 0, bytes=len(data))
         filename = f'platelog-support-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{days}.zip'
         return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"})
+
+    @app.post("/admin/blacklist")
+    async def save_blacklist(request: Request):
+        csrf, fields = await authorized_form(request, limit=8192)
+        action = fields.get("action", "")
+        entry_id, revision = fields.get("id", ""), fields.get("revision", "")
+        try:
+            if action == "save":
+                if fields.get("enabled", "") not in {"", "yes"}:
+                    raise ValueError("Choose whether this blacklist entry is enabled.")
+                await run_in_threadpool(store.save_blacklist_entry, fields.get("plate", ""), fields.get("reason", ""),
+                                        fields.get("enabled") == "yes", entry_id=entry_id, revision=revision)
+            else:
+                if action == "remove" and fields.get("confirm") != "yes":
+                    raise ValueError("Confirm removal of this blacklist entry first.")
+                await run_in_threadpool(store.change_blacklist_entry, entry_id, revision, action)
+        except ValueError as exc:
+            draft = {key: fields.get(key, "") for key in ("id", "revision", "plate", "reason", "enabled")} if action == "save" else None
+            return dashboard(csrf, str(exc), 409 if isinstance(exc, BlacklistChanged) else 400,
+                             section="blacklisted-vehicles", blacklist_selection=entry_id,
+                             blacklist_draft=draft, blacklist_remove=action == "remove")
+        return RedirectResponse(BLACKLIST_URL + "&blacklist_saved=true", status_code=303)
 
     def alarm_page(csrf: str, selected: str | None, *, draft: dict[str, str] | None = None,
                    message: str = "", status: int = 200, view: str = "rules", smtp_draft: dict | None = None) -> HTMLResponse:
@@ -1831,7 +1864,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
 
     @app.get("/preview.css")
     def stylesheet():
-        return Response(CSS + ADMIN_CSS, media_type="text/css")
+        return Response(CSS + ADMIN_CSS + BLACKLIST_CSS, media_type="text/css")
 
     @app.get("/admin.js")
     def admin_script():
@@ -1965,6 +1998,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             plate_text = escape(row["plate"])
             registered = "true" if row["registered"] else "false"
             registration = "Site Registered" if row["registered"] else "Site Unregistered"
+            blacklisted = "true" if row["blacklisted"] else "false"
+            blacklist_badge = '<span class="blacklist-badge">⚠ Blacklisted</span>' if row["blacklisted"] else ""
             photo_label = "Image expired" if row["photo_expired"] else "No image"
             photo = f'<span class="photo no-photo muted">{photo_label}</span>'
             if row["photo_id"]:
@@ -1986,8 +2021,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                 history_cell = (f'<td class="passage-history" data-column="history" data-unregistered-count="{count}" data-history-unknown="{unknown}" title="{history_title}">'
                                 f'<strong>{count if count or not unknown else "—"}</strong>'
                                 f'{f"<span class=history-unknown>{unknown} unknown</span>" if unknown else ""}</td>')
-            result.append(f'''<tr data-registered="{registered}"><td>{photo}</td>
-                <td class="registration"><a href="{link}">{plate_text}</a><span class="registration-status" title="Current site registration. At first receipt: {recorded}.">{registration}</span></td>
+            result.append(f'''<tr data-registered="{registered}" data-blacklisted="{blacklisted}"><td>{photo}</td>
+                <td class="registration"><a href="{link}">{plate_text}</a>{blacklist_badge}<span class="registration-status" title="Current site registration. At first receipt: {recorded}.">{registration}</span></td>
                 {history_cell}<td data-column="camera">{camera_name}</td>
                 <td>{date}</td><td><time datetime="{capture.isoformat()}" title="{capture.strftime('%Z %z')}">{time}</time></td>{cells}</tr>''')
         headings = "".join(f'<th scope="col" data-column="{key}">{key.title()}</th>' for key in VEHICLE_COLUMNS)
@@ -2042,6 +2077,10 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         plate = escape(detail["plate"])
         camera = escape(CAMERA_NAMES.get(detail["camera"], detail["camera"]))
         heading = f'<p><a href="/">Back to passages</a></p><section><h2>{plate}</h2><p class="muted">{camera} · {escape(detail["direction"].title())}</p></section>'
+        if detail["blacklisted"]:
+            reason = escape(detail["blacklist_reason"]) or "No reason provided. Contact an administrator for instructions."
+            heading += f'''<section class="blacklist-alert" aria-label="Blacklist reason and operator instructions">
+                <h2>⚠ Blacklisted vehicle</h2><p class="blacklist-reason">{reason}</p></section>'''
         history = []
         photos = []
         for packet in detail["history"]:

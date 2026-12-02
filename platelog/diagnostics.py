@@ -318,6 +318,7 @@ def _read_events(directory: Path, days: str, now_ms: int) -> tuple[list[dict], d
 
 def _activity_code(text: str) -> str:
     for prefix, code in (("Camera ", "camera.settings_changed"), ("Registered list", "registration.import"),
+                         ("Blacklisted vehicle ", "blacklist.settings_changed"),
                          ("Scheduled registered", "registration.refresh"), ("Daily CSV", "csv.job"),
                          ("Administrator password", "admin.password_changed"), ("Manual purge", "retention.manual"),
                          ("Retention", "retention.cleanup"), ("Alarm rule", "alarms.settings_changed"),
@@ -347,7 +348,7 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
             db.execute("BEGIN")
             names = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
             health["database"] = "readable"
-            for table in ("passages", "packets", "images", "registered_plates"):
+            for table in ("passages", "packets", "images", "registered_plates", "blacklisted_plates"):
                 if table in names:
                     health["counts"][table] = db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
             if "packets" in names:

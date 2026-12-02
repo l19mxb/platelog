@@ -6,6 +6,14 @@ The [offline Windows Server pilot](README.md#offline-windows-server-pilot) serve
 
 The design sections below retain proposals for later work, including individual accounts, per-user export auditing, a selected-day timeline and evidence ZIP archives.
 
+## Implemented manual blacklist
+
+Admin maintains an independent `blacklisted_plates` table: stable entry ID, canonical plate key (unique), display registration, plain-text reason, enabled flag and optimistic edit revision. There is no expiry date. CSV replacement and passage retention leave it intact. SQLite database backups retain it.
+
+The main page and passage details match the latest effective OCR against the current enabled list. A match adds a highlighted row, Blacklisted badge and operator-visible reason in details, independently of site registration. There is no historical blacklist snapshot, automatic gate denial or new device/sound action. Reasons do not appear in report formats or diagnostics ZIPs.
+
+All mutations use the existing administrator session, same-origin and CSRF checks. Changes and audit records commit together; stale edits/actions fail without overwriting newer work. Removal requires explicit confirmation. Registrations and reasons are validated and HTML-escaped. The list is bounded to 1,000 manual entries. Existing staff access settings govern viewing; administrator access governs changes.
+
 ## Camera intake
 
 Start with one camera and the native Axis HTTP POST integration. Axis documents JSON with embedded base64 images and multipart with separate image parts. Use JSON with images enabled for the first trial, then use the capture to confirm the exact field names and payload shape before claiming support for that camera and app version. Multipart is the second format to verify. Enable the Axis event buffer where supported and test what it replays after a receiver outage. The built-in **Test** button can verify delivery with a virtual plate; a controlled pass by a test vehicle verifies the real photo and direction. [Axis user manual](https://help.axis.com/en-us/axis-license-plate-verifier) · [Axis push event API](https://developer.axis.com/vapix/applications/license-plate-verifier-api/)

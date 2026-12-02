@@ -191,6 +191,20 @@ Open **Admin → Registered vehicles → Skipped entries** for the full review a
 
 Use **Scheduled list refresh** to replace the list daily from either CSV format above. Set the refresh time in the plate log's time zone and enter the full source file path on the server or a Windows UNC share. Give the PlateLog service account read access and have the source system publish the finished CSV before the scheduled time, for example by writing a temporary file and renaming it when complete. PlateLog attempts the refresh once per day. It can catch up after a restart on the same day. Admin shows the last successful refresh and any skipped-entry counts and row numbers. If the file is missing, unreadable, has invalid headings or authorisation values, or supplies no valid authorised registrations, PlateLog keeps the current list. The simple `Plate` format also keeps the current list if any plate row is invalid. A successful replacement removes registrations absent from the new authorised list. Reports and dashboard counts use the current list.
 
+### Blacklisted vehicles
+
+Open **Admin → Blacklisted vehicles → Add vehicle**. Enter one **Vehicle Registration**, an optional **Reason / operator instructions**, and leave **Enabled** ticked. There is no expiry date. Use **Edit**, **Disable / Enable** or **Remove** to maintain the list; removal requires confirmation. Tooltips explain each field. Spaces are removed and matching uses the same plate normalisation as camera reads. Duplicate registrations are rejected.
+
+An enabled match shows a red **Blacklisted** badge and highlighted row in Plate log. Click the registration or photo to see its reason above the photos. Reasons are plain text and visible to everyone with access to vehicle details. Keep instructions concise and avoid unnecessary personal information.
+
+Blacklisting is separate from **Site Registered / Site Unregistered** status: a vehicle can be both Site Registered and Blacklisted. CSV imports and passage/photo cleanup do not change the blacklist. The current enabled list applies to retained passages, using their latest OCR registration; changing an entry updates existing flags on the next live refresh. This is not an at-read blacklist history. Admin changes are audited and stale forms cannot overwrite newer edits. Up to 1,000 manual entries are supported.
+
+Blacklisting adds a visual flag and reason. It does not change gate access, sounds, existing relay/email rules or report formats. Diagnostics include the blacklist entry count and redacted Admin activity, excluding registrations and reasons. Database backups include the list; protect them with the same permissions as the passage database.
+
+![Blacklisted vehicles in Admin, with a synthetic entry and no expiry date](docs/images/admin-blacklist.jpg)
+
+![Operator-visible blacklist reason above the synthetic vehicle photo](docs/images/blacklist-reason.jpg)
+
 ### Unregistered passage history
 
 The **Plate log** shows **Previous Site Unregistered passes** for vehicles missing from the current site registration list. Site Registered vehicles show a dash, so their normal visits do not appear as an unregistered count. Use the **History** checkbox beside Make, Model and Colour to show or hide the column; each browser remembers that choice. The default window is **30 days**; change it in **Admin → System → Display → Site Unregistered history (days)**, for example to 90 days.
