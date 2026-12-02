@@ -1,0 +1,39 @@
+{
+  "result": "Passed",
+  "date": "2026-12-03",
+  "application_commit": "63e842aed9c97894f3d190eee3798e764210c3dc",
+  "tested_zip_sha256": "5c90ea6db9891142e9d40743f8312f1c9f12dad47fbdab695765836b639679f7",
+  "environment": "Offline Windows Server 2025 evaluation VM",
+  "python": "3.15.2",
+  "sqlite": "3.53.4",
+  "packaged_python_tests": 172,
+  "local_audible_javascript_cases": 22,
+  "blacklist_audio": {
+    "pattern": "Urgent high-low-high triple-beep",
+    "enabled_by_default": true,
+    "disable_control": "Admin only",
+    "operator_blacklist_mute_button": false,
+    "ordinary_mute_controls_cannot_silence_blacklist": true,
+    "csv_required": false,
+    "priority_over_ordinary_chimes": true,
+    "late_ocr_upgrade_once": true
+  },
+  "browser": {
+    "path": "Computer Use browser API; actual server-rendered app",
+    "desktop_width": 1280,
+    "narrow_width": 390,
+    "confirmed": "Fresh synthetic blacklist read played with both ordinary sound channels muted; Admin test/disable/enable passed",
+    "console_warnings_or_errors": [],
+    "viewport_override_reset": true
+  },
+  "deployment": {
+    "database_backup_verified": true,
+    "existing_data_and_settings_preserved": true,
+    "blacklist_entries_preserved": true,
+    "source_matches_tested_program": true,
+    "guest_default_routes": 0,
+    "real_camera_relay_or_email_actions": 0,
+    "existing_rules": "Unchanged Log only"
+  },
+  "limits": "Browser sound permission, a visible connected tab and the selected camera filter apply. No new full security audit or hosted CI result is claimed."
+}
