@@ -12,7 +12,7 @@ PlateLog is a prototype for a local Axis licence plate log. It receives camera P
 
 **Security review:** [SOC 2 readiness assessment — 26 November 2026](docs/SOC2-READINESS.md) · [Windows hardening guide](docs/HARDENING.md). Review the open site acceptance gates before live capture.
 
-**Latest functional validation:** the application at `bbbc960` passed **172 packaged tests** in the offline Windows Server VM. A further **23 local browser-audio logic checks** passed, including the short whoop-whoop siren with both ordinary channels muted. [Release and test receipt](docs/validation/windows-server-blacklist-siren-2026-12-03.json). This later functional evidence does not extend the dated security review or constitute SOC 2 certification.
+**Latest functional validation:** the application at `c98a28e` passed **172 packaged tests** in the offline Windows Server VM. A further **23 local browser-audio logic checks** passed, including the rounded whoop-whoop chirp with both ordinary channels muted. [Release and test receipt](docs/validation/windows-server-rounded-chirp-2026-12-03.json). This later functional evidence does not extend the dated security review or constitute SOC 2 certification.
 
 Tested on **Windows Server 2025** with **CPython 3.15.2 x64** and **SQLite 3.53.4**. The offline ZIP includes Python source, local wheels, a hash-locked requirements file and the deployment guide. [SQLite WAL advisory](https://sqlite.org/wal.html#the_wal_reset_bug)
 

@@ -1,0 +1,41 @@
+{
+  "result": "Passed",
+  "date": "2026-12-03",
+  "application_commit": "c98a28e2003561b6613e6fdaaa0c241eeaac5d39",
+  "tested_zip_sha256": "9ccbc1fb9d5bdc149828c9399623671efad0ce051fc842cadeb6b4be381bd8f4",
+  "environment": "Offline Windows Server 2025 evaluation VM",
+  "python": "3.15.2",
+  "sqlite": "3.53.4",
+  "packaged_python_tests": 172,
+  "local_audible_javascript_cases": 23,
+  "blacklist_audio": {
+    "pattern": "Rounded police-style whoop-whoop chirp",
+    "chirps": 2,
+    "duration_seconds": 0.7,
+    "generated_sample_sha256": "a26af1478d481242aeb75a1e166d65e09b2578c362bd9f93ccee856adf36b795",
+    "enabled_by_default": true,
+    "disable_control": "Admin only",
+    "operator_blacklist_mute_button": false,
+    "ordinary_mute_controls_cannot_silence_blacklist": true,
+    "csv_required": false,
+    "priority_over_ordinary_chimes": true,
+    "late_ocr_upgrade_once": true
+  },
+  "browser": {
+    "path": "Computer Use browser API; actual server-rendered app",
+    "desktop_width": 1280,
+    "confirmed": "Fresh synthetic blacklist read played the rounded chirp with both ordinary sound channels muted; Admin sound test passed",
+    "console_warnings_or_errors": [],
+    "viewport_override_used": false
+  },
+  "deployment": {
+    "database_backup_verified": true,
+    "existing_data_and_settings_preserved": true,
+    "blacklist_entries_preserved": true,
+    "source_matches_tested_program": true,
+    "guest_default_routes": 0,
+    "real_camera_relay_or_email_actions": 0,
+    "existing_rules": "Unchanged Log only"
+  },
+  "limits": "Browser sound permission, a visible connected tab and the selected camera filter apply. This audio-only update is not a new security audit or a hosted CI result."
+}
