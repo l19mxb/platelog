@@ -34,14 +34,14 @@ def settings_form(csrf: str, settings: dict) -> str:
     blacklisted = " checked" if settings["blacklisted"] else ""
     registered_help = help_tip("sound-registered", "Site Registered vehicle sound", "A soft success chime for a fresh read that matches the current site registration list. The plate log's camera filter applies.")
     unregistered_help = help_tip("sound-unregistered", "Site Unregistered vehicle sound", "A sharper four-pulse alert for a fresh read absent from the current site registration list. An empty registered list, hidden tab or duplicate replay will not sound.")
-    blacklist_help = help_tip("sound-blacklisted", "Blacklisted vehicle sound", "A short police-style whoop-whoop siren, enabled by default. Takes priority over either normal vehicle chime and works without a registration CSV. Operators cannot mute it from Plate log. The selected camera filter applies; the browser needs sound permission and a visible tab.")
+    blacklist_help = help_tip("sound-blacklisted", "Blacklisted vehicle sound", "A short, rounded police-style whoop-whoop chirp, enabled by default. Takes priority over either normal vehicle chime and works without a registration CSV. Operators cannot mute it from Plate log. The selected camera filter applies; the browser needs sound permission and a visible tab.")
     return f"""<section id="audible-alerts"><h3>Vehicle sounds</h3>
         <form class="form-grid" method="post" action="/admin/audible-alerts">
         <input type="hidden" name="csrf" value="{escape(csrf)}">
         <input type="hidden" name="sound_version" value="2">
         <div class="enable field-wide"><label class="enable"><input type="checkbox" name="registered" value="yes"{known}> Site Registered vehicle · success chime</label>{registered_help}</div>
         <div class="enable field-wide"><label class="enable"><input type="checkbox" name="unregistered" value="yes"{unknown}> Site Unregistered vehicle · alert chime</label>{unregistered_help}</div>
-        <div class="enable field-wide"><label class="enable"><input type="checkbox" name="blacklisted" value="yes"{blacklisted}> Blacklisted vehicle · whoop-whoop siren</label>{blacklist_help}</div>
+        <div class="enable field-wide"><label class="enable"><input type="checkbox" name="blacklisted" value="yes"{blacklisted}> Blacklisted vehicle · rounded whoop-whoop chirp</label>{blacklist_help}</div>
         <div class="form-actions"><button type="submit">Save sounds</button></div></form>
         <div class="sound-tests"><button type="button" data-test-audio="registered">Test success sound</button>
         <button type="button" data-test-audio="unregistered">Test alert sound</button>
@@ -55,6 +55,7 @@ def settings_form(csrf: str, settings: dict) -> str:
 JS = """
 (() => {
     let audio;
+    let blacklistTone;
     const mutableKinds = ['registered', 'unregistered'];
     const kinds = [...mutableKinds, 'blacklisted'];
     const active = { registered: true, unregistered: true, blacklisted: true };
@@ -101,25 +102,38 @@ JS = """
         const notes = blacklist ? [500, 500] : success ? [660, 880] : [880, 1320, 880, 1320];
         const begins = audio.currentTime + 0.02 + offset;
         notes.forEach((frequency, index) => {
-            const at = begins + index * (blacklist ? 0.65 : success ? 0.16 : 0.125);
+            const at = begins + index * (blacklist ? 0.38 : success ? 0.16 : 0.125);
             const oscillator = audio.createOscillator();
             const gain = audio.createGain();
-            oscillator.type = blacklist ? 'sawtooth' : success ? 'sine' : 'square';
             if (blacklist) {
-                // Two short rising sweeps with a quick return: "whoop whoop".
-                oscillator.frequency.setValueAtTime(frequency, at);
-                oscillator.frequency.linearRampToValueAtTime(1500, at + 0.42);
-                oscillator.frequency.linearRampToValueAtTime(frequency, at + 0.49);
-            } else oscillator.frequency.value = frequency;
-            gain.gain.setValueAtTime(0, at);
-            gain.gain.linearRampToValueAtTime(blacklist ? 0.17 : success ? 0.18 : 0.16, at + (blacklist ? 0.012 : success ? 0.015 : 0.006));
-            if (blacklist) gain.gain.setValueAtTime(0.17, at + 0.42);
-            gain.gain.exponentialRampToValueAtTime(0.001, at + (blacklist ? 0.52 : success ? 0.14 : 0.10));
-            if (blacklist) gain.gain.linearRampToValueAtTime(0, at + 0.54);
+                // Same rounded harmonic profile and contour as the approved preview.
+                blacklistTone ??= {
+                    wave: audio.createPeriodicWave(new Float32Array(4),
+                        new Float32Array([0, 0.86, 0.12, 0.035]), { disableNormalization: true }),
+                    pitch: Float32Array.from({ length: 301 }, (_, step) => {
+                        const t = step / 1000, u = Math.min(1, t / 0.22);
+                        return 500 + 430 * u * u * (3 - 2 * u) - (t > 0.24 ? 30 * (t - 0.24) / 0.06 : 0);
+                    }),
+                    envelope: Float32Array.from({ length: 301 }, (_, step) => {
+                        const t = step / 1000;
+                        return 0.24 * (t < 0.024 ? Math.sin(Math.PI / 2 * t / 0.024) ** 2 :
+                            t < 0.20 ? 1 : Math.cos(Math.PI / 2 * (t - 0.20) / 0.10) ** 2);
+                    })
+                };
+                oscillator.setPeriodicWave(blacklistTone.wave);
+                oscillator.frequency.setValueCurveAtTime(blacklistTone.pitch, at, 0.30);
+                gain.gain.setValueCurveAtTime(blacklistTone.envelope, at, 0.30);
+            } else {
+                oscillator.type = success ? 'sine' : 'square';
+                oscillator.frequency.value = frequency;
+                gain.gain.setValueAtTime(0, at);
+                gain.gain.linearRampToValueAtTime(success ? 0.18 : 0.16, at + (success ? 0.015 : 0.006));
+                gain.gain.exponentialRampToValueAtTime(0.001, at + (success ? 0.14 : 0.10));
+            }
             oscillator.connect(gain);
             gain.connect(audio.destination);
             oscillator.start(at);
-            oscillator.stop(at + (blacklist ? 0.55 : success ? 0.15 : 0.11));
+            oscillator.stop(at + (blacklist ? 0.305 : success ? 0.15 : 0.11));
             playing.set(oscillator, kind);
             oscillator.onended = () => { playing.delete(oscillator); oscillator.disconnect(); gain.disconnect(); };
         });
@@ -131,7 +145,7 @@ JS = """
             try {
                 await enableAudio();
                 chime(test.dataset.testAudio);
-                feedback.textContent = test.dataset.testAudio === 'blacklisted' ? 'Blacklist whoop-whoop siren played.' :
+                feedback.textContent = test.dataset.testAudio === 'blacklisted' ? 'Blacklist whoop-whoop chirp played.' :
                     test.dataset.testAudio === 'registered' ? 'Success sound played.' : 'Alert sound played.';
             } catch (error) {
                 feedback.textContent = error.message;
@@ -353,10 +367,10 @@ JS = """
                     versions[event.kind] === kindVersion[event.kind] && event.received_ms > after[event.kind]);
                 audible.sort((a,b) => Number(b.kind === 'blacklisted') - Number(a.kind === 'blacklisted'));
                 let offset = 0;
-                audible.forEach(event => { chime(event.kind, offset); offset += event.kind === 'blacklisted' ? 1.30 : 0.55; });
+                audible.forEach(event => { chime(event.kind, offset); offset += event.kind === 'blacklisted' ? 0.80 : 0.55; });
                 if (audible.length) {
                     const last = audible[audible.length - 1];
-                    status.textContent = audible.some(event => event.kind === 'blacklisted') ? 'Blacklisted vehicle · whoop-whoop siren played.' :
+                    status.textContent = audible.some(event => event.kind === 'blacklisted') ? 'Blacklisted vehicle · whoop-whoop chirp played.' :
                         last.kind === 'registered' ? 'Site Registered vehicle · success sound played.' : 'Site Unregistered vehicle · alert sound played.';
                 }
             }

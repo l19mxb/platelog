@@ -20,7 +20,7 @@ const storageKey = 'platelog.vehicle-sounds.v1';
 async function setup({ allowed = { registered: true, unregistered: true, blacklisted: false }, supported = true,
     preferences = { registered: false, unregistered: false }, storage = new Map(), autoplayBlocked = false,
     storageBlocked = false } = {}) {
-    const env = { requests: [], oscillators: [], now: 0, payload: {
+    const env = { requests: [], oscillators: [], gains: [], now: 0, payload: {
         server_ms: 100000, settings: allowed, has_registered_list: true, events: []
     }};
     if (preferences !== null && !storage.has(storageKey)) storage.set(storageKey, JSON.stringify({ version: 1, ...preferences }));
@@ -62,16 +62,25 @@ async function setup({ allowed = { registered: true, unregistered: true, blackli
             this.state = 'running';
         }
         async suspend() { this.state = 'suspended'; }
+        createPeriodicWave(real, imag, options) { return { real: [...real], imag: [...imag], options }; }
         createOscillator() {
             const frequency = { automation: [],
                 setValueAtTime(value, at) { this.automation.push({method:'set',value,at}); },
+                setValueCurveAtTime(values, at, duration) { this.automation.push({method:'curve',values:[...values],at,duration}); },
                 linearRampToValueAtTime(value, at) { this.automation.push({method:'linear',value,at}); } };
             const osc = { frequency, stops: [], connect() {}, disconnect() {}, start(at) { this.at = at; },
+                setPeriodicWave(wave) { this.wave = wave; this.type = 'custom'; },
                 stop(at) { this.stops.push(at); } };
             env.oscillators.push(osc);
             return osc;
         }
-        createGain() { return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, disconnect() {} }; }
+        createGain() {
+            const node={gain:{automation:[],setValueAtTime() {},linearRampToValueAtTime() {},exponentialRampToValueAtTime() {},
+                setValueCurveAtTime(values, at, duration) { this.automation.push({method:'curve',values:[...values],at,duration}); }},
+                connect() {},disconnect() {}};
+            env.gains.push(node);
+            return node;
+        }
     }
     const window = { AudioContext: supported ? Audio : undefined, handlers: {},
         sessionStorage: { getItem(key) { if (storageBlocked) throw Error('Storage blocked'); return storage.get(key) ?? null; },
@@ -315,26 +324,38 @@ test('blacklist alerts work with both operator channels muted and no blacklist b
     assert.equal(e.channels.blacklisted.button,null);
     await e.tick({server_ms:105000,events:[event('black1','blacklisted',101000),event('r1','registered',101001)]});
     assert.equal(e.oscillators.length,2);
-    assert(e.oscillators.every(x=>x.type==='sawtooth'));
+    assert(e.oscillators.every(x=>x.type==='custom'));
 });
 
-test('blacklist is two brief sweeping siren whoops, with a gap and no overlapping alerts', async () => {
+test('blacklist matches the rounded preview: two short smooth chirps with a gap and no overlapping alerts', async () => {
     const e=await setup({allowed:{registered:false,unregistered:false,blacklisted:true}});
     await e.tick({server_ms:105000,events:[event('b1','blacklisted',101000),event('b2','blacklisted',101001)]});
     assert.equal(e.oscillators.length,4);
     for (const osc of e.oscillators) {
-        const [low,high,back]=osc.frequency.automation;
-        assert.equal(low.method,'set');
-        assert.equal(high.method,'linear');
-        assert.equal(back.method,'linear');
-        assert(low.value>=300 && high.value>=low.value*2 && high.value<=2000);
-        assert.equal(back.value,low.value);
-        assert.equal(low.at,osc.at);
-        assert(high.at>low.at && back.at>high.at && osc.stops[0]>back.at);
-        assert(osc.stops[0]-osc.at<0.7,'each whoop must remain short');
+        const curve=osc.frequency.automation[0],values=curve.values;
+        assert.equal(curve.method,'curve');
+        assert.equal(curve.at,osc.at);
+        assert(values.length>=100,'pitch interpolation must remain smooth');
+        assert.equal(values[0],500);
+        assert(Math.abs(Math.max(...values)-930)<1);
+        assert(Math.abs(values.at(-1)-900)<1,'finish near the high pitch without a rasping reset');
+        assert(values.every(x=>x>=500 && x<=931));
+        assert(osc.stops[0]>curve.at+curve.duration);
+        assert(osc.stops[0]-osc.at<0.35,'each approved chirp must remain short');
+        assert.equal(osc.wave.options.disableNormalization,true);
+        assert(osc.wave.imag[1]>5*osc.wave.imag[2]);
+        assert(osc.wave.imag[2]>osc.wave.imag[3] && osc.wave.imag.length===4,'no harsh upper harmonics');
+    }
+    for (const gain of e.gains) {
+        const curve=gain.gain.automation[0],values=curve.values;
+        assert.equal(values[0],0);
+        assert(values.at(-1)<1e-12,'end silently');
+        assert(Math.max(...values)<=0.241 && Math.max(...values)>0.23);
+        assert(values[1]>0 && values[1]<values[10],'soft attack');
+        assert(values.at(-2)>values.at(-1),'soft release');
     }
     assert(e.oscillators[1].at>e.oscillators[0].stops[0],'two audible whoops need a gap');
-    assert(e.oscillators[1].stops[0]-e.oscillators[0].at<1.5,'siren must finish promptly');
+    assert(e.oscillators[1].stops[0]-e.oscillators[0].at<0.75,'approved chirp pair must finish promptly');
     assert(e.oscillators[2].at>e.oscillators[1].stops[0],'separate blacklist alerts cannot overlap');
 });
 
@@ -342,7 +363,7 @@ test('muting both normal channels cannot stop a playing or subsequent blacklist 
     const e = await setup({ preferences:null, allowed:{registered:true,unregistered:true,blacklisted:true} });
     await e.tick({server_ms:105000,events:[event('r1','registered',101000),event('b1','blacklisted',101001),event('u1','unregistered',101002)]});
     assert.equal(e.oscillators.length,8);
-    assert(e.oscillators.slice(0,2).every(x=>x.type==='sawtooth'));
+    assert(e.oscillators.slice(0,2).every(x=>x.type==='custom'));
     await e.click('registered');await e.click('unregistered');
     assert.equal(e.audio.state,'running');
     assert.equal(e.state('blacklisted'),'Sound on');
