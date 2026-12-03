@@ -149,6 +149,19 @@ CREATE TABLE IF NOT EXISTS registration_import_skips (
     PRIMARY KEY (run_id, position),
     FOREIGN KEY (run_id, source_row) REFERENCES registration_import_rows(run_id, source_row) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS registration_import_duplicates (
+    run_id TEXT NOT NULL REFERENCES registration_import_runs(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    plate_key TEXT NOT NULL,
+    plate TEXT NOT NULL,
+    source_row INTEGER NOT NULL,
+    entry_number INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    psf TEXT NOT NULL,
+    authorised INTEGER CHECK (authorised IN (0,1)),
+    PRIMARY KEY (run_id, position)
+);
+CREATE INDEX IF NOT EXISTS import_duplicate_order ON registration_import_duplicates(run_id,plate_key,position);
 {ALARM_RULE_SCHEMA};
 CREATE TABLE IF NOT EXISTS alarm_runs (
     passage_id TEXT PRIMARY KEY REFERENCES passages(id) ON DELETE CASCADE,
@@ -674,6 +687,11 @@ class Store:
             db.executemany("INSERT INTO registration_import_skips VALUES (?,?,?,?,?,?)",
                            ((run_id, position, item["row"], item["entry_number"], item["entry"], item["reason"])
                             for position, item in enumerate(imported.skipped, 1)))
+            duplicates = ((key, item) for key, rows in imported.duplicate_groups().items() for item in rows)
+            db.executemany("INSERT INTO registration_import_duplicates VALUES (?,?,?,?,?,?,?,?,?)",
+                           ((run_id, position, key, item["plate"], item["row"], item["entry_number"],
+                             item["name"], item["psf"], item["authorised"])
+                            for position, (key, item) in enumerate(duplicates, 1)))
         db.execute("""DELETE FROM registration_import_runs WHERE id NOT IN (
                           SELECT id FROM registration_import_runs ORDER BY rowid DESC LIMIT ?)""", (IMPORT_HISTORY_LIMIT,))
         return run_id
@@ -722,6 +740,22 @@ class Store:
                                  FROM registration_import_rows r JOIN registration_import_skips s
                                    ON s.run_id=r.run_id AND s.source_row=r.source_row
                                  WHERE r.run_id=? GROUP BY r.source_row ORDER BY r.source_row""", (run_id,)).fetchall()
+
+    def registration_duplicate_page(self, run_id: str, page: int = 1, size: int = 50) -> tuple[dict, list, int, int, int, int]:
+        """Bound review output by source occurrences, including the first row in each duplicate group."""
+        size = min(100, max(1, size))
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            run = db.execute("SELECT * FROM registration_import_runs WHERE id=?", (run_id,)).fetchone()
+            if run is None:
+                raise LookupError("This import is no longer in the retained history.")
+            count, groups = db.execute("SELECT count(*),count(DISTINCT plate_key) FROM registration_import_duplicates WHERE run_id=?", (run_id,)).fetchone()
+            pages = max(1, (count + size - 1) // size)
+            page = max(1, min(page, pages))
+            rows = db.execute("""SELECT plate,name,psf,authorised,source_row,entry_number FROM registration_import_duplicates
+                                 WHERE run_id=? ORDER BY plate_key,position LIMIT ? OFFSET ?""",
+                              (run_id, size, (page - 1) * size)).fetchall()
+        return {**dict(run), "summary": json.loads(run["summary"])}, rows, page, pages, count, groups
 
     def _registration_changes(self, db: sqlite3.Connection, plates: dict[str, str], replace: bool,
                               *, apply: bool, expected_revision: str | None = None,

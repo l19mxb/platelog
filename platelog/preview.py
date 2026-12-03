@@ -144,6 +144,10 @@ header { margin-bottom: 28px; } header p, .muted, caption { color: #4b5d70; }
 .import-review th:nth-child(3) { width: 22%; }
 .import-review th:nth-child(4) { width: 18%; }
 .import-review .review-value { max-width: 24rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.duplicate-review th:nth-child(1) { width: 18%; }
+.duplicate-review th:nth-child(2) { width: 24%; }
+.duplicate-review th:nth-child(3) { width: 16%; }
+.duplicate-review th:nth-child(4) { width: 18%; }
 .import-review form label { flex: 1 1 22rem; min-width: 0; max-width: 100%; }
 .import-review select { box-sizing: border-box; width: 100%; min-width: 0; }
 .import-review dl { grid-template-columns: max-content minmax(0, 1fr); }
@@ -736,7 +740,7 @@ def timestamp(value: int) -> str:
 
 
 def page(title: str, content: str, *, show_admin: bool = True, header_extra: str = "") -> str:
-    tab = "admin" if title in {"Admin", "Alarm rules", "Skipped entries"} else "register"
+    tab = "admin" if title in {"Admin", "Alarm rules", "Skipped entries", "Duplicate registrations"} else "register"
     register_current = ' aria-current="page"' if tab == "register" else ""
     admin_current = ' aria-current="page"' if tab == "admin" else ""
     admin_link = f'<a href="/admin"{admin_current}>Admin</a>' if show_admin else ""
@@ -958,7 +962,7 @@ def registered_vehicles_form(csrf: str, count: int, refresh: str, directory_coun
         <p><strong data-registered-count>{counts['total']:,}</strong> imported vehicles ·
         <span data-directory-status-counts>{counts['registered']:,} Site Registered · {counts['offboarded']:,} Offboarded User</span> ·
         <a href="/admin/registered-vehicles/template.csv">Download CSV template</a> ·
-        <a href="/admin/import-review">Skipped entries</a></p>
+        <a href="/admin/import-review">Skipped entries</a> · <a href="/admin/import-review?view=duplicates">Duplicate registrations</a></p>
         <p>Both Yes and No rows are imported. Yes = Site Registered; No = Offboarded User. Optional Cardholder Name and PSF # columns appear in the plate log. Commas separate registrations; spaces are removed.</p>
         <form class="form-grid" id="vehicle-import" data-csrf="{csrf}" method="post">{upload}{mode}
             <div class="form-actions"><button type="submit">Preview import</button></div></form>
@@ -1437,20 +1441,23 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
 
     @app.get("/admin/import-review", response_class=HTMLResponse)
     def registration_review(request: Request, run: str | None = Query(None, pattern=r"^[a-f0-9]{32}$"),
-                            number: int = Query(1, alias="page", ge=1)):
+                            number: int = Query(1, alias="page", ge=1),
+                            view: str = Query("skipped", pattern=r"^(skipped|duplicates)$")):
         csrf = admin_csrf(request)
         if not csrf:
             return RedirectResponse("/admin", status_code=303)
         saved_zone = store.setting("display_timezone")
         zone = ZoneInfo(saved_zone) if saved_zone else display_zone
         try:
-            content = review_content(store, run, number, zone)
+            content = review_content(store, run, number, zone, view)
         except LookupError as exc:
             raise HTTPException(404, str(exc)) from exc
-        shell = admin_shell("registered-vehicles", content, csrf, heading="Skipped entries",
-                            description="Review entries that could not be added to the registered list.",
+        title = "Duplicate registrations" if view == "duplicates" else "Skipped entries"
+        description = "Review repeated registrations and their linked cardholders." if view == "duplicates" else "Review entries that could not be added to the registered list."
+        shell = admin_shell("registered-vehicles", content, csrf, heading=title,
+                            description=description,
                             actions='<a href="/admin?section=registered-vehicles">Back to list</a>')
-        return HTMLResponse(page("Skipped entries", shell))
+        return HTMLResponse(page(title, shell))
 
     @app.get("/admin/import-review/{run_id}/skipped.csv")
     def registration_review_csv(request: Request, run_id: str):
@@ -2023,12 +2030,15 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             conflict_badge = '<span class="directory-conflict">Shared authorisation conflict</span>' if row["registration_conflict"] else ""
             people = row["cardholders"]
             def person_cell(key, label):
-                values = [person[key] or "—" for person in people[:3]]
+                if key == "name" and row["shared_vehicle"]:
+                    return (f'<td data-column="name"><a class="shared-vehicle" href="{link}" '
+                            'title="Linked to multiple cardholder records in the current import. View vehicle details for all names and PSF numbers.">Shared vehicle</a></td>')
+                values = list(dict.fromkeys(person[key] or "—" for person in people))
                 if not values:
                     values = ["Unknown" if key == "name" and row["site_status"] == "unregistered" else "—"]
-                content = "".join(f'<span class="directory-person" title="{escape(value)}">{escape(value)}</span>' for value in values)
-                if len(people) > 3:
-                    content += f'<a href="{link}">+{len(people)-3} more</a>'
+                content = "".join(f'<span class="directory-person" title="{escape(value)}">{escape(value)}</span>' for value in values[:3])
+                if len(values) > 3:
+                    content += f'<a href="{link}">+{len(values)-3} more</a>'
                 return f'<td data-column="{label}">{content}</td>'
             people_cells = person_cell("name", "name") + person_cell("psf", "psf")
             blacklisted = "true" if row["blacklisted"] else "false"
@@ -2062,7 +2072,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         return f'''<div data-register-page="{page}">{top}<p id="register-summary" class="muted">{caption}</p>
             <div class="scroll"><table aria-labelledby="register-summary">
             <thead><tr><th scope="col">Image</th><th scope="col">Vehicle Registration</th>
-            <th scope="col" data-column="name" title="Linked cardholders from the current import; the camera does not identify the driver.">Name</th>
+            <th scope="col" data-column="name" title="Current imported cardholder, or Shared vehicle for multiple linked records. Open vehicle details for all names; a plate read does not identify the driver.">Name</th>
             <th scope="col" data-column="psf" title="PSF # from the current import; leading zeros are preserved.">PSF #</th>
             <th scope="col" class="history-heading" data-column="history"><span class="history-label">Previous Site Unregistered<span class="history-window">passes · {history_days} days</span></span> {history_help}</th>
             <th scope="col" data-column="camera">Camera</th><th scope="col">Date</th><th scope="col">Time</th>{headings}</tr></thead>

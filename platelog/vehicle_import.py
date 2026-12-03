@@ -34,6 +34,10 @@ class PlateImport:
     warnings: list[str] = field(default_factory=list)
     skipped: list[dict] = field(default_factory=list)
     source_rows: dict[int, str] = field(default_factory=dict)
+    occurrences: dict[str, list[dict]] = field(default_factory=dict)
+
+    def duplicate_groups(self) -> dict[str, list[dict]]:
+        return {key: rows for key, rows in self.occurrences.items() if len(rows) > 1}
 
     def report(self) -> dict:
         return {"format": self.source_format, "rows": self.rows, "duplicates": self.duplicates,
@@ -42,6 +46,7 @@ class PlateImport:
                 "offboarded_plates": len(self.offboarded), "unauthorised_rows": self.unauthorised_rows,
                 "registered_plates": len(self.plates) - len(self.offboarded),
                 "skipped_rows": len(self.source_rows),
+                "duplicate_plates": len(self.duplicate_groups()), "duplicate_details_available": True,
                 "warnings": self.warnings.copy()}
 
     def skip(self, number: int, entry_number: int, entry: str, vehicle: str, reason: str) -> None:
@@ -51,7 +56,12 @@ class PlateImport:
         if len(self.warnings) < 20:
             self.warnings.append(f"Row {number}: {reason}")
 
-    def add(self, key: str, plate: str) -> None:
+    def add(self, key: str, plate: str, *, row: int | None = None, entry_number: int = 1,
+            person: dict | None = None) -> None:
+        if row is not None:
+            self.occurrences.setdefault(key, []).append({"plate": plate, "row": row, "entry_number": entry_number,
+                "name": person["name"] if person else "", "psf": person["psf"] if person else "",
+                "authorised": person["authorised"] if person else None})
         if key in self.plates:
             self.duplicates += 1
         else:
@@ -190,7 +200,7 @@ def cardholder_plates(rows, vehicle_column, authorised_column, result: PlateImpo
                 result.spaces_removed += 1
             key = plate_key(plate)
             (authorised_keys if authorised else unauthorised).add(key)
-            result.add(key, plate)
+            result.add(key, plate, row=number, entry_number=entry_number, person=person)
             people = result.cardholders.setdefault(key, [])
             if person not in people:
                 if len(people) >= 100:
@@ -245,7 +255,7 @@ def parse_plate_import(data: bytes, file_type: str) -> PlateImport:
                     any(not (char.isalnum() or char in " -.") for char in plate)):
                 result.skip(number, 1, value, value, "Use 1–32 letters or numbers. Spaces, dashes, and dots are allowed in a Plate list.")
                 raise ValueError(f"Row {number}: enter a plate with 1–32 letters or numbers. Spaces, dashes, and dots are allowed.")
-            result.add(key, plate)
+            result.add(key, plate, row=number)
             if result.rows > MAX_PLATES:
                 raise ValueError(f"An import can contain at most {MAX_PLATES:,} plate rows.")
         if not result.plates:

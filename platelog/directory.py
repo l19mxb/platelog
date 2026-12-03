@@ -33,6 +33,7 @@ def details(db, key: str) -> dict:
     names = list(dict.fromkeys(person["name"] for person in people if person["name"]))
     psfs = list(dict.fromkeys(person["psf"] for person in people if person["psf"]))
     return {"site_status": status, "registered": status == "registered", "cardholders": people,
+            "shared_vehicle": len({(p["name"], p["psf"]) for p in people}) > 1,
             "cardholder_name": "; ".join(names), "psf_number": "; ".join(psfs),
             "registration_conflict": any(p["authorised"] for p in people) and any(not p["authorised"] for p in people)}
 

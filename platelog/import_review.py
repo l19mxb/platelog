@@ -1,4 +1,4 @@
-"""Administrator review of registrations skipped during retained imports."""
+"""Administrator review of skipped and duplicate registrations in retained imports."""
 
 import csv
 from datetime import datetime
@@ -11,17 +11,30 @@ from .admin_ui import field
 from .store import IMPORT_HISTORY_LIMIT, Store
 
 
-def review_url(run_id: str, page: int = 1) -> str:
-    return "/admin/import-review?" + urlencode({"run": run_id, "page": page})
+def review_url(run_id: str | None, page: int = 1, view: str = "skipped") -> str:
+    params = {"run": run_id, "page": page} if run_id else {}
+    if view == "duplicates":
+        params["view"] = view
+    return "/admin/import-review" + ("?" + urlencode(params) if params else "")
 
 
-def review_content(store: Store, run_id: str | None, number: int, zone) -> str:
+def review_tabs(run_id: str | None, view: str) -> str:
+    links = "".join(f'<a href="{escape(review_url(run_id, view=key))}"'
+                    f'{" aria-current=page" if view == key else ""}>{label}</a>'
+                    for key, label in (("skipped", "Skipped entries"), ("duplicates", "Duplicate registrations")))
+    return f'<nav class="subtabs" aria-label="Import review views">{links}</nav>'
+
+
+def review_content(store: Store, run_id: str | None, number: int, zone, view: str = "skipped") -> str:
+    if view == "duplicates":
+        return duplicate_review_content(store, run_id, number, zone)
     history = store.registration_import_history()
     intro = ('<div class="import-review"><p>Fix the source file and import it again. This view lists invalid or empty registrations from both Yes and No rows. '
              'Valid No rows are imported as Offboarded User. Older import runs retain the details available at that time.</p>')
     if not history:
-        return intro + ('<p>No import history yet. Detailed records are saved for imports run after this update.</p></div>')
+        return review_tabs(None, "skipped") + intro + ('<p>No import history yet. Detailed records are saved for imports run after this update.</p></div>')
     run_id = run_id or history[0]["id"]
+    intro = review_tabs(run_id, "skipped") + intro
     run, rows, number, pages = store.registration_import_page(run_id, number)
 
     def when(value):
@@ -76,6 +89,63 @@ def review_content(store: Store, run_id: str | None, number: int, zone) -> str:
         details += f'<nav class="pagination" aria-label="Skipped entries pages">{previous}<span>Page {number} of {pages}</span>{following}</nav>'
     return (intro + selection + details + '</section>'
             f'<p class="muted">The latest {IMPORT_HISTORY_LIMIT} import runs are retained. All skipped entries in those runs are available.</p></div>')
+
+
+def duplicate_review_content(store: Store, run_id: str | None, number: int, zone) -> str:
+    history = store.registration_import_history()
+    run_id = run_id or (history[0]["id"] if history else None)
+    intro = (review_tabs(run_id, "duplicates") + '<div class="import-review duplicate-review"><p>Shared vehicles are valid. '
+             'This view shows every occurrence of a repeated registration in the selected file, including its first row. '
+             'Review the linked names and correct the source records when needed. Vehicle status continues to use Yes and No.</p>')
+    if not history:
+        return intro + '<p>No import history yet. Import a CSV or XLSX to review duplicate registrations.</p></div>'
+    run, rows, number, pages, count, groups = store.registration_duplicate_page(run_id, number)
+
+    def when(value):
+        return datetime.fromtimestamp(value / 1000, zone).strftime("%d/%m/%Y %H:%M:%S %Z")
+
+    options = []
+    for item in history:
+        filename = item["source"].replace("\\", "/").rsplit("/", 1)[-1]
+        repeated = item["summary"]["import_report"].get("duplicates", 0)
+        label = f'{when(item["at_ms"])} · {filename[:80]} · {repeated:,} repeated entries'
+        if item["error"]:
+            label += " · Failed"
+        options.append(f'<option value="{item["id"]}" {"selected" if item["id"] == run_id else ""}>{escape(label)}</option>')
+    run_field = field("review-run", "Import run", f'<select name="run">{"".join(options)}</select>',
+                      "Manual uploads and scheduled refreshes. Duplicate details are retained for the latest 30 runs.", wide=True)
+    selection = ('<form class="form-grid" method="get" action="/admin/import-review">'
+                 f'<input type="hidden" name="view" value="duplicates">{run_field}'
+                 '<div class="form-actions"><button type="submit">View import</button></div></form>')
+    kind = "Scheduled refresh" if run["kind"] == "scheduled" else "Manual upload"
+    status = "Failed. The vehicle directory was kept." if run["error"] else "Applied"
+    details = (f'<section><h3>Import details</h3><dl><dt>Source</dt><dd>{escape(run["source"])}</dd>'
+               f'<dt>Time</dt><dd>{when(run["at_ms"])}</dd><dt>Type</dt><dd>{kind}</dd>'
+               f'<dt>Result</dt><dd>{status}</dd></dl>')
+    if run["error"]:
+        details += f'<p class="notice">{escape(run["error"])}</p>'
+    if not run["summary"]["import_report"].get("duplicate_details_available"):
+        details += '<p>Duplicate row details were not recorded for this import. Run a new import to capture the registrations and names.</p>'
+    elif not rows:
+        details += '<p>No duplicate registrations were found in this import.</p>'
+    else:
+        first = (number - 1) * 50 + 1
+        details += f'<p>{groups:,} duplicated registrations · showing {first:,}–{first + len(rows) - 1:,} of {count:,} source entries.</p>'
+        body = []
+        for row in rows:
+            name = escape(row["name"]) or '<span class="muted">Not provided</span>'
+            psf = escape(row["psf"]) or "—"
+            authorised = "Yes" if row["authorised"] == 1 else "No" if row["authorised"] == 0 else "Not provided"
+            body.append(f'<tr><td><strong>{escape(row["plate"])}</strong></td><td class="review-value">{name}</td>'
+                        f'<td class="review-value">{psf}</td><td>{authorised}</td><td>{row["source_row"]}</td><td>{row["entry_number"]}</td></tr>')
+        details += ('<div class="review-table"><table><thead><tr><th>Vehicle Registration</th><th>Name</th><th>PSF #</th>'
+                    '<th>Cardholder Authorised</th><th>Source row</th><th>Entry</th></tr></thead>'
+                    f'<tbody>{"".join(body)}</tbody></table></div>')
+        previous = (f'<a href="{escape(review_url(run_id, number - 1, "duplicates"))}">Previous</a>' if number > 1 else "")
+        following = (f'<a href="{escape(review_url(run_id, number + 1, "duplicates"))}">Next</a>' if number < pages else "")
+        details += f'<nav class="pagination" aria-label="Duplicate registrations pages">{previous}<span>Page {number} of {pages}</span>{following}</nav>'
+        details += '<p class="muted">Identical repeated rows are listed here, but do not create additional cardholders. Plate log shows Shared vehicle for multiple linked Name/PSF records; vehicle details keep the full list.</p>'
+    return intro + selection + details + f'</section><p class="muted">Duplicate and skipped details share the latest {IMPORT_HISTORY_LIMIT} retained import runs.</p></div>'
 
 
 def skipped_csv(store: Store, run_id: str) -> bytes:
