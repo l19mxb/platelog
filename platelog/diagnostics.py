@@ -417,6 +417,13 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
             config["alarm_rules"] = []
             if "alarm_rules" in names:
                 columns = {row[1] for row in db.execute("PRAGMA table_info(alarm_rules)")}
+                if "include_tester" in columns:
+                    # Mirror dispatch priority: a Tester-only rule overrides All
+                    # cameras even when Off or its trigger does not match.
+                    effective = db.execute("""SELECT mode,include_tester FROM alarm_rules
+                        WHERE camera IN ('platelog-tester','*')
+                        ORDER BY CASE camera WHEN 'platelog-tester' THEN 0 ELSE 1 END LIMIT 1""").fetchone()
+                    config["tester"]["alarm_actions"] = bool(effective and effective["mode"] == "live" and effective["include_tester"])
                 allowed = ("camera", "mode", "plate_status", "action", "virtual_input", "pulse_seconds", "pulse_kind", "include_tester")
                 selected = [column for column in allowed if column in columns]
                 for row in db.execute(f"SELECT {','.join(selected)} FROM alarm_rules LIMIT 1000"):

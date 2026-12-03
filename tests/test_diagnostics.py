@@ -40,6 +40,37 @@ class DiagnosticsTests(unittest.TestCase):
         archive = files(diagnostics.build_support_bundle(self.data, days, now_ms=NOW))
         return [json.loads(line) for line in archive["events.jsonl"].splitlines()]
 
+    def test_tester_action_summary_follows_effective_scope_and_live_opt_in(self):
+        from platelog.alarms import parse_rule
+        from platelog.email_alerts import parse_smtp_settings
+        from platelog.tester import TESTER_CAMERA
+
+        self.store.save_smtp_settings(parse_smtp_settings({"host": "relay.example.invalid", "port": "25",
+            "security": "none", "sender": "synthetic@example.invalid", "username": "", "secret_name": ""}))
+
+        def allowed():
+            config = json.loads(files(diagnostics.build_support_bundle(self.data, "all"))["configuration.json"])
+            return config["tester"]["alarm_actions"]
+
+        def rule(mode="live", include="yes"):
+            return parse_rule({"mode": mode, "trigger": "offboarded", "action": "smtp",
+                               "email_recipients": "synthetic@example.invalid", "include_tester": include})
+
+        self.assertFalse(allowed())
+        self.store.save_alarm_rule("*", rule())
+        self.assertTrue(allowed())
+        self.store.save_alarm_rule(TESTER_CAMERA, rule("off"))
+        self.assertFalse(allowed(), "Tester-only Off must override All cameras Live")
+        self.store.save_alarm_rule(TESTER_CAMERA, rule())
+        self.assertTrue(allowed())
+        self.store.save_alarm_rule(TESTER_CAMERA, rule("log"))
+        self.assertFalse(allowed(), "Log only grants no destination delivery")
+        self.store.save_camera("entry", "none", "", "")
+        self.store.save_alarm_rule("entry", rule("off", ""), original_camera=TESTER_CAMERA)
+        self.assertTrue(allowed(), "Removing the specific override restores All cameras authority")
+        self.store.save_alarm_rule("*", rule(include=""))
+        self.assertFalse(allowed(), "All cameras excludes Tester without the opt-in")
+
     def test_periods_are_rolling_and_all_uses_retained_history(self):
         logger = diagnostics.sink(self.data)
         for age in (5 * DAY, 71 * 3_600_000, 47 * 3_600_000, DAY, 1_000):
