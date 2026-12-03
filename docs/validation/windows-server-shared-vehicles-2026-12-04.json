@@ -26,8 +26,62 @@
     "real_camera_relay_or_email_actions": 0
   },
   "browser_validation": {
-    "status": "Blocked",
-    "reason": "Windows browser controls returned Access is denied; no rendered-layout or screenshot claim"
+    "status": "Passed",
+    "environment": "Local loopback synthetic fixture",
+    "browser": "Chrome headless",
+    "browser_version": "158.0.8127.91",
+    "playwright": "1.62.1",
+    "normal_browser_failure": "Windows access denied",
+    "fallback": "Explicitly approved by owner",
+    "tested_application_commit": "d8bcbf9ccbc19553edf10dfd292a187fa91dcedf",
+    "program_matches_exact_windows_tested_zip": true,
+    "interaction_viewports": [
+      {
+        "width": 1280,
+        "height": 900
+      },
+      {
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "documentation_viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "checks_passed": 18,
+    "checks": [
+      "Main page identity, meaningful content and no framework overlay",
+      "Shared Name cell replaces linked names",
+      "Single cardholder still displays the imported name",
+      "Desktop main page has no outer overflow",
+      "Shared vehicle click opens both names and PSF numbers",
+      "Hide/show Name survives reload",
+      "Site Registered filter retains neutral Shared vehicle label",
+      "Fresh shared read and Last read received update without navigation or refresh",
+      "Admin duplicate page identity, meaningful content and no overlay",
+      "Admin review displays all three DEMO01 occurrences, including first and identical row",
+      "Adjacent Skipped/Duplicate views retain selected import run",
+      "Desktop duplicate review has no outer overflow",
+      "Large duplicate group paginates 50 + 13 and keeps import/view",
+      "390px duplicate review has no outer overflow",
+      "390px main page has no outer overflow",
+      "390px vehicle details have no outer overflow",
+      "Mobile shared label opens full details",
+      "Import run help tooltip opens"
+    ],
+    "unexpected_console_errors": 0,
+    "unexpected_console_warnings": 0,
+    "unexpected_http_errors": 0,
+    "expected_audio_policy_notices": 4,
+    "audio_limit": "Chrome still requires a user gesture for sound; this was not an audible-output acceptance test.",
+    "synthetic_only": true,
+    "real_device_or_email_actions": 0,
+    "screenshots_sha256": {
+      "docs/images/register-directory.jpg": "c358743ace0f028636b07eebb9a1e1416053d86cdada5b28e4e201efcf632fd7",
+      "docs/images/duplicate-registrations.jpg": "9e23e4bf0809e11e06a80f4d6ca58d0783b9b4f364ec8bdcc345842de9eea852",
+      "docs/images/shared-vehicle-details.jpg": "cb29763867f4ace805f8158da2b6a2e595bb335570f7e2dab918ba03a9abb1ea"
+    }
   },
   "scope": "Functional update with focused privacy/access regressions. The 3 December readiness assessment was not rerun.",
   "actual_https_acceptance": {
