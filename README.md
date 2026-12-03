@@ -12,7 +12,9 @@ PlateLog is a prototype for a local Axis licence plate log. It receives camera P
 
 **Security review:** [SOC 2 readiness assessment — 3 December 2026](docs/SOC2-READINESS.md) · [Windows hardening guide](docs/HARDENING.md). Review the open site acceptance gates before live capture.
 
-**Latest validation:** `bc08d01` passed **186 packaged tests** in the offline Windows Server VM and **53 additional synthetic security assertions**. The review corrected Tester permission reporting in diagnostics; saved rules and authority are unchanged. [Release receipt](docs/validation/windows-server-security-review-2026-12-03.json) · [SOC 2 findings](docs/SOC2-READINESS.md#findings-and-owners). Workplace acceptance and the OpenSSL runtime patch decision remain open; this is not SOC 2 certification.
+**Latest functional validation:** `d8bcbf9` passed **196 packaged tests** in the offline Windows Server VM, including duplicate-registration review, Shared vehicle labels, import history and focused access/privacy regressions. [Release receipt](docs/validation/windows-server-shared-vehicles-2026-12-04.json). Rendered browser checks were blocked by Windows browser-control permissions; no new screenshot validation is claimed.
+
+The [3 December security review](docs/validation/windows-server-security-review-2026-12-03.json) passed 53 additional synthetic security assertions and corrected Tester permission reporting in diagnostics. It was not rerun for this functional update. [Site acceptance gates](docs/SOC2-READINESS.md#findings-and-owners) and the OpenSSL runtime patch decision remain open; this is not SOC 2 certification.
 
 Tested on **Windows Server 2025** with **CPython 3.15.2 x64** and **SQLite 3.53.4**. The offline ZIP includes Python source, local wheels, a hash-locked requirements file and the deployment guide. [SQLite WAL advisory](https://sqlite.org/wal.html#the_wal_reset_bug)
 

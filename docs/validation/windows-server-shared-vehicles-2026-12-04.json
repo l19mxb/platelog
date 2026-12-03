@@ -1,0 +1,44 @@
+{
+  "validated": "2026-12-04",
+  "application_commit": "d8bcbf9ccbc19553edf10dfd292a187fa91dcedf",
+  "tested_archive_sha256": "a10fbb9593e550719e6f59e4dcdf8cf3423a01dd0dd5e552258ec32fd01d48c8",
+  "result": "Passed",
+  "packaged_windows_tests": 196,
+  "packaged_tests_seconds": 122.143,
+  "python": "3.15.2",
+  "sqlite": "3.53.4",
+  "guest": "Windows Server 2025 Standard Evaluation",
+  "checks": [
+    "duplicate first/repeated rows and normalisation",
+    "identical rows versus distinct linked people",
+    "Admin-only review and escaped source text",
+    "bounded pagination and 30-run cascade retention",
+    "manual, scheduled, rejected and legacy imports",
+    "live-row HTML and full detail/Excel names",
+    "diagnostics exclude duplicate names and PSF",
+    "additive migration preserves original tables"
+  ],
+  "deployment": {
+    "guest_default_routes": 0,
+    "service_identity": "Local Service",
+    "directory_and_settings_preserved": true,
+    "saved_rule_changed": false,
+    "real_camera_relay_or_email_actions": 0
+  },
+  "browser_validation": {
+    "status": "Blocked",
+    "reason": "Windows browser controls returned Access is denied; no rendered-layout or screenshot claim"
+  },
+  "scope": "Functional update with focused privacy/access regressions. The 3 December readiness assessment was not rerun.",
+  "actual_https_acceptance": {
+    "admin_sign_in": "Passed",
+    "duplicate_review_pagination": "Passed",
+    "tls": "TLSv1.3",
+    "default_certificate_and_hostname_validation": true
+  },
+  "actual_stream": {
+    "three_classifications": "Passed",
+    "protected_configuration_preserved": true,
+    "physical_or_email_actions": 0
+  }
+}
