@@ -1,15 +1,15 @@
 # PlateLog Windows pilot hardening guide
 
-**26 November 2026** · Use with the [readiness assessment](SOC2-READINESS.md) and [IT quick start](../IT-COMMANDS.md).
+**3 December 2026** · Use with the [readiness assessment](SOC2-READINESS.md) and [IT quick start](../IT-COMMANDS.md).
 
-**Updated for the 1 December pilot handover:** [Current status and ownership decisions](IT-PILOT-BRIEF.md) · [Capacity measurements and sizing](PERFORMANCE.md). Later functional tests do not replace the dated security assessment.
+**Updated for the three-state directory and security review:** [Current findings and owners](SOC2-READINESS.md#findings-and-owners) · [Pilot brief](IT-PILOT-BRIEF.md) · [Capacity limits](PERFORMANCE.md).
 
 ## 1. Approve the release
 
-- Record the application source, ZIP SHA-256, Python signature/runtime hash, wheel inventory and matching Windows Server acceptance receipt in the change ticket. The security assessment reviewed `11e7125`; the latest functional Windows receipt is for `d26d2c1` with 147 packaged tests. Use the [current release receipt](validation/windows-server-2026-12-01.json) and keep that distinction in the approval.
+- Record the source, ZIP SHA-256, valid Python signature/runtime hash, wheel inventory and matching Windows Server receipt in the change ticket. The 3 December assessment reviews `bc08d01`, with **186 packaged tests and 53 additional synthetic security assertions**. Use the [current receipt](validation/windows-server-security-review-2026-12-03.json); a documentation-only rebuild must preserve the tested program/setup/dependency bytes.
 - Install the readable-source package using the approved **offline Python** procedure. The tested reference is **Python 3.15.2 x64 / SQLite 3.53.4**. Use the native `pilot` entry point; the legacy HTTP preview installer is outside this deployment scope.
-- Assign the service owner, backup owner, Windows platform owner, camera owner and data owner. Agree the trial period, outage procedure, recovery time and acceptable data loss.
-- Record a current vulnerability decision. OpenSSL 3.5.9 needs the documented November applicability review and a patch owner. That review recorded upstream fixes scheduled for 1 December; verify current distributor availability, approve the runtime and repeat acceptance before replacing it. OSV's dated PyPI check does not clear native libraries, Windows or firmware.
+- Assign the service owner, backup owner, Windows platform owner, camera owner and data owner. Approve a supported/licensed OS for the whole trial. Agree the trial period, outage procedure, recovery time and acceptable data loss.
+- Record a current vulnerability decision. **OpenSSL 3.5.10 is released; the tested runtime still uses 3.5.9.** Assign a patch owner and approve a supported complete Python runtime or a dated exception; repeat exact-package/runtime acceptance after replacement. Do not swap one DLL. The 3 December PyPI query does not cover every native library, Windows or firmware.
 
 ## 2. Restrict network access and establish trust
 
@@ -33,12 +33,14 @@ The [native installer](../deploy/pilot/README.md) defaults to IT-managed certifi
 - Set a unique Admin passphrase before pilot launch. In **Admin → Access & security**, configure separate staff credentials and keep staff sign-in required. Verify anonymous access is denied and staff cannot use Admin or diagnostic downloads.
 - The app uses shared credentials. Record the access roster, custody, rotation and departure procedure. If policy requires named identities, MFA or individual export attribution, implement and verify that requirement before live use.
 
+Column checkboxes only change the table display. They do not remove Name/PSF from browser responses, details or exports. Require staff sign-in before sharing the workplace link, and approve every viewer of imported identity fields. Keep lab-specific optional sign-in separate from workplace acceptance.
+
 ## 4. Commission lists, retention and reports
 
 1. **Approve collection.** Record camera coverage, stored metadata/photos and the business purpose. Original photos can contain more than the plate crop. Imported Name and PSF numbers appear in the log, vehicle details, exports and alert emails; include these fields in the site's access and retention decisions. They are excluded from diagnostics and Tester downloads.
 2. **Check retention.** Keep automatic cleanup enabled. Fresh defaults: photos **90 days**, passages **360 days**. Import review retains the latest **30 runs**, not 30 days. Approve separate retention for registered/source lists, mailboxes, reports, backups and support copies.
 3. **Validate the CSV publisher.** Use a read-only source for PlateLog; grant publishing access only to its owner. Publish the complete file atomically. Confirm expected plate counts, authorisation fields, skips and freshness before enabling scheduled replacement. A valid but incomplete file can replace the list without a size-change approval threshold.
-4. **Test replacement safely.** **Registered vehicles → Import mode** defaults to Replace. Review additions/removals and explicitly confirm. Keep a known-good file for recovery. Prove an invalid/empty file leaves the current list intact. Investigate skipped entries; they can contain original source values.
+4. **Test replacement safely.** Verify Yes, No-only, absent and shared Yes/No cases. Confirm that No means the intended Offboarded User condition; a plate read does not verify a driver. Check Name/PSF leading zeros and shared conflicts. The imported directory has no age-based purge; approve how current/removed records and old backups will be disposed of. **Registered vehicles → Import mode** defaults to Replace. Review additions/removals and explicitly confirm. Keep a known-good file for recovery. Prove an invalid/empty file leaves the current list intact. Investigate skipped entries; they can contain original source values.
 5. **Test reports.** In **Daily reports**, run **Test folder** using the actual runtime context. Verify a prior-local-day CSV with headers and expected counts. Existing date files are preserved; agree how to check/backfill missing reports after downtime. Test a bounded Excel export and approved photo use.
 6. **Set time and capacity.** Use the site's internal time source for Windows and cameras. Display time zone does not fix device clock drift. Size disk and backups using measured photos and peak traffic; monitor free space and capture/receipt discrepancies.
 
@@ -64,17 +66,23 @@ For password authentication, use the `PLATELOG_SMTP_PASSWORD_…` reference and 
 
 ### Operator acceptance
 
-Test registered/unregistered matches, wrong camera, duplicates, corrected and stale reads, unavailable destinations and Off. Confirm recipients and physical results independently. Actions are processed serially with socket timeouts; test representative peak arrivals and failure conditions. A timeout may follow successful delivery, so **Unconfirmed** is not an instruction to resend. Investigate **Held**, **Failed** and **Partial** results. Browser sound needs an operator gesture, a suitable volume and an active page; verify it at each operator desk. Keep the approved manual procedure available.
+Test Site Registered, Offboarded User and Site Unregistered matches, shared/conflicting records, wrong camera, duplicates, corrections, stale reads, unavailable destinations and Off. Each source selects one effective rule; a specific Off/non-matching rule suppresses the All cameras fallback. Confirm recipients and physical results independently. Actions are processed serially with socket timeouts; test representative peak arrivals and failure conditions. A timeout may follow successful delivery, so **Unconfirmed** is not an instruction to resend. Investigate **Held**, **Failed** and **Partial** results. Browser sound needs an operator gesture, a suitable volume and an active page; verify it at each operator desk. Keep the approved manual procedure available.
 
 ## 6. Handle diagnostic files and operating evidence
 
 The permanent Tester camera accepts only its installation-specific credential. **Admin → Axis cameras → Download Tester** packages that credential with the PowerShell GUI and separate snapshots of up to 100 active and 100 offboarded registrations for mixed testing; Name and PSF are excluded. Treat paired downloads as private data: keep them within the test team, out of public Git and support uploads; redownload after changing the imported list. Restrict camera HTTPS ingress to approved camera addresses and test workstations. Tester credentials provide no staff, Admin or other camera access. The server keeps them in `tester-credentials.json` in the protected data directory; include it in the protected complete-data backup. It is excluded from diagnostic exports. Tester passes appear in normal counts and exports under `platelog-tester`. They can run relay/email actions only through an explicitly selected Tester only rule, or an All cameras rule with Include Tester selected, with Live enabled. Use camera filters when reviewing operational data.
+
+The corrected support summary reports whether the effective Live rule includes Tester. Check its redacted rule scope/mode/opt-in too; this is permission, not proof of output or message delivery.
+
+The Tester has no GUI revoke/rotate control. If a paired credential is exposed, remove its Live authority and block unapproved intake sources, then follow an IT-approved credential replacement procedure and redistribute the private sender. Keep recovery material protected.
 
 Use **Admin → Diagnostics** for 1, 2, 3 days or all retained history. The [command-line exporter](../IT-COMMANDS.md#download-diagnostics) works when the web app cannot start.
 
 Detailed logs retain up to **30 days or 8 MiB**, whichever is reached first, and begin with the diagnostics release. Collection limits each activity file to 5,000 entries and bundle input to 12 MiB. Check `health.json` for missing, unreadable or limited history. Collection contacts no camera, relay, mail server or upload service.
 
 The ZIP excludes raw payloads, plates, photos, addresses, credential values and file paths. It still includes internal operational metadata. The app does not encrypt the ZIP. Use approved encrypted media/transfer, inspect it before sharing and follow the site's external-support/AI policy. Record the fault time and observed behaviour, then apply the approved disposal period to the copied file.
+
+Camera authentication has no per-source rate limit/bounded waiting queue, and the launcher has no global concurrency cap. Enforce approved ingress/admission controls and test abusive or slow sources in isolation. The shared five-minute login limit can also affect legitimate desks after failed attempts.
 
 Diagnostic logs are best effort, locally editable and rotating. ZIP checksums do not establish authenticity. Keep approved change/access/incident evidence off the application host. Monitor HTTPS readiness, expected camera reads, list freshness, scheduled jobs, disk space, certificate expiry and alarm outcomes separately. A healthy web page alone does not demonstrate capture or delivery.
 

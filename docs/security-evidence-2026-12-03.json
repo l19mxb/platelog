@@ -1,0 +1,401 @@
+{
+  "reviewed": "2026-12-03",
+  "timezone": "Australia/Sydney",
+  "application_commit": "bc08d015a32f9ff7887dd58975c4ffdcc2b12e94",
+  "tested_archive_sha256": "a2dc58075ed05c9f9bac21145ee788e122b7ab116b17cda4a33b9b3a89330ec0",
+  "packaged_windows_tests": 186,
+  "additional_security_probe_assertions": 53,
+  "security_probes": [
+    {
+      "check": "anonymous_denied_/",
+      "result": "Passed"
+    },
+    {
+      "check": "anonymous_denied_/passages/e5be3994c1ad453ba3d88879ed6b81a6",
+      "result": "Passed"
+    },
+    {
+      "check": "anonymous_denied_/register/results",
+      "result": "Passed"
+    },
+    {
+      "check": "anonymous_denied_/register/stats",
+      "result": "Passed"
+    },
+    {
+      "check": "anonymous_denied_/register/status",
+      "result": "Passed"
+    },
+    {
+      "check": "anonymous_denied_/register/audible-alerts",
+      "result": "Passed"
+    },
+    {
+      "check": "anonymous_denied_/register/export",
+      "result": "Passed"
+    },
+    {
+      "check": "anonymous_denied_/images/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "result": "Passed"
+    },
+    {
+      "check": "unapproved_host_rejected",
+      "result": "Passed"
+    },
+    {
+      "check": "staff_sign_in_and_cookie_flags",
+      "result": "Passed"
+    },
+    {
+      "check": "staff_sees_imported_details_safely",
+      "result": "Passed"
+    },
+    {
+      "check": "camera_cannot_supply_identity_fields",
+      "result": "Passed"
+    },
+    {
+      "check": "sensitive_responses_no_store_and_csp",
+      "result": "Passed"
+    },
+    {
+      "check": "staff_denied_template.csv",
+      "result": "Passed"
+    },
+    {
+      "check": "staff_denied_skipped.csv",
+      "result": "Passed"
+    },
+    {
+      "check": "staff_cannot_post_/admin/tester/download",
+      "result": "Passed"
+    },
+    {
+      "check": "staff_cannot_post_/admin/diagnostics/download",
+      "result": "Passed"
+    },
+    {
+      "check": "staff_cannot_post_/admin/alarms",
+      "result": "Passed"
+    },
+    {
+      "check": "staff_cannot_post_/admin/register-access",
+      "result": "Passed"
+    },
+    {
+      "check": "xlsx_identity_fields_are_literal_strings",
+      "result": "Passed"
+    },
+    {
+      "check": "daily_csv_formula_cells_neutralised",
+      "result": "Passed"
+    },
+    {
+      "check": "administrator_cookie_flags",
+      "result": "Passed"
+    },
+    {
+      "check": "cross_origin_admin_post_rejected",
+      "result": "Passed"
+    },
+    {
+      "check": "missing_origin_admin_post_rejected",
+      "result": "Passed"
+    },
+    {
+      "check": "missing_csrf_admin_post_rejected",
+      "result": "Passed"
+    },
+    {
+      "check": "admin_sign_in_over_http_denied",
+      "result": "Passed"
+    },
+    {
+      "check": "oversized_admin_form_rejected",
+      "result": "Passed"
+    },
+    {
+      "check": "duplicate_admin_fields_rejected",
+      "result": "Passed"
+    },
+    {
+      "check": "csv_preview_binds_private_file",
+      "result": "Passed"
+    },
+    {
+      "check": "metadata_tampering_invalidates_csv_receipt",
+      "result": "Passed"
+    },
+    {
+      "check": "csv_body_bound_enforced",
+      "result": "Passed"
+    },
+    {
+      "check": "diagnostics_1_excludes_private_identity_and_secrets",
+      "result": "Passed"
+    },
+    {
+      "check": "diagnostics_2_excludes_private_identity_and_secrets",
+      "result": "Passed"
+    },
+    {
+      "check": "diagnostics_3_excludes_private_identity_and_secrets",
+      "result": "Passed"
+    },
+    {
+      "check": "diagnostics_all_excludes_private_identity_and_secrets",
+      "result": "Passed"
+    },
+    {
+      "check": "tester_download_is_intake_only_without_person_fields",
+      "result": "Passed"
+    },
+    {
+      "check": "tester_receives_three_disjoint_plate_pools",
+      "result": "Passed"
+    },
+    {
+      "check": "tester_intake_reply_contains_no_directory_identity",
+      "result": "Passed"
+    },
+    {
+      "check": "tester_credential_has_no_receiver_read_route_",
+      "result": "Passed"
+    },
+    {
+      "check": "tester_credential_has_no_receiver_read_route_admin",
+      "result": "Passed"
+    },
+    {
+      "check": "tester_credential_has_no_receiver_read_route_admin",
+      "result": "Passed"
+    },
+    {
+      "check": "tester_credential_has_no_receiver_read_route_api",
+      "result": "Passed"
+    },
+    {
+      "check": "tester_credential_has_no_receiver_read_route_api",
+      "result": "Passed"
+    },
+    {
+      "check": "tester_credential_cannot_post_as_other_camera",
+      "result": "Passed"
+    },
+    {
+      "check": "optional_staff_access_exposes_names_as_configured",
+      "result": "Passed"
+    },
+    {
+      "check": "old_staff_session_invalid_after_credential_revision",
+      "result": "Passed"
+    },
+    {
+      "check": "offboarded_dispatches_one_vapix_and_one_email_to_mocks",
+      "result": "Passed"
+    },
+    {
+      "check": "offboarded_email_uses_current_imported_person",
+      "result": "Passed"
+    },
+    {
+      "check": "offboarded_dispatch_not_repeated",
+      "result": "Passed"
+    },
+    {
+      "check": "person_fields_stay_in_plaintext_mail_body_not_headers",
+      "result": "Passed"
+    },
+    {
+      "check": "diagnostics_tester_authority_summary_matches_live_rule",
+      "result": "Passed"
+    },
+    {
+      "check": "diagnostics_rule_list_retains_actual_tester_authority",
+      "result": "Passed"
+    },
+    {
+      "check": "old_admin_session_invalid_after_password_rotation",
+      "result": "Passed"
+    }
+  ],
+  "baseline_finding": {
+    "id": "F9",
+    "affected_commit": "e54bd67ad7116228c4ee330db25c9d240daf36cf",
+    "priority": "Medium",
+    "status": "Resolved",
+    "privileges_changed": false
+  },
+  "scope": "Internal SOC 2 readiness source/configuration review; not independent assurance or workplace operating-effectiveness evidence",
+  "open_site_gates": [
+    "F1",
+    "F2",
+    "F3",
+    "F4"
+  ],
+  "open_medium_findings": [
+    "F5",
+    "F6",
+    "F7",
+    "F8",
+    "F10"
+  ],
+  "dependency_query": {
+    "queried_utc": "2026-12-03T07:10:48.040562+00:00",
+    "endpoint": "https://api.osv.dev/v1/querybatch",
+    "results": [
+      {
+        "name": "annotated-doc",
+        "version": "0.0.6",
+        "advisories": []
+      },
+      {
+        "name": "annotated-types",
+        "version": "0.8.0",
+        "advisories": []
+      },
+      {
+        "name": "anyio",
+        "version": "4.16.0",
+        "advisories": []
+      },
+      {
+        "name": "click",
+        "version": "8.5.1",
+        "advisories": []
+      },
+      {
+        "name": "fastapi",
+        "version": "0.162.5",
+        "advisories": []
+      },
+      {
+        "name": "h11",
+        "version": "0.16.0",
+        "advisories": []
+      },
+      {
+        "name": "idna",
+        "version": "3.20",
+        "advisories": []
+      },
+      {
+        "name": "opentelemetry-api",
+        "version": "1.45.2",
+        "advisories": []
+      },
+      {
+        "name": "pillow",
+        "version": "13.0.0",
+        "advisories": []
+      },
+      {
+        "name": "pydantic",
+        "version": "2.14.3",
+        "advisories": []
+      },
+      {
+        "name": "pydantic-core",
+        "version": "2.50.4",
+        "advisories": []
+      },
+      {
+        "name": "starlette",
+        "version": "1.10.0",
+        "advisories": []
+      },
+      {
+        "name": "typing-extensions",
+        "version": "4.16.0",
+        "advisories": []
+      },
+      {
+        "name": "typing-inspection",
+        "version": "0.4.5",
+        "advisories": []
+      },
+      {
+        "name": "tzdata",
+        "version": "2026.6",
+        "advisories": []
+      },
+      {
+        "name": "uvicorn",
+        "version": "0.54.0",
+        "advisories": []
+      },
+      {
+        "name": "pip",
+        "version": "26.2.2",
+        "advisories": []
+      }
+    ],
+    "positive_control": {
+      "name": "h11",
+      "version": "0.14.0",
+      "advisories": [
+        "GHSA-vqfr-h8mv-ghfj",
+        "PYSEC-2026-348"
+      ]
+    },
+    "locked_wheel_hashes_verified": 16,
+    "matching_advisories": 0,
+    "runtime": {
+      "python": "3.15.2",
+      "sqlite": "3.53.4",
+      "sqlite_source": "2026-07-24 19:02:57 bf7c7f30031888f4e796e429ab3978879485813aaca6f641c7b33e4e09459bcc",
+      "openssl": "OpenSSL 3.5.9 29 Sep 2026",
+      "tls_client_minimum": "TLSv1_2",
+      "tls_server_minimum": "TLSv1_2"
+    },
+    "limits": "Exact package/version feed query only. Native components, Python stdlib, Windows, Axis firmware and operating controls require separate review. No runtime changed."
+  },
+  "runtime_signature": {
+    "status": "Valid",
+    "signer": "Python Software Foundation"
+  },
+  "native_components_observed": {
+    "pillow": "13.0.0",
+    "jpeg_abi": "8.0",
+    "libjpeg_turbo": "3.2.0",
+    "zlib": "1.3.1.zlib-ng",
+    "advisory_coverage": "Not cleared by the PyPI query"
+  },
+  "openssl": {
+    "observed": "3.5.9",
+    "upstream_fix": "3.5.10",
+    "release_date": "2026-12-01",
+    "patched_runtime_installed": false,
+    "documented_trigger_paths_found": false,
+    "platform_approval": "Open"
+  },
+  "deployment": {
+    "guest_default_routes": 0,
+    "service_identity": "Local Service",
+    "data_and_saved_settings_preserved": true,
+    "saved_rule_changed": false,
+    "real_camera_relay_or_email_actions": 0
+  },
+  "sources": [
+    "https://www.aicpa-cima.com/resources/download/2017-trust-services-criteria-with-revised-points-of-focus-2022",
+    "https://www.aicpa-cima.com/resources/landing/system-and-organization-controls-soc-suite-of-services",
+    "https://openssl-library.org/news/openssl-3.5-notes/",
+    "https://openssl-library.org/news/secadv/20261201.txt",
+    "https://openssl-library.org/news/vulnerabilities-3.5/index.html",
+    "https://www.sqlite.org/wal.html#the_wal_reset_bug",
+    "https://google.github.io/osv.dev/post-v1-querybatch/"
+  ],
+  "private_values_included": false,
+  "limits": [
+    "No independent CPA opinion",
+    "No workplace/firmware/Windows audit",
+    "No destructive or long-duration load test",
+    "No runtime patch or physical output/mailbox acceptance"
+  ],
+  "transport_checks": {
+    "staff_tls": "TLSv1.3",
+    "camera_tls": "TLSv1.3",
+    "default_certificate_and_hostname_validation": "Passed",
+    "separate_public_lab_anonymous_access": "Redirected to Cloudflare Access; no policy change in this task. Full gateway/account review outside workplace scope."
+  }
+}

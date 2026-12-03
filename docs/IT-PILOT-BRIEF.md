@@ -1,6 +1,6 @@
 # PlateLog: IT pilot brief
 
-**Prepared 1 December 2026. Decision requested:** approve a time-limited, offline Windows Server pilot with one Axis camera and up to ten staff browsers.
+**Updated 3 December 2026. Decision requested:** approve a time-limited, offline Windows Server pilot with one Axis camera and up to ten staff browsers.
 
 PlateLog receives camera events, displays a live vehicle log, checks an imported registration list, and exports Excel and daily CSV reports. The application is readable Python/PowerShell source; third-party wheels include compiled dependencies.
 
@@ -35,14 +35,14 @@ The PowerShell setup wizard defaults to **Local Service**. IT configures the sup
 
 | Check | Result and boundary |
 | --- | --- |
-| Offline Windows Server package | **147 packaged tests passed**, revision `d26d2c1`. [Receipt](validation/windows-server-2026-12-01.json) |
+| Offline Windows Server package | **186 packaged tests passed**, revision `bc08d01`, plus 53 synthetic security assertions. [Receipt](validation/windows-server-security-review-2026-12-03.json) |
 | Ten monitoring desks | **0.37 s** median live-row response. |
 | Eight monitoring, two searching | **0.38 s** live rows; **3.17 s** full-plate searches. |
 | Ten searching together | **9.31 s** median; **9.86 s** at the 95th percentile. |
 | Camera intake during load | **51 packets / 17 passages / 17 photos** stored; no HTTP errors. |
 | Real Axis API | A timed **virtual-input** activation/return to idle was observed. Physical relay wiring remains unverified. |
 
-The load test used **360,000 passages / 1.08 million packets** for **94 seconds** on a laptop. It excludes browser/photo downloads, LAN/TLS, rapid typing and maintenance jobs. It is a short synthetic sample. [Method and limits](PERFORMANCE.md)
+The historical 1 December `d26d2c1` load test predates Name/PSF. Test the current build on IT's VM. It used **360,000 passages / 1.08 million packets** for **94 seconds** on a laptop. It excludes browser/photo downloads, LAN/TLS, rapid typing and maintenance jobs. It is a short synthetic sample. [Method and limits](PERFORMANCE.md)
 
 ## Agree before live use
 
@@ -51,6 +51,6 @@ The load test used **360,000 passages / 1.08 million packets** for **94 seconds*
 3. **Platform:** approve the release/runtime and current dependency/OpenSSL patch decision; verify firewall rules, TLS, service permissions and time synchronisation.
 4. **Acceptance:** prove a real camera crossing, reboot startup, backup/restore, daily reports and monitoring. Agree recovery time/data-loss targets. Commission email/relay actions separately; keep them **Off** or **Log only** meanwhile.
 
-The [SOC 2 readiness review](SOC2-READINESS.md) has open site findings. It is not certification or an independent audit. Use the [hardening guide](HARDENING.md) to record decisions.
+The **3 December** [SOC 2 readiness review](SOC2-READINESS.md) has four High-priority site gates and open Medium items, including the OpenSSL patch decision. One Medium diagnostics reporting defect was fixed. It is not certification or an independent audit. Use the [hardening guide](HARDENING.md) to record decisions.
 
 **Demo:** **Admin → Axis cameras → Tester → Download Tester**. Tick both registration options to cycle Site Registered, Offboarded User and Site Unregistered with photos. Name and PSF come from the server import. Keep its credential/registration snapshot private. Use **Log only**; explicitly included Tester events can operate real destinations in **Live** mode.

@@ -1,0 +1,33 @@
+{
+  "reviewed": "2026-12-03",
+  "application_commit": "bc08d015a32f9ff7887dd58975c4ffdcc2b12e94",
+  "tested_archive_sha256": "a2dc58075ed05c9f9bac21145ee788e122b7ab116b17cda4a33b9b3a89330ec0",
+  "packaged_windows_tests": 186,
+  "additional_security_probe_assertions": 53,
+  "baseline_finding": {
+    "id": "F9",
+    "affected_commit": "e54bd67ad7116228c4ee330db25c9d240daf36cf",
+    "priority": "Medium",
+    "status": "Resolved",
+    "privileges_changed": false
+  },
+  "deployment": {
+    "guest_default_routes": 0,
+    "service_identity": "Local Service",
+    "data_and_saved_settings_preserved": true,
+    "saved_rule_changed": false,
+    "real_camera_relay_or_email_actions": 0
+  },
+  "limits": [
+    "No independent CPA opinion",
+    "No workplace/firmware/Windows audit",
+    "No destructive or long-duration load test",
+    "No runtime patch or physical output/mailbox acceptance"
+  ],
+  "result": "Passed",
+  "python": "3.15.2",
+  "sqlite": "3.53.4",
+  "packaged_tests_seconds": 120.429,
+  "staff_tls": "TLSv1.3",
+  "camera_tls": "TLSv1.3"
+}

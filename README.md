@@ -10,9 +10,9 @@ PlateLog is a prototype for a local Axis licence plate log. It receives camera P
 
 **Measured at 360,000 passages / 1.08 million packets:** ten monitoring desks returned live rows in **0.37 s median**; two concurrent full-plate searches in **3.17 s**; ten concurrent searches in **9.31 s**. These are short local synthetic tests, excluding browser/photo downloads and LAN/TLS. [Method, limits and full results](docs/PERFORMANCE.md)
 
-**Security review:** [SOC 2 readiness assessment — 26 November 2026](docs/SOC2-READINESS.md) · [Windows hardening guide](docs/HARDENING.md). Review the open site acceptance gates before live capture.
+**Security review:** [SOC 2 readiness assessment — 3 December 2026](docs/SOC2-READINESS.md) · [Windows hardening guide](docs/HARDENING.md). Review the open site acceptance gates before live capture.
 
-**Latest functional validation:** the application at `e54bd67` passed **185 packaged tests** in the offline Windows Server VM, plus **24 local browser-audio logic checks**. The actual VM received registered, offboarded and unknown Tester events with photos, linked Name/PSF and live updates. [Release and test receipt](docs/validation/windows-server-offboarded-2026-12-03.json). This functional evidence does not extend the dated security review or constitute SOC 2 certification.
+**Latest validation:** `bc08d01` passed **186 packaged tests** in the offline Windows Server VM and **53 additional synthetic security assertions**. The review corrected Tester permission reporting in diagnostics; saved rules and authority are unchanged. [Release receipt](docs/validation/windows-server-security-review-2026-12-03.json) · [SOC 2 findings](docs/SOC2-READINESS.md#findings-and-owners). Workplace acceptance and the OpenSSL runtime patch decision remain open; this is not SOC 2 certification.
 
 Tested on **Windows Server 2025** with **CPython 3.15.2 x64** and **SQLite 3.53.4**. The offline ZIP includes Python source, local wheels, a hash-locked requirements file and the deployment guide. [SQLite WAL advisory](https://sqlite.org/wal.html#the_wal_reset_bug)
 
