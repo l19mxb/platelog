@@ -16,7 +16,7 @@ from html import escape
 from io import BytesIO
 from pathlib import Path
 from sqlite3 import Row
-from threading import Lock
+from threading import Event, Lock
 from typing import Annotated, Callable
 from urllib.parse import parse_qs, urlencode, urlsplit
 from xml.sax.saxutils import escape as xml_escape
@@ -53,6 +53,8 @@ from .store import RegistrationChanged, Store
 from .time_ranges import form_controls as time_range_controls, resolve_window, time_bound
 from .vehicle_import import IMPORT_BYTES, parse_plate_import
 from .directory import STATUS_LABELS
+from .export_media import export_thumbnail, prepare_photos, PhotoPreparationCancelled
+from .export_bundle import build_export, ExportLimitError
 
 CSS = """
 :root { font: 16px/1.5 system-ui, sans-serif; color: #172638; background: #f4f7fa; }
@@ -195,6 +197,12 @@ input[type="datetime-local"] { font-size: .9rem; }
 #register-search [hidden] { display: none; }
 #register-search .time-help { flex: 1 1 100%; margin: 2px 0 0; font-size: .8125rem; font-weight: 400; color: #4b5d70; }
 .time-window-summary { margin: 0 0 10px; padding: 8px 10px; border-left: 3px solid #7b9dbb; font-size: .875rem; color: #4b5d70; background: #edf3f9; overflow-wrap: anywhere; }
+.export-choice { flex: 1 1 100%; padding: 8px 0; }
+.export-choice label { display: flex; align-items: center; gap: 8px; }
+.export-help { display: block; font-size: .8125rem; color: #4b5d70; margin-top: 4px; }
+.export-progress { margin: 8px 0 16px; }
+.export-progress progress { display: block; width: min(100%, 32rem); margin-top: 6px; }
+.export-progress [hidden] { display: none; }
 @media(max-width: 600px) {
     #register-search .time-filter-fields > label, #register-search .custom-fields, #register-search .custom-fields label { width: 100%; }
     #register-search #time-range, #register-search .custom-fields input { width: 100%; min-width: 0; }
@@ -392,6 +400,8 @@ if (form) {
         else params.delete('page');
         if (page === 1) params.delete('as_of');
         if (params.get('range') === 'all') params.delete('range');
+        params.delete('photos');
+        params.delete('export_id');
         const query = params.size ? `?${params}` : '';
         if (!automatic) {
             filtersApplied = false;
@@ -494,14 +504,106 @@ if (form) {
         relativeTimer = setTimeout(filter, 200);
     });
     form.elements.unit.addEventListener('change', () => { syncTimeInputs(); filter(); });
+    const exportButton = form.querySelector('[data-export]');
+    const exportStatus = document.querySelector('#export-status');
+    const exportProgress = document.querySelector('#export-progress');
+    const cancelExport = form.querySelector('[data-cancel-export]');
+    let exporting;
+    let activeExportId;
+    let cancellationConfirmed;
+    cancelExport.addEventListener('click', async () => {
+        if (!exporting) return;
+        cancelExport.disabled = true;
+        try {
+            const response = await fetch(`/register/export/cancel/${activeExportId}`, { method: 'POST' });
+            cancellationConfirmed = response.ok || response.status === 404;
+        } catch {}
+        finally { exporting?.abort(); cancelExport.disabled = false; }
+    });
+    window.addEventListener('pagehide', () => {
+        if (exporting && activeExportId) navigator.sendBeacon(`/register/export/cancel/${activeExportId}`, '');
+    });
+    async function exportExcel() {
+        if (exporting) return;
+        if (!form.reportValidity()) return;
+        const id = [...crypto.getRandomValues(new Uint8Array(16))].map(value => value.toString(16).padStart(2, '0')).join('');
+        const request = new AbortController();
+        exporting = request;
+        activeExportId = id;
+        cancellationConfirmed = false;
+        const params = new URLSearchParams(new FormData(form));
+        for (const [key, value] of [...params]) if (!value.trim()) params.delete(key);
+        if (!filtersApplied || pending) params.delete('as_of');
+        params.set('export_id', id);
+        exportButton.disabled = true;
+        cancelExport.hidden = false;
+        exportProgress.hidden = false;
+        exportProgress.removeAttribute('value');
+        const started = performance.now();
+        let preparing = true;
+        let checking = false;
+        exportStatus.textContent = 'Preparing export…';
+        const poll = async () => {
+            if (checking || !preparing || request.signal.aborted) return;
+            checking = true;
+            try {
+                const response = await fetch(`/register/export/status/${id}`, { signal: request.signal });
+                if (!response.ok || !preparing) return;
+                const state = await response.json();
+                const elapsed = Math.floor((performance.now() - started) / 1000);
+                exportStatus.textContent = `${state.stage}${state.total ? ` · ${state.completed.toLocaleString()} / ${state.total.toLocaleString()} passages prepared` : ''} · ${elapsed}s elapsed`;
+                if (state.total) { exportProgress.max = state.total; exportProgress.value = state.completed; }
+            } catch {} finally { checking = false; }
+        };
+        const timer = setInterval(poll, 750);
+        try {
+            const response = await fetch(`/register/export?${params}`, { signal: request.signal });
+            preparing = false;
+            clearInterval(timer);
+            if (response.status === 401) { window.location.assign(`/login?${new URLSearchParams({ next: '/' })}`); return; }
+            if (!response.ok) {
+                const text = await response.text();
+                const content = new DOMParser().parseFromString(text, 'text/html');
+                throw new Error(content.querySelector('section p')?.textContent ?? 'Export could not be prepared. Narrow the search and try again.');
+            }
+            const contentType = response.headers.get('content-type') ?? '';
+            const zip = contentType.startsWith('application/zip');
+            if (!zip && !contentType.startsWith('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'))
+                throw new Error('The server returned a page instead of an Excel export. Check sign-in and try again.');
+            const length = Number(response.headers.get('content-length'));
+            const reader = response.body.getReader();
+            const chunks = []; let bytes = 0;
+            exportProgress.removeAttribute('value');
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                bytes += value.byteLength;
+                if (bytes > 256 * 1024 * 1024) { request.abort(); throw new Error('Export exceeds the download limit. Choose a shorter time period.'); }
+                chunks.push(value);
+                exportStatus.textContent = `Downloading export · ${(bytes / 1048576).toFixed(1)} MB`;
+                if (length) { exportProgress.max = length; exportProgress.value = bytes; }
+            }
+            const url = URL.createObjectURL(new Blob(chunks, { type: zip ? 'application/zip' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+            const link = document.createElement('a'); link.href = url;
+            link.download = zip ? 'platelog-report.zip' : 'platelog-report.xlsx';
+            document.body.append(link); link.click(); link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 60000);
+            exportStatus.textContent = zip ? 'Export ready: ZIP containing the Excel workbooks.' : 'Excel export ready.';
+        } catch (error) {
+            exportStatus.textContent = error.name === 'AbortError'
+                ? (cancellationConfirmed ? 'Export cancelled.' : 'Download cancelled; server cancellation could not be confirmed.') : error.message;
+        } finally {
+            preparing = false; clearInterval(timer); exporting = undefined; activeExportId = undefined;
+            exportButton.disabled = false; cancelExport.hidden = true; exportProgress.hidden = true;
+        }
+    }
     for (const input of [camera, registration, form.elements.start, form.elements.end]) input.addEventListener('change', filter);
     camera.addEventListener('change', updateStats);
     form.addEventListener('submit', event => {
         if (event.submitter?.hasAttribute('data-export')) {
-            if (!filtersApplied || pending) snapshot.disabled = true;
-            const { start, end } = form.elements;
-            if (period.value !== 'custom' || !start.value || !end.value || start.value <= end.value) return;
             event.preventDefault();
+            const { start, end } = form.elements;
+            if (period.value !== 'custom' || !start.value || !end.value || start.value <= end.value) { exportExcel(); return; }
             status.textContent = 'To must be the same minute as From or later.';
             end.focus();
             return;
@@ -705,16 +807,6 @@ def worksheet(rows, image_rows: set[int] | None = None):
             f'<cols>{columns}</cols><sheetData>{"".join(content)}</sheetData>{drawing}</worksheet>')
 
 
-def export_thumbnail(path: Path) -> tuple[bytes, int, int]:
-    with Image.open(path, formats=["JPEG"]) as source:
-        source.draft("RGB", (288, 192))
-        thumbnail = source.convert("RGB")
-        thumbnail.thumbnail((144, 96), Image.Resampling.LANCZOS)
-    output = BytesIO()
-    thumbnail.save(output, format="JPEG", quality=76, optimize=True)
-    return output.getvalue(), thumbnail.width, thumbnail.height
-
-
 def drawing_anchor(row: int, width: int, height: int) -> str:
     # Both corners lie inside the same cell so the picture moves and resizes with it.
     offset_x, offset_y = (156 - width) // 2, (104 - height) // 2
@@ -737,8 +829,10 @@ class ReportTooLarge(ValueError):
 
 
 def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | ZoneInfo,
-                 photo_path: Callable[[str], Path | None], *, include_photos: bool = True) -> bytes:
-    if include_photos and sum(bool(row["photo_id"]) for row in rows) > PHOTO_LIMIT:
+                 photo_path: Callable[[str], Path | None], *, include_photos: bool = True,
+                 prepared_photos: dict | None = None, part_info: tuple | None = None) -> bytes:
+    available = sum(bool(prepared_photos.get(row["photo_id"])) if prepared_photos is not None else bool(row["photo_id"]) for row in rows)
+    if include_photos and available > PHOTO_LIMIT:
         raise ReportTooLarge(f"The selection has photos for more than {PHOTO_LIMIT:,} passages.")
     counts = Counter(row["camera"] for row in rows)
     lower = datetime.fromtimestamp(filters.start_ms / 1000, zone).isoformat(timespec="milliseconds") if filters.as_of is not None else filters.start or "Any time"
@@ -751,6 +845,9 @@ def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | Zo
                ("Passages", len(rows)), ("Embedded photos", "Included" if include_photos else "Omitted"),
                (), ("Camera", "Passages"),
                *((CAMERA_NAMES.get(camera, camera), count) for camera, count in sorted(counts.items()))]
+    if part_info:
+        index, count, total_rows = part_info
+        summary[1:1] = [("Workbook part", f"{index} of {count}"), ("Passages across all parts", total_rows)]
     passages = [("Image", "Vehicle Registration", "Date", "Time", "UTC offset", "Camera", "Direction", "Make", "Model", "Colour", "Photos", "Site status", "Status at read", "Name", "PSF #")]
     output = BytesIO()
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
@@ -764,11 +861,14 @@ def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | Zo
             if not include_photos:
                 image_label = ""
             elif row["photo_id"]:
-                path = photo_path(row["photo_id"])
-                try:
-                    photo = export_thumbnail(path) if path else None
-                except (OSError, Image.DecompressionBombError):
-                    photo = None
+                if prepared_photos is not None:
+                    photo = prepared_photos.get(row["photo_id"])
+                else:
+                    path = photo_path(row["photo_id"])
+                    try:
+                        photo = export_thumbnail(path) if path else None
+                    except (OSError, Image.DecompressionBombError):
+                        photo = None
                 image_label = "Image unavailable"
                 if photo:
                     data, width, height = photo
@@ -2049,8 +2149,10 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             <label>Camera <select name="camera">{"".join(options)}</select></label>
             <label>Site registration <select name="registration" title="Matches the current site registration list, as shown beside each vehicle.">{registration_options}</select></label>
             {time_range_controls(filters)}
+            <div class="export-choice"><label><input type="checkbox" name="photos" value="true" aria-describedby="export-help"> Include vehicle photos — increases export time</label>
+            <small class="export-help" id="export-help">Maximum 10,000 passages per export. Large photo exports download as one ZIP containing multiple Excel workbooks, normally two for 10,000 photos. Each workbook allows up to 5,000 photos and 32 MiB of thumbnails.</small></div>
             <button type="submit">Search</button><button type="submit" formaction="/register/export" data-export>Export Excel</button>
-            <button type="submit" formaction="/register/export" data-export name="photos" value="false">Excel without photos</button>
+            <button type="button" data-cancel-export hidden>Cancel export</button>
             <a href="/" data-clear-search>Clear</a></form>'''
         toggles = "".join(f'<label><input type="checkbox" id="show-{key}" data-column-toggle="{key}" checked> {"PSF #" if key == "psf" else key.title()}</label>'
                           for key in ("name", "psf", "history", "camera", *VEHICLE_COLUMNS))
@@ -2060,7 +2162,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             <summary id="stats-heading" title="Show or hide the 24-hour summary. Uses the selected camera; table search filters apply below.">Vehicle activity · Last 24 hours</summary>
             <div id="register-stats-content">{activity}</div></details>'''
         return register_page(request, "Plate log", register_sign_out_form(request) + REGISTER_CONTROL + stats + toolbar +
-                             '<p id="search-status" role="status"></p>' +
+                             '<p id="search-status" role="status"></p><div class="export-progress"><p id="export-status" role="status"></p><progress id="export-progress" aria-label="Export preparation or download progress" hidden></progress></div>' +
                              f'<div id="register-results">{render_results(filters, page)}</div>',
                              header_extra=clock_header(filters.zone))
 
@@ -2171,9 +2273,31 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
     def register_results(filters: Annotated[RegisterFilters, Depends(filters_for_request)], page: int = Query(1, ge=1)):
         return render_results(filters, page)
 
+    export_progress = {}
+    export_cancellations = {}
+    export_progress_lock = Lock()
+
+    @app.get("/register/export/status/{export_id}", dependencies=signed_in)
+    def export_status(export_id: str):
+        with export_progress_lock:
+            state = export_progress.get(export_id) if re.fullmatch(r"[a-f0-9]{32}", export_id) else None
+            if state is None:
+                raise HTTPException(404, "Export is not active.")
+            return dict(state)
+
+    @app.post("/register/export/cancel/{export_id}", dependencies=signed_in)
+    def cancel_export(request: Request, export_id: str):
+        require_form_origin(request)
+        with export_progress_lock:
+            event = export_cancellations.get(export_id) if re.fullmatch(r"[a-f0-9]{32}", export_id) else None
+            if event is None:
+                raise HTTPException(404, "Export is not active.")
+            event.set()
+        return {"cancelled": True}
+
     @app.get("/register/export", dependencies=signed_in)
-    def export_register(request: Request, filters: Annotated[RegisterFilters, Depends(filters_for_request)],
-                        photos: bool = Query(True)):
+    async def export_register(request: Request, filters: Annotated[RegisterFilters, Depends(filters_for_request)],
+                              photos: bool = Query(False), export_id: str = Query("", max_length=32, pattern=r"^(?:[a-f0-9]{32})?$")):
         def reject(message: str, *, photo_fallback: bool = False, busy: bool = False) -> HTMLResponse:
             params = filter_params(filters)
             back = "/?" + escape(urlencode(params)) if params else "/"
@@ -2189,21 +2313,66 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
 
         if not _excel_export_lock.acquire(blocking=False):
             return reject("Another Excel export is being prepared. Wait a moment and try again.", busy=True)
+        cancelled = Event()
+        if export_id:
+            with export_progress_lock:
+                export_cancellations[export_id] = cancelled
+        def check_cancelled():
+            if cancelled.is_set():
+                raise PhotoPreparationCancelled("Export cancelled.")
+        def progress(stage, completed=0, total=0):
+            if export_id:
+                with export_progress_lock:
+                    export_progress[export_id] = {"stage": stage, "completed": completed, "total": total}
+        progress("Reading matching passages")
+        def generate():
+            try:
+                rows = store.export_passages(filters.plate, filters.camera, REPORT_LIMIT,
+                                             start_ms=filters.start_ms, end_ms=filters.end_ms,
+                                             registration=filters.registration)
+                if rows is None:
+                    return reject(f"More than {REPORT_LIMIT:,} passages match. Choose a shorter time range and try again.")
+                check_cancelled()
+                def prepared():
+                    ids = [row["photo_id"] for row in rows]
+                    paths = store.image_paths(ids)
+                    for number, item in enumerate(prepare_photos(ids, paths, cancel_event=cancelled), 1):
+                        check_cancelled(); progress("Preparing vehicle photos", number, len(rows))
+                        yield item
+                def render(part_rows, part_photos, index, count, total_rows):
+                    check_cancelled(); progress(f"Writing workbook {index} of {count}", len(rows), len(rows))
+                    return excel_report(part_rows, filters, filters.zone, store.image_path, include_photos=photos,
+                                        prepared_photos=part_photos if photos else None, part_info=(index, count, total_rows))
+                download = build_export(rows, render, include_photos=photos,
+                                        prepared_photos=prepared() if photos else None,
+                                        row_limit=REPORT_LIMIT, photo_limit=PHOTO_LIMIT, photo_budget=PHOTO_BUDGET,
+                                        check_cancelled=check_cancelled)
+                check_cancelled()
+                record_event(store.database.parent, "excel.completed", "web", passages=len(rows), bytes=len(download.data))
+                return Response(download.data, media_type=download.media_type,
+                                headers={"Content-Disposition": f'attachment; filename="{download.filename}"'})
+            except (ReportTooLarge, ExportLimitError) as error:
+                return reject(f"{error} Export without photos or choose a shorter time range.", photo_fallback=True)
+            except PhotoPreparationCancelled:
+                return Response(status_code=499)
+            finally:
+                if export_id:
+                    with export_progress_lock:
+                        export_progress.pop(export_id, None)
+                        export_cancellations.pop(export_id, None)
+                _excel_export_lock.release()
+        task = asyncio.create_task(run_in_threadpool(generate))
         try:
-            rows = store.export_passages(filters.plate, filters.camera, REPORT_LIMIT,
-                                         start_ms=filters.start_ms, end_ms=filters.end_ms,
-                                         registration=filters.registration)
-            if rows is None:
-                return reject(f"More than {REPORT_LIMIT:,} passages match. Choose a shorter time range and try again.")
-            report = excel_report(rows, filters, filters.zone, store.image_path, include_photos=photos)
-        except ReportTooLarge as error:
-            return reject(f"{error} Export without photos or choose a shorter time range.", photo_fallback=True)
-        finally:
-            _excel_export_lock.release()
-        record_event(store.database.parent, "excel.completed", "web", passages=len(rows), bytes=len(report))
-        return Response(report,
-                        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        headers={"Content-Disposition": 'attachment; filename="platelog-report.xlsx"'})
+            while not task.done():
+                done, _ = await asyncio.wait({task}, timeout=.2)
+                if not done and await request.is_disconnected():
+                    cancelled.set()
+            return await task
+        except asyncio.CancelledError:
+            cancelled.set()
+            with suppress(Exception):
+                await asyncio.shield(task)
+            raise
 
     @app.get("/passages/{passage_id}", response_class=HTMLResponse, dependencies=signed_in)
     def passage(request: Request, passage_id: str):

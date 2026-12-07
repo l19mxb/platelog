@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import stat
 import sqlite3
 import time
 from contextlib import closing
@@ -1129,3 +1130,39 @@ class Store:
                 return None
         path = self.images / f"{image_id}.jpg"
         return path if path.is_file() else None
+
+    def image_paths(self, image_ids) -> dict[str, Path]:
+        """Authorise a bounded export's image IDs using one database connection.
+
+        Canonical IDs make each path one filename under the configured image
+        directory. Missing files, links/reparse points and unknown IDs are omitted.
+        A later retention deletion is handled by the thumbnail reader as missing.
+        """
+        ids = set()
+        for value in image_ids:
+            if not isinstance(value, str) or len(value) != 32 or any(c not in "0123456789abcdef" for c in value):
+                continue
+            ids.add(value)
+            if len(ids) > 10_000:
+                raise ValueError("Image lookup is limited to 10,000 unique export photos.")
+        if not ids:
+            return {}
+        known = []
+        ordered = sorted(ids)
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            for offset in range(0, len(ordered), 900):
+                chunk = ordered[offset:offset + 900]
+                known.extend(row[0] for row in db.execute(
+                    "SELECT id FROM images WHERE id IN (" + ",".join("?" for _ in chunk) + ")", chunk))
+        result = {}
+        for image_id in known:
+            path = self.images / f"{image_id}.jpg"
+            try:
+                info = path.lstat()
+            except OSError:
+                continue
+            # One stat per path; do not follow a substituted photo symlink.
+            if stat.S_ISREG(info.st_mode) and not getattr(info, "st_file_attributes", 0) & 0x400:
+                result[image_id] = path
+        return result

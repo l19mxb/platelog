@@ -14,6 +14,16 @@ The collapsible **Timed search** panel defaults closed and remembers open/closed
 
 Page-one live polls resolve relative bounds from the server clock. Later-page links carry an `as_of` millisecond anchor so the time window stays fixed; this is a time-bound snapshot, not an immutable database snapshot. Return to live drops the anchor. Excel carries the rendered anchor, applies the same SQL predicates and records resolved bounds and timezone. Export-without-photos fallback preserves the anchor. The 24-hour activity chart retains its own stated window.
 
+## Implemented Excel exports
+
+The log has one **Export Excel** action with an **Include vehicle photos** checkbox, off by default. Export selection uses the current row filters and time anchor across all pages. A single SQL selection snapshot is bounded to 10,000 passages for the entire operation. Every workbook retains the original filter context, its part number, total part count and the selected passage total.
+
+Photo paths are authorised in batches through the database. Two JPEG preparation workers with a four-item buffer preserve input order and bound concurrent image work. Thumbnails are prepared once for an export, then reused by the workbook writer. There is no persistent thumbnail cache or new image-retention store. Missing, expired, corrupt or concurrently removed source photos retain the appropriate image labels; their passages stay in the report.
+
+The bundle builder splits on actual embedded-photo count and thumbnail bytes: at most 5,000 photos or 32 MiB of thumbnails per workbook. One completed workbook downloads as XLSX; multiple completed workbooks are wrapped in one ZIP with stable part filenames and a count-only JSON summary. No rows are duplicated or omitted, and a byte-bound split may create more than two workbooks. Aggregate limits are 128 MiB of prepared image bytes and 256 MiB of rendered download data. The complete operation must succeed before the response is delivered.
+
+The existing process-wide export lock allows one export at a time. The browser reports preparation stage, completed passages, elapsed time and download progress. **Cancel export** aborts the request; the server checks for disconnect/cancellation between bounded preparation and workbook stages. An image already being processed may finish before cancellation releases resources. Export progress does not pause ordinary log polling or camera intake.
+
 ## Imported vehicle directory
 
 `vehicle_directory` stores each canonical plate, current registered/offboarded status and linked cardholders (name, PSF and Yes/No authorisation). `registered_plates` remains an active-only compatibility table. Yes wins when a plate has both Yes and No associations; the UI shows a conflict and lists both people. Missing plates are Site Unregistered. Camera JSON cannot set directory metadata or status. Import preview and apply share an optimistic revision; a metadata-only change also invalidates older previews.

@@ -140,9 +140,11 @@ Relative searches use the server clock and move with live updates on page one. *
 
 ![Custom date search with larger From and To fields](docs/images/custom-search.jpg)
 
-**Export Excel** downloads a summary with counts by camera and one row per matching passage across all pages, with a thumbnail before the registration. **Excel without photos** keeps the passage data and photo counts in a smaller workbook.
+Select **Export Excel** to download the current filters across all pages, with a summary, camera counts and one row per matching passage. **Include vehicle photos — increases export time** starts unticked. Tick it to embed vehicle thumbnails before the registration. The page shows preparation progress, elapsed time and download progress; **Cancel export** stops remaining work. You can keep using the live log while the export prepares.
 
-PlateLog prepares one Excel export at a time. Each workbook can include up to 10,000 passages. Exports with photos also have a limit of 5,000 thumbnails and 32 MiB of combined thumbnails. If a selection exceeds a limit, choose a shorter **Timed search** or switch to **Excel without photos** when offered. PlateLog returns a message in place of a partial workbook.
+The limit is **10,000 passages for the whole export**. Each photo workbook holds up to **5,000 photos and 32 MiB of thumbnails**. PlateLog automatically splits larger photo selections: one workbook downloads as `.xlsx`; multiple workbooks arrive in **one ZIP**, with a count summary. A selection with 10,000 photos normally produces two workbooks; the image-size limit can require more. Missing or expired photos retain their labels, and rows are not dropped during splitting.
+
+PlateLog prepares one Excel export at a time. The complete export also has limits of **128 MiB of prepared thumbnails** and **256 MiB of download data**. If a safeguard is exceeded, choose a shorter **Timed search** or export without photos. Preparation must finish successfully before any workbook is returned; it does not deliver a partial report. Cancellation can wait for an image already being processed to finish.
 
 The browser preview uses a fresh database unless you specify `--data-dir`. The two JPEG fixtures are generated images of front-facing vehicles with fictitious plates. The simulator supplies make, model and colour. Missing fields appear as a dash. Axis documents colour in `vehicle_info`. Make and model require a source that supplies them. A Docker image can serve the same preview:
 
