@@ -1,0 +1,50 @@
+{
+  "validated": "2026-12-07",
+  "application_commit": "413dcfa28dcdc9f3dbb05a1ab9410a4a7b9a32b0",
+  "tested_archive_sha256": "c04abfe8ba4ca7e0afd73ae429baa4f449282bb28c0bc048542407b68020d676",
+  "result": "Passed",
+  "packaged_windows_tests": 209,
+  "packaged_tests_seconds": 127.0,
+  "python": "3.15.2",
+  "sqlite": "3.53.4",
+  "guest": "Windows Server 2025 Standard Evaluation",
+  "checks": [
+    "rolling presets and arbitrary minutes/hours/days",
+    "Today/Yesterday use site calendar and DST boundaries",
+    "custom inclusive To minute, open bounds and legacy URLs",
+    "server-clock relative ranges and fixed later-page anchors",
+    "plate/camera/site-status filter composition",
+    "matching Excel time bounds and anchored photo-limit fallback",
+    "existing packaged import, alarm, authentication and diagnostic regressions"
+  ],
+  "deployment": {
+    "guest_default_routes": 0,
+    "service_identity": "Local Service",
+    "existing_data_and_settings_preserved": true,
+    "schema_runtime_or_dependency_changes": false,
+    "saved_rule_changed": false,
+    "real_camera_relay_or_email_actions": 0
+  },
+  "browser_validation": {
+    "status": "Passed",
+    "environment": "Local loopback synthetic fixture",
+    "browser": "Normal in-app browser",
+    "checks": [
+      "1280px custom date fields are 46px high with 16px text",
+      "390px fields stack with no outer overflow",
+      "presets, relative amount, site calendar and Clear controls",
+      "keystroke plate filtering",
+      "later-page anchor and Return to live",
+      "fresh passage and Last read received without navigation or reload",
+      "custom reversed-range message"
+    ],
+    "unexpected_console_errors_or_warnings": 0,
+    "synthetic_only": true,
+    "export_download": "Anchored HTTP/XLSX verified separately; browser download-wait tool stalled.",
+    "screenshots_sha256": {
+      "relative-search.jpg": "df89fea6fb875b835cf12a519bd5f47acb766716c76a9738fff6b10e34541ec7",
+      "custom-search.jpg": "6514368a814bf0d279040b579243f65ee7c7a6c13a3b5ba5a9774837ecd381ed"
+    }
+  },
+  "security_scope": "Functional update. The 3 December internal SOC 2 readiness scope and open site/runtime gates remain unchanged; no certification or independent assurance."
+}

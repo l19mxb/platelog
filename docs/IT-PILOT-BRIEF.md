@@ -37,7 +37,8 @@ The PowerShell setup wizard defaults to **Local Service**. IT configures the sup
 
 | Check | Result and boundary |
 | --- | --- |
-| Offline Windows Server package | **186 packaged tests passed**, revision `bc08d01`, plus 53 synthetic security assertions. [Receipt](validation/windows-server-security-review-2026-12-03.json) |
+| Offline Windows Server package | **209 packaged tests passed**, revision `413dcfa`, including relative/custom search windows and existing regressions. [Receipt](validation/windows-server-time-ranges-2026-12-07.json) |
+| Internal security review | **53 synthetic assertions passed** on 3 December; open site/runtime gates remain. [Receipt](validation/windows-server-security-review-2026-12-03.json) |
 | Ten monitoring desks | **0.37 s** median live-row response. |
 | Eight monitoring, two searching | **0.38 s** live rows; **3.17 s** full-plate searches. |
 | Ten searching together | **9.31 s** median; **9.86 s** at the 95th percentile. |
