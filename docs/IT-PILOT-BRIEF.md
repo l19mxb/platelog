@@ -41,7 +41,7 @@ The compact page groups clock, last read and Sign out in the header. Vehicle act
 
 | Check | Result and boundary |
 | --- | --- |
-| Offline Windows Server package | **244 packaged tests passed**, revision `9c1b343`, including optional photo exports, automatic workbook splitting, progress and cancellation. [Receipt](validation/windows-server-export-2026-12-07.json) |
+| Offline Windows Server package | **247 packaged tests passed**, revision `b037d65`, including compact controls, five 24-hour passage counters and separate export. [Receipt](validation/windows-server-compact-controls-2026-12-07.json) |
 | Internal security review | **53 synthetic assertions passed** on 3 December; open site/runtime gates remain. [Receipt](validation/windows-server-security-review-2026-12-03.json) |
 | Ten monitoring desks | **0.37 s** median live-row response. |
 | Eight monitoring, two searching | **0.38 s** live rows; **3.17 s** full-plate searches. |

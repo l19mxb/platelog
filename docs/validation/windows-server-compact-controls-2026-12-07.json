@@ -1,0 +1,90 @@
+{
+  "validated": "2026-12-07",
+  "result": "Passed",
+  "application_commit": "b037d6574bb37f0a974e9dd9215a37ad2728b8ea",
+  "tested_archive_sha256": "686bb663efdc12c4b25f0a2361a6ca796a847889775c49584908f49b9232a69e",
+  "packaged_windows_tests": 247,
+  "packaged_tests_seconds": 133.336,
+  "local_packaged_tests_seconds": 125.186,
+  "python": "3.15.2",
+  "sqlite": "3.53.4",
+  "guest": "Windows Server 2025 Standard Evaluation",
+  "change": "Compact header and operator sounds, five 24-hour passage counters, and a separate Excel export panel.",
+  "checks": [
+    "Compact clock, last-received read and Sign out; staff Sign out remains usable at 390 pixels.",
+    "Two visible independently mutable Site Registered and Site Unregistered sound controls; existing preferences and Resume behaviour retained.",
+    "No operator blacklist sound card or mute; Admin-controlled blacklist audio retains its existing playback engine and priority.",
+    "Activity heading shows Total, Site Registered, Site Unregistered, Offboarded and Blacklisted passage counts.",
+    "The three current-directory site status counts add up to Total; current enabled-blacklist matches overlap those statuses.",
+    "Passages use first capture time within the rolling 24-hour window; repeat visits count again, exact replays and OCR updates do not.",
+    "Latest effective OCR, current imported directory and enabled blacklist are read in one SQL snapshot; selected Camera applies.",
+    "Table registration, plate and Timed search filters do not narrow the activity counters; heading counts update when the 96-bin graph is collapsed.",
+    "Separate Export Excel disclosure beside Columns; Download Excel preserves current filters across all pages and photos start unticked.",
+    "Search Enter does not export; existing bounded splitting, real progress and cancellation are retained.",
+    "Cancellation focuses its visible control during export and restores the Export summary only while that cancel control still owns focus.",
+    "Local synthetic browser checks include actual preparation progress and a two-workbook photo ZIP.",
+    "Existing import, alarm, authentication, search, export, retention and diagnostic regressions."
+  ],
+  "browser_validation": {
+    "status": "Passed",
+    "environment": "Local loopback synthetic fixture",
+    "browser": "Normal in-app browser",
+    "synthetic_only": true,
+    "narrow_width": 390,
+    "unexpected_console_errors_or_warnings": 0,
+    "checks": [
+      "Page identity and meaningful eight-row synthetic content.",
+      "Two ordinary sound controls; hidden blacklist engine with no operator mute.",
+      "Five current-status passage counters with blacklist overlap.",
+      "Camera selection changes counts; collapsed summary continues updating.",
+      "Staff sign-in omits Admin; Sign out works at390px without overlap or outer overflow.",
+      "Search Enter filters two matching visits without starting export.",
+      "External export controls keep the search form association and default photos off.",
+      "Real preparation progress is shown for2of8 synthetic passages.",
+      "Keyboard cancel focuses visible Cancel and restores Export summary.",
+      "Export completion does not steal focus while typing in the plate search.",
+      "Photo download returns a ZIP; filtered plain export returns XLSX.",
+      "Counter and export help retain accessible controls.",
+      "Independent trusted local staff request verified two4-photo workbooks and two-row filtered XLSX; synthetic staff session signed out."
+    ],
+    "verified_features": {
+      "two_visible_sound_cards": true,
+      "blacklist_sound_admin_only": true,
+      "category_pass_counters": true,
+      "blacklist_overlap": true,
+      "collapsed_summary_updates": true,
+      "separate_export": true,
+      "default_photos_off": true,
+      "staff_sign_out_narrow": true,
+      "cancel_focus_restore": true,
+      "actual_progress": true,
+      "photo_zip_two_workbooks": true,
+      "search_enter_no_export": true,
+      "export_current_filters": true
+    },
+    "screenshots_sha256": {
+      "register.png": "40e6e6100bf2df36fc67aa66fd5dd6e2f931bf9c91b056ddabda15ff7b33157f",
+      "export-controls.jpg": "6b3ef344331abaf6cbdb39e0034d43efc7c65ba84dbeef25c97c71b6748057bd",
+      "export-progress.jpg": "513b29764957e2b7834060424f3d82332b93ed1d96b359172b5d2ae423ff0fb6"
+    },
+    "test_fixture": {
+      "photo_limit": 4,
+      "artificial_photo_delay_seconds": 0.65,
+      "purpose": "Exercise a two-workbook ZIP, visible preparation and cancellation; not a performance measurement."
+    }
+  },
+  "prior_benchmark": {
+    "application_commit": "9c1b343069b8a2e185654e95d7e9666eaef27618",
+    "receipt": "windows-server-export-2026-12-07.json",
+    "scope": "Earlier fixed 10,000-passage/photo selection; no new benchmark was run or speedup claimed for this controls release."
+  },
+  "deployment": {
+    "guest_default_routes": 0,
+    "service_identity": "Local Service",
+    "existing_data_and_settings_preserved": true,
+    "schema_runtime_or_dependency_changes": false,
+    "saved_rule_changed": false,
+    "real_camera_relay_or_email_actions": 0
+  },
+  "security_scope": "Functional controls follow-up. The 3 December internal SOC 2 readiness scope and open site/runtime gates remain unchanged; no new full assessment or production approval is claimed."
+}
