@@ -8,6 +8,12 @@ The design sections below retain proposals for later work, including individual 
 
 For the implemented native pilot, see the [system architecture diagram and connection table](docs/ARCHITECTURE.md).
 
+## Implemented time searches
+
+The shared server-side time-range resolver applies to rows, pagination and Excel. All retained data is the default. Presets span 15 minutes, 1/6/24 hours and 7/30 days; arbitrary relative ranges accept 1–3650 minutes/hours/days. Relative days are rolling 24-hour periods. Today and Yesterday use actual site-local calendar boundaries, including 23/25-hour daylight-saving days. Custom bounds retain the inclusive To minute and reject nonexistent local times. Existing absolute search URLs remain valid.
+
+Page-one live polls resolve relative bounds from the server clock. Later-page links carry an `as_of` millisecond anchor so the time window stays fixed; this is a time-bound snapshot, not an immutable database snapshot. Return to live drops the anchor. Excel carries the rendered anchor, applies the same SQL predicates and records resolved bounds and timezone. Export-without-photos fallback preserves the anchor. The 24-hour activity chart retains its own stated window.
+
 ## Imported vehicle directory
 
 `vehicle_directory` stores each canonical plate, current registered/offboarded status and linked cardholders (name, PSF and Yes/No authorisation). `registered_plates` remains an active-only compatibility table. Yes wins when a plate has both Yes and No associations; the UI shows a conflict and lists both people. Missing plates are Site Unregistered. Camera JSON cannot set directory metadata or status. Import preview and apply share an optimistic revision; a metadata-only change also invalidates older previews.

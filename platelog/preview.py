@@ -50,6 +50,7 @@ from .tester import TESTER_CAMERA, TESTER_NAME, build_tester_bundle, tester_uri
 from .register_stats import render_stats
 from .registered_refresh import refresh_due_registrations, refresh_schedule, refresh_status, save_refresh_schedule
 from .store import RegistrationChanged, Store
+from .time_ranges import form_controls as time_range_controls, resolve_window, time_bound
 from .vehicle_import import IMPORT_BYTES, parse_plate_import
 from .directory import STATUS_LABELS
 
@@ -172,6 +173,27 @@ form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
 form label { display: grid; gap: 4px; font-weight: 600; } input, select, button { font: inherit; padding: 6px 8px; }
 input[name="plate"] { width: 8.5em; }
 input[type="datetime-local"] { font-size: .9rem; }
+#register-search { flex: 1 1 100%; }
+#register-search > label { flex: 1 1 12rem; min-width: 0; }
+#register-search > label input, #register-search > label select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; }
+#register-search input[name="plate"] { width: 100%; }
+#register-search .time-filter { flex: 1 1 100%; display: flex; align-items: end; gap: 12px 18px;
+    padding: 12px 14px; background: white; border-color: #b4c1ce; min-width: 0; }
+#register-search .time-filter legend { font-size: 1rem; font-weight: 650; }
+#register-search .time-filter label { display: grid; white-space: normal; gap: 5px; font-size: 1rem; }
+#register-search .time-filter select, #register-search .time-filter input { min-height: 46px; box-sizing: border-box; font-size: 1rem; padding: 9px 12px; }
+#register-search #time-range { min-width: 15rem; }
+#register-search .custom-fields, #register-search .relative-fields { display: flex; gap: 12px; flex-wrap: wrap; min-width: 0; }
+#register-search .custom-fields input { width: 17rem; min-width: 0; }
+#register-search #relative-amount { width: 6rem; }
+#register-search #relative-unit { min-width: 8rem; }
+#register-search [hidden] { display: none; }
+#register-search .time-help { flex: 1 1 100%; margin: 2px 0 0; font-size: .8125rem; font-weight: 400; color: #4b5d70; }
+.time-window-summary { margin: 0 0 10px; padding: 8px 10px; border-left: 3px solid #7b9dbb; font-size: .875rem; color: #4b5d70; background: #edf3f9; overflow-wrap: anywhere; }
+@media(max-width: 600px) {
+    #register-search .time-filter > label, #register-search .custom-fields, #register-search .custom-fields label { width: 100%; }
+    #register-search #time-range, #register-search .custom-fields input { width: 100%; min-width: 0; }
+}
 input, select { border: 1px solid #8190a0; background: white; border-radius: 5px; max-width: 100%; }
 button { color: white; background: #194b79; border: 1px solid #194b79; border-radius: 5px; }
 a { color: #134d80; text-underline-offset: 3px; } a:focus-visible, button:focus-visible { outline: 3px solid #ac5d00; }
@@ -292,6 +314,8 @@ if (form) {
     const plate = form.elements.plate;
     const camera = form.elements.camera;
     const registration = form.elements.registration;
+    const period = form.elements.range;
+    const snapshot = form.elements.as_of;
     const results = document.querySelector('#register-results');
     const stats = document.querySelector('#register-stats-content');
     const activity = document.querySelector('#register-activity');
@@ -301,6 +325,21 @@ if (form) {
     let rendered = results.innerHTML;
     let renderedStats = stats.innerHTML;
     let filtersApplied = true;
+
+    function syncTimeInputs() {
+        const custom = period.value === 'custom';
+        const relative = period.value === 'relative';
+        form.querySelector('[data-custom-fields]').hidden = !custom;
+        form.querySelector('[data-relative-fields]').hidden = !relative;
+        for (const name of ['start', 'end']) form.elements[name].disabled = !custom;
+        for (const name of ['duration', 'unit']) form.elements[name].disabled = !relative;
+        snapshot.disabled = ['all', 'custom'].includes(period.value);
+    }
+    function syncSnapshot() {
+        snapshot.value = results.firstElementChild.dataset.timeAnchor ?? '';
+        syncTimeInputs();
+    }
+    syncSnapshot();
 
     try {
         if (localStorage.getItem('platelog.vehicle-activity.v1') === 'closed') activity.open = false;
@@ -332,6 +371,8 @@ if (form) {
         }
         if (page > 1) params.set('page', String(page));
         else params.delete('page');
+        if (page === 1) params.delete('as_of');
+        if (params.get('range') === 'all') params.delete('range');
         const query = params.size ? `?${params}` : '';
         if (!automatic) {
             filtersApplied = false;
@@ -362,6 +403,7 @@ if (form) {
                         link.href === focused.href && link.textContent === focused.textContent)?.focus({ preventScroll: true });
                 }
             }
+            syncSnapshot();
             if (!automatic) {
                 filtersApplied = true;
                 const actualPage = currentPage();
@@ -403,7 +445,10 @@ if (form) {
         }
     }
 
-    const filter = () => update(1);
+    const filter = () => {
+        if (form.checkValidity()) update(1);
+        else filtersApplied = false;
+    };
     const refresh = () => update(1, { automatic: true });
     window.setInterval(refresh, 5000);
     window.setInterval(updateStats, 5000);
@@ -417,12 +462,25 @@ if (form) {
     });
 
     plate.addEventListener('input', filter);
+    period.addEventListener('change', () => {
+        snapshot.value = '';
+        syncTimeInputs();
+        filter();
+    });
+    let relativeTimer;
+    form.elements.duration.addEventListener('input', () => {
+        filtersApplied = false;
+        clearTimeout(relativeTimer);
+        relativeTimer = setTimeout(filter, 200);
+    });
+    form.elements.unit.addEventListener('change', filter);
     for (const input of [camera, registration, form.elements.start, form.elements.end]) input.addEventListener('change', filter);
     camera.addEventListener('change', updateStats);
     form.addEventListener('submit', event => {
         if (event.submitter?.hasAttribute('data-export')) {
+            if (!filtersApplied || pending) snapshot.disabled = true;
             const { start, end } = form.elements;
-            if (!start.value || !end.value || start.value <= end.value) return;
+            if (period.value !== 'custom' || !start.value || !end.value || start.value <= end.value) return;
             event.preventDefault();
             status.textContent = 'To must be the same minute as From or later.';
             end.focus();
@@ -440,6 +498,11 @@ if (form) {
         registration.value = '';
         form.elements.start.value = '';
         form.elements.end.value = '';
+        period.value = 'all';
+        form.elements.duration.value = '24';
+        form.elements.unit.value = 'hours';
+        snapshot.value = '';
+        syncTimeInputs();
         filter();
         updateStats();
         plate.focus();
@@ -592,21 +655,11 @@ class RegisterFilters:
     end_ms: int | None
     zone: timezone | ZoneInfo
     registration: str = ""
-
-
-def time_bound(text: str, zone: timezone | ZoneInfo, *, end: bool = False) -> int | None:
-    if not text:
-        return None
-    try:
-        if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d", text):
-            raise ValueError
-        local = datetime.fromisoformat(text)
-        utc_times = {local.replace(tzinfo=zone, fold=fold).astimezone(timezone.utc) for fold in (0, 1)}
-        valid = [value for value in utc_times if value.astimezone(zone).replace(tzinfo=None) == local]
-        selected = max(valid) if end else min(valid)
-        return int(selected.timestamp() * 1000) + (60_000 if end else 0)
-    except (ValueError, OverflowError):
-        raise HTTPException(400, f"Enter a valid {'To' if end else 'From'} date and time in {zone}.") from None
+    period: str = "all"
+    duration: str = "24"
+    unit: str = "hours"
+    as_of: int | None = None
+    time_label: str = "All retained data"
 
 
 def worksheet(rows, image_rows: set[int] | None = None):
@@ -668,8 +721,10 @@ def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | Zo
     if include_photos and sum(bool(row["photo_id"]) for row in rows) > PHOTO_LIMIT:
         raise ReportTooLarge(f"The selection has photos for more than {PHOTO_LIMIT:,} passages.")
     counts = Counter(row["camera"] for row in rows)
-    summary = [("Filter", "Value"), ("From (inclusive)", filters.start or "Any time"),
-               ("To (inclusive minute)", filters.end or "Any time"), ("Time zone", str(zone)),
+    lower = datetime.fromtimestamp(filters.start_ms / 1000, zone).isoformat(timespec="milliseconds") if filters.as_of is not None else filters.start or "Any time"
+    upper = datetime.fromtimestamp(filters.end_ms / 1000, zone).isoformat(timespec="milliseconds") if filters.as_of is not None else filters.end or "Any time"
+    summary = [("Filter", "Value"), ("Time range", filters.time_label), ("From (inclusive)", lower),
+               ("To (exclusive)" if filters.as_of is not None else "To (inclusive minute)", upper), ("Time zone", str(zone)),
                ("Vehicle Registration", filters.plate or "All registrations"),
                ("Site registration", STATUS_LABELS.get(filters.registration, "All vehicles")),
                ("Camera", CAMERA_NAMES.get(filters.camera, filters.camera) or "All cameras"),
@@ -1913,18 +1968,24 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
 
     def filters_for_request(plate: str = Query("", max_length=128), camera: str = Query("", max_length=128),
                             start: str = Query("", max_length=16), end: str = Query("", max_length=16),
-                            registration: str = Query("", max_length=16)) -> RegisterFilters:
+                            registration: str = Query("", max_length=16),
+                            period: str = Query("", alias="range", max_length=16),
+                            duration: str = Query("24", max_length=4), unit: str = Query("hours", max_length=8),
+                            as_of: int | None = Query(None, ge=0, le=253402300799999)) -> RegisterFilters:
         if registration not in {"", "registered", "unregistered", "offboarded"}:
             raise HTTPException(400, "Choose All vehicles, Site Registered, Offboarded User or Site Unregistered.")
         zone = register_zone()
-        lower = time_bound(start, zone)
-        upper = time_bound(end, zone, end=True)
-        if lower is not None and upper is not None and (start > end or lower >= upper):
-            raise HTTPException(400, "To must be the same minute as From or later.")
-        return RegisterFilters(plate.strip(), camera, start, end, lower, upper, zone, registration)
+        window = resolve_window(period, start, end, duration, unit, as_of, time.time_ns() // 1_000_000, zone)
+        return RegisterFilters(plate.strip(), camera, start, end, window.lower, window.upper, zone, registration,
+                               window.period, duration, unit, window.anchor, window.label)
 
     def filter_params(filters: RegisterFilters) -> dict[str, str]:
-        return {key: value for key in ("plate", "camera", "registration", "start", "end") if (value := getattr(filters, key))}
+        params = {key: value for key in ("plate", "camera", "registration", "start", "end") if (value := getattr(filters, key))}
+        if filters.period != "all":
+            params["range"] = filters.period
+        if filters.period == "relative":
+            params.update(duration=filters.duration, unit=filters.unit)
+        return params
 
     def clock_header(zone: timezone | ZoneInfo) -> str:
         last_read = store.last_received_ms()
@@ -1967,8 +2028,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         controls = f'''<form id="register-search" action="/" method="get"><label>Vehicle Registration <input type="search" name="plate" maxlength="128" value="{escape(filters.plate)}" autocomplete="off" spellcheck="false"></label>
             <label>Camera <select name="camera">{"".join(options)}</select></label>
             <label>Site registration <select name="registration" title="Matches the current site registration list, as shown beside each vehicle.">{registration_options}</select></label>
-            <label>From <input type="datetime-local" name="start" value="{escape(filters.start)}"></label>
-            <label>To <input type="datetime-local" name="end" value="{escape(filters.end)}"></label>
+            {time_range_controls(filters)}
             <button type="submit">Search</button><button type="submit" formaction="/register/export" data-export>Export Excel</button>
             <button type="submit" formaction="/register/export" data-export name="photos" value="false">Excel without photos</button>
             <a href="/" data-clear-search>Clear</a></form>'''
@@ -2000,6 +2060,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         params = filter_params(filters)
         if page > 1:
             params["page"] = str(page)
+            if filters.as_of is not None:
+                params["as_of"] = str(filters.as_of)
         href = "/?" + escape(urlencode(params)) if params else "/"
         attributes = f' aria-label="{label}"' if label else ""
         if current:
@@ -2007,11 +2069,18 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         return f'<a href="{href}" data-page="{page}"{attributes}>{text}</a>'
 
     def render_results(filters: RegisterFilters, page: int) -> str:
+        anchor = filters.as_of if filters.as_of is not None else ""
+        description = filters.time_label
+        if filters.start_ms is not None or filters.end_ms is not None:
+            def local_time(value):
+                return datetime.fromtimestamp(value / 1000, filters.zone).strftime("%d/%m/%Y %H:%M:%S %z") if value is not None else "Any time"
+            description += f" · {local_time(filters.start_ms)} → {local_time(filters.end_ms - 1 if filters.end_ms is not None else None)}"
+        window_note = f'<p class="time-window-summary">{escape(description)} · {escape(str(filters.zone))}</p>'
         rows, total, page = store.passage_page(filters.plate, filters.camera, page, REGISTER_PAGE_SIZE,
                                               start_ms=filters.start_ms, end_ms=filters.end_ms,
                                               registration=filters.registration)
         if not rows:
-            return '<div data-register-page="1"><p class="register-live muted">Live updates</p><p role="status">No matching passages.</p></div>'
+            return f'<div data-register-page="1" data-time-anchor="{anchor}">{window_note}<p class="register-live muted">Live updates</p><p role="status">No matching passages.</p></div>'
         history_days = rows[0]["history_days"]
         history_help = help_tip("unregistered-history", "Previous Site Unregistered passes",
             f"Shown only for currently unregistered vehicles. Counts earlier unregistered passages for this plate across all cameras in the {history_days} days ending at this row's read time, excluding this passage. Zero means no confirmed earlier unregistered passage in that window. A dash on a registered vehicle means history is hidden. Unknown means no reliable historical classification. Counts use retained passage records; later CSV imports do not rewrite the recorded status. Hide this column using the History checkbox.")
@@ -2069,7 +2138,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                 {people_cells}{history_cell}<td data-column="camera">{camera_name}</td>
                 <td>{date}</td><td><time datetime="{capture.isoformat()}" title="{capture.strftime('%Z %z')}">{time}</time></td>{cells}</tr>''')
         headings = "".join(f'<th scope="col" data-column="{key}">{key.title()}</th>' for key in VEHICLE_COLUMNS)
-        return f'''<div data-register-page="{page}">{top}<p id="register-summary" class="muted">{caption}</p>
+        return f'''<div data-register-page="{page}" data-time-anchor="{anchor}">{window_note}{top}<p id="register-summary" class="muted">{caption}</p>
             <div class="scroll"><table aria-labelledby="register-summary">
             <thead><tr><th scope="col">Image</th><th scope="col">Vehicle Registration</th>
             <th scope="col" data-column="name" title="Current imported cardholder, or Shared vehicle for multiple linked records. Open vehicle details for all names; a plate read does not identify the driver.">Name</th>
@@ -2090,6 +2159,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             back = "/?" + escape(urlencode(params)) if params else "/"
             links = f'<a href="{back}">Back to filtered plate log</a>'
             if photo_fallback:
+                if filters.as_of is not None:
+                    params["as_of"] = str(filters.as_of)
                 no_photos = escape(urlencode({**params, "photos": "false"}))
                 links = f'<a href="/register/export?{no_photos}">Export without photos</a> · ' + links
             content = f'<section><h2>Excel export</h2><p>{escape(message)}</p><p>{links}</p></section>'
@@ -2103,10 +2174,10 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                                          start_ms=filters.start_ms, end_ms=filters.end_ms,
                                          registration=filters.registration)
             if rows is None:
-                return reject(f"More than {REPORT_LIMIT:,} passages match. Narrow From and To and try again.")
+                return reject(f"More than {REPORT_LIMIT:,} passages match. Choose a shorter time range and try again.")
             report = excel_report(rows, filters, filters.zone, store.image_path, include_photos=photos)
         except ReportTooLarge as error:
-            return reject(f"{error} Export without photos or narrow From and To.", photo_fallback=True)
+            return reject(f"{error} Export without photos or choose a shorter time range.", photo_fallback=True)
         finally:
             _excel_export_lock.release()
         record_event(store.database.parent, "excel.completed", "web", passages=len(rows), bytes=len(report))

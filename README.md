@@ -126,11 +126,21 @@ The register shows 50 passages per page, newest first. Page 1 updates automatica
 
 **Vehicle activity** updates every five seconds and plots vehicle passes in 15-minute intervals over the last 24 hours. Click its heading to collapse or expand the summary; this browser remembers that choice. Chart polling pauses while collapsed and refreshes when expanded. **Total vehicle passes** counts each passage. **Site Unregistered vehicles** counts distinct plates absent from the current site registration list. The camera dropdown applies to the chart. The chart retains its 24-hour window while you search or browse older passages. Rows show **Site Registered** in black, **Offboarded User** in amber or **Site Unregistered** in red, with a matching photo border. Both the rows and activity summary use the current directory. The Site Unregistered count excludes known offboarded vehicles.
 
-Use **Site registration** to show **All vehicles**, **Site Registered**, **Offboarded User** or **Site Unregistered** passages. The selection combines with Vehicle Registration, Camera, From and To, and applies across pagination, live updates and Excel exports. It matches the current list, including historical passages whose vehicle has since been added or removed. The recorded status used for previous-pass history stays unchanged. **Clear** resets every table filter.
+Use **Site registration** to show **All vehicles**, **Site Registered**, **Offboarded User** or **Site Unregistered** passages. The selection combines with Vehicle Registration, Camera and Time range, and applies across pagination, live updates and Excel exports. It matches the current list, including historical passages whose vehicle has since been added or removed. The recorded status used for previous-pass history stays unchanged. **Clear** resets every table filter.
 
-Set **From** and **To** to filter by the passage's first capture time in the displayed time zone. The selected **To** minute is included. Leave either bound blank to search without that limit. **Export Excel** downloads a summary with counts by camera and one row per matching passage across all pages, with a thumbnail before the registration. **Excel without photos** keeps the passage data and photo counts in a smaller workbook.
+Use **Time range** to search by the passage's first capture time. Choose a preset (**Last 15 minutes**, **Last hour**, **Last 6 hours**, **Last 24 hours**, **Last 7 days** or **Last 30 days**), **Today**, **Yesterday**, **Last… (choose amount)**, or **Custom dates**. The default **All retained data** searches all available history.
 
-PlateLog prepares one Excel export at a time. Each workbook can include up to 10,000 passages. Exports with photos also have a limit of 5,000 thumbnails and 32 MiB of combined thumbnails. If a selection exceeds a limit, narrow **From** and **To** or switch to **Excel without photos** when offered. PlateLog returns a message in place of a partial workbook.
+Relative searches use the server clock and move with live updates on page one. **Last…** accepts 1–3650 minutes, hours or days; a day means a rolling 24 hours. **Today** and **Yesterday** use the configured site timezone, including daylight-saving changes. Later pages keep the displayed time window fixed; **Return to live** resumes it.
+
+**Custom dates** shows larger **From** and **To** fields in the site timezone. The full **To** minute is included; leave either bound blank for an open-ended search. Tooltips explain the controls. Excel exports use the displayed time window and record its bounds and timezone in the summary.
+
+![Relative time search with a configurable number of days](docs/images/relative-search.jpg)
+
+![Custom date search with larger From and To fields](docs/images/custom-search.jpg)
+
+**Export Excel** downloads a summary with counts by camera and one row per matching passage across all pages, with a thumbnail before the registration. **Excel without photos** keeps the passage data and photo counts in a smaller workbook.
+
+PlateLog prepares one Excel export at a time. Each workbook can include up to 10,000 passages. Exports with photos also have a limit of 5,000 thumbnails and 32 MiB of combined thumbnails. If a selection exceeds a limit, choose a shorter **Time range** or switch to **Excel without photos** when offered. PlateLog returns a message in place of a partial workbook.
 
 The browser preview uses a fresh database unless you specify `--data-dir`. The two JPEG fixtures are generated images of front-facing vehicles with fictitious plates. The simulator supplies make, model and colour. Missing fields appear as a dash. Axis documents colour in `vehicle_info`. Make and model require a source that supplies them. A Docker image can serve the same preview:
 

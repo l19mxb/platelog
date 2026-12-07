@@ -105,6 +105,10 @@ Use **Admin → Access & security → Change administrator password**. For a ser
 }
 ```
 
+## Search and export
+
+On **Plate log**, choose **Time range**: a relative preset, **Last…** with minutes/hours/days, **Today/Yesterday**, or larger **Custom dates** fields. **All retained data** is the default. Relative searches follow the server clock on page one; later pages keep their time window fixed. **Return to live** resumes it. Custom dates use the site timezone and include the full To minute. Excel uses the displayed window and records its bounds in the summary.
+
 ## Download diagnostics
 
 **Admin → Diagnostics → choose a period → Download diagnostics ZIP.** Use 24 hours, 2 days, 3 days or all available retained history. Copy the ZIP through the approved transfer process. Nothing is uploaded automatically.
