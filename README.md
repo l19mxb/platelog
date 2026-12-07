@@ -12,7 +12,9 @@ PlateLog is a prototype for a local Axis licence plate log. It receives camera P
 
 **Security review:** [SOC 2 readiness assessment — 3 December 2026](docs/SOC2-READINESS.md) · [Windows hardening guide](docs/HARDENING.md). Review the open site acceptance gates before live capture.
 
-**Latest functional validation:** `9faee2a` passed **209 packaged tests** in the offline Windows Server VM. [Release receipt](docs/validation/windows-server-timed-search-2026-12-07.json). Browser checks verified the collapsible **Timed search** panel, remembered open/closed state, keyboard access, retained filters, validation and 390-pixel layout. Screenshots use synthetic data. [Relative/custom range validation](docs/validation/windows-server-time-ranges-2026-12-07.json) and [previous Shared vehicle validation](docs/validation/windows-server-shared-vehicles-2026-12-04.json) retain their recorded scope.
+**Latest functional validation:** `9c1b343` passed **244 packaged tests** in the offline Windows Server VM. [Release receipt](docs/validation/windows-server-export-2026-12-07.json). Optional photo exports now split automatically into bounded workbooks, with preparation progress and cancellation. Browser checks covered the default-off checkbox, XLSX/ZIP downloads, progress, cancellation and 390-pixel layout. Screenshots use synthetic data. [Previous Timed search validation](docs/validation/windows-server-timed-search-2026-12-07.json) retains its recorded scope.
+
+**Measured 10,000-passage export:** **1.55 s** without photos; **68.95 s** with 10,000 photos in a ZIP of two workbooks. One trusted HTTPS run, including server generation, TLS, LAN and download write; validation and native Excel opening excluded. [Method and limits](docs/validation/windows-server-export-2026-12-07.json).
 
 The [3 December security review](docs/validation/windows-server-security-review-2026-12-03.json) passed 53 additional synthetic security assertions and corrected Tester permission reporting in diagnostics. It was not rerun for this functional update. [Site acceptance gates](docs/SOC2-READINESS.md#findings-and-owners) and the OpenSSL runtime patch decision remain open; this is not SOC 2 certification.
 
@@ -145,6 +147,10 @@ Select **Export Excel** to download the current filters across all pages, with a
 The limit is **10,000 passages for the whole export**. Each photo workbook holds up to **5,000 photos and 32 MiB of thumbnails**. PlateLog automatically splits larger photo selections: one workbook downloads as `.xlsx`; multiple workbooks arrive in **one ZIP**, with a count summary. A selection with 10,000 photos normally produces two workbooks; the image-size limit can require more. Missing or expired photos retain their labels, and rows are not dropped during splitting.
 
 PlateLog prepares one Excel export at a time. The complete export also has limits of **128 MiB of prepared thumbnails** and **256 MiB of download data**. If a safeguard is exceeded, choose a shorter **Timed search** or export without photos. Preparation must finish successfully before any workbook is returned; it does not deliver a partial report. Cancellation can wait for an image already being processed to finish.
+
+![Optional vehicle photo export with one Export Excel button](docs/images/export-controls.jpg)
+
+![Export preparation progress and Cancel export](docs/images/export-progress.jpg)
 
 The browser preview uses a fresh database unless you specify `--data-dir`. The two JPEG fixtures are generated images of front-facing vehicles with fictitious plates. The simulator supplies make, model and colour. Missing fields appear as a dash. Axis documents colour in `vehicle_info`. Make and model require a source that supplies them. A Docker image can serve the same preview:
 

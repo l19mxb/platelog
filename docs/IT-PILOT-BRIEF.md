@@ -37,7 +37,7 @@ The PowerShell setup wizard defaults to **Local Service**. IT configures the sup
 
 | Check | Result and boundary |
 | --- | --- |
-| Offline Windows Server package | **209 packaged tests passed**, revision `9faee2a`, including collapsible Timed search and existing regressions. [Receipt](validation/windows-server-timed-search-2026-12-07.json) |
+| Offline Windows Server package | **244 packaged tests passed**, revision `9c1b343`, including optional photo exports, automatic workbook splitting, progress and cancellation. [Receipt](validation/windows-server-export-2026-12-07.json) |
 | Internal security review | **53 synthetic assertions passed** on 3 December; open site/runtime gates remain. [Receipt](validation/windows-server-security-review-2026-12-03.json) |
 | Ten monitoring desks | **0.37 s** median live-row response. |
 | Eight monitoring, two searching | **0.38 s** live rows; **3.17 s** full-plate searches. |
@@ -46,6 +46,8 @@ The PowerShell setup wizard defaults to **Local Service**. IT configures the sup
 | Real Axis API | A timed **virtual-input** activation/return to idle was observed. Physical relay wiring remains unverified. |
 
 The historical 1 December `d26d2c1` load test predates Name/PSF. Test the current build on IT's VM. It used **360,000 passages / 1.08 million packets** for **94 seconds** on a laptop. It excludes browser/photo downloads, LAN/TLS, rapid typing and maintenance jobs. It is a short synthetic sample. [Method and limits](PERFORMANCE.md)
+
+**Measured 10,000-passage export:** **1.55 s** without photos; **68.95 s** with 10,000 photos in a ZIP of two workbooks. One trusted HTTPS run, including server generation, TLS, LAN and download write; validation and native Excel opening excluded. [Method and limits](validation/windows-server-export-2026-12-07.json).
 
 ## Agree before live use
 

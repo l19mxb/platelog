@@ -1,0 +1,108 @@
+{
+  "validated": "2026-12-07",
+  "result": "Passed",
+  "application_commit": "9c1b343069b8a2e185654e95d7e9666eaef27618",
+  "tested_archive_sha256": "9857b7020d962571b3837a3ca495b8fdbad9a2d7e691ce25c5516ac816fc33ee",
+  "packaged_windows_tests": 244,
+  "packaged_tests_seconds": 132.966,
+  "local_packaged_tests_seconds": 125.011,
+  "python": "3.15.2",
+  "sqlite": "3.53.4",
+  "guest": "Windows Server 2025 Standard Evaluation",
+  "change": "Optional photo export with bounded automatic workbook splitting, progress and cancellation.",
+  "checks": [
+    "One Export Excel button; Include vehicle photos checkbox starts off.",
+    "Existing photos=false requests remain supported; no-photo export skips photo preparation.",
+    "10,000 matching passages for the whole selection; no partial report when a safeguard fails.",
+    "Photo workbooks split at 5,000 embedded photos or 32 MiB of thumbnails; multiple parts download as one ZIP.",
+    "All parts use the same captured row list, filters, resolved time window, timezone and order.",
+    "Batch image metadata lookup; at most two thumbnail workers and four pending results; no persistent thumbnail cache.",
+    "Preparation counts and elapsed time, download progress and explicit same-origin cancellation.",
+    "Staff authentication protects download, progress and cancellation; status has counts only and no-store caching.",
+    "Missing, retained-away or corrupt photos do not remove their passage rows.",
+    "128 MiB aggregate prepared thumbnails and 256 MiB download safeguards; one export prepares at a time.",
+    "Existing import, alarm, authentication, search, retention and diagnostic regressions."
+  ],
+  "browser_validation": {
+    "status": "Passed",
+    "environment": "Local loopback synthetic fixture",
+    "browser": "Normal in-app browser",
+    "synthetic_only": true,
+    "narrow_width": 390,
+    "unexpected_console_errors_or_warnings": 0,
+    "screenshots_sha256": {
+      "export-controls.jpg": "f187de60fb30f599dd28356a2e39e7c83ff19af56a7d014e6b52da4a2c2535b0",
+      "export-progress.jpg": "ae84691cd5f9b1da3cb4a65ee5125af01cc1721609cfc751725b936b141433e1"
+    },
+    "test_fixture": {
+      "photo_limit": 2,
+      "artificial_photo_delay_seconds": 0.7,
+      "purpose": "Exercise ZIP splitting, visible preparation and cancellation; not a performance measurement."
+    }
+  },
+  "benchmark": {
+    "result": "Passed",
+    "source_commit": "9c1b343069b8a2e185654e95d7e9666eaef27618",
+    "tested_zip_sha256": "9857b7020d962571b3837a3ca495b8fdbad9a2d7e691ce25c5516ac816fc33ee",
+    "rows_each": 10000,
+    "embedded_photos": 10000,
+    "photo_workbooks": 2,
+    "without_photos": {
+      "download_seconds": 1.5497674000216648,
+      "bytes": 670962
+    },
+    "with_photos": {
+      "download_seconds": 68.9489070000127,
+      "bytes": 38405140
+    },
+    "thumbnail_bytes_by_part": [
+      18251321,
+      18273509
+    ],
+    "rows_by_part": [
+      5000,
+      5000
+    ],
+    "photos_by_part": [
+      5000,
+      5000
+    ],
+    "all_non_image_cells_identical": true,
+    "all_jpegs_and_anchors_verified": true,
+    "progress_responses": 11,
+    "live_rows_during_photos": {
+      "samples": 14,
+      "median_seconds": 0.11425459999009036,
+      "p95_seconds": 0.21750140003859997,
+      "max_seconds": 0.21750140003859997
+    },
+    "probe_errors": 0,
+    "maximum_read_age_ms": 5268,
+    "photos_target_120s_met": true,
+    "no_photos_target_10s_met": true,
+    "method": "One fixed 10k/10k-photo source window; default=false then photos=true; generation/TLS/LAN/write timing; validation excluded; one live-row/clock monitor every5s and actual export-progress polling; existing Tester retained.",
+    "limits": {
+      "passages_total": 10000,
+      "photos_per_workbook": 5000,
+      "thumbnail_bytes_per_workbook": 33554432,
+      "thumbnail_bytes_total": 134217728,
+      "rendered_bytes_total": 268435456
+    },
+    "limitations": [
+      "Single sequential pass, without photos first; no cache flush.",
+      "Normal trusted HTTPS staff endpoint; server generation, TLS, LAN and local download write included.",
+      "Validation time and native Excel opening/rendering excluded.",
+      "One live-row/clock monitor; not ten concurrent desks or production hardware.",
+      "Historical full retained-history benchmark used a different 44,188-row, ten-window selection; no matched full-history speedup claimed."
+    ]
+  },
+  "deployment": {
+    "guest_default_routes": 0,
+    "service_identity": "Local Service",
+    "existing_data_and_settings_preserved": true,
+    "schema_runtime_or_dependency_changes": false,
+    "saved_rule_changed": false,
+    "real_camera_relay_or_email_actions": 0
+  },
+  "security_scope": "Functional export follow-up. The 3 December internal SOC 2 readiness scope and open site/runtime gates remain unchanged; no new full assessment or production approval is claimed."
+}

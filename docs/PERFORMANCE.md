@@ -64,7 +64,22 @@ Here **p95** means 95% of the measured requests finished within that time. Searc
 
 Throughout the concurrent run, another simulated camera sent a new passage every five seconds, with three JSON packets per passage and a JPEG on the first packet. Independent final SQL counts verified **all 51 accepted packets, 17 passages and 17 images**. Camera POST latency was **0.020 s median / 0.043 s p95**, with a maximum of **0.132 s**. There were **no HTTP errors**. Chart, clock and sound polling each stayed below **0.468 s**. SQLite integrity checking passed after the run. Both isolated listeners and the producer stopped afterwards.
 
-## Method and limits
+## Excel export timings — 7 December 2026
+
+Application revision `9c1b343` was measured through trusted HTTPS on the offline Windows Server VM, using the same fixed selection of **10,000 passages with 10,000 available photos**.
+
+| Export | End-to-end time | Download |
+| --- | ---: | --- |
+| Without photos | **1.55 s** | One XLSX, 670,962 bytes |
+| With photos | **68.95 s** | One ZIP, two XLSX workbooks, 38,405,140 bytes |
+
+All rows, photo references and JPEGs were verified; non-image data matched between exports. During the photo export, 14 live-row requests took **0.114 s median / 0.218 s p95**, with no row/status request errors. The existing Tester continued sending every five seconds.
+
+This was one sequential run, without photos first, with no cache flush. Timing includes generation, TLS, LAN and local download writes; workbook validation and opening in Excel are excluded. It does not measure ten concurrent desks or production hardware. [Exact ZIP, method and results](validation/windows-server-export-2026-12-07.json).
+
+The whole selection is capped at **10,000 passages**. Photo workbooks split at **5,000 photos or 32 MiB of thumbnails**; the byte limit can require additional parts. Photos are optional and off by default. One export prepares at a time; progress and cancellation remain available while the live log continues.
+
+## Historical search test method and limits
 
 - **Environment:** Windows laptop, eight logical processors, Python 3.15.2, SQLite 3.53.4; one staff server and one camera server using production code.
 - **Data:** 360,000 passages spread over 360 days, two camera sources, 20,000 repeated synthetic plate keys, three packets per passage, 10,000 registered keys and 90,000 photo metadata rows. The concurrent run used a separate copy; no workplace registrations, credentials or live database were used.
