@@ -6,6 +6,8 @@ The [offline Windows Server pilot](README.md#offline-windows-server-pilot) serve
 
 The design sections below retain proposals for later work, including individual accounts, per-user export auditing, a selected-day timeline and evidence ZIP archives.
 
+For the implemented native pilot, see the [system architecture diagram and connection table](docs/ARCHITECTURE.md).
+
 ## Imported vehicle directory
 
 `vehicle_directory` stores each canonical plate, current registered/offboarded status and linked cardholders (name, PSF and Yes/No authorisation). `registered_plates` remains an active-only compatibility table. Yes wins when a plate has both Yes and No associations; the UI shows a conflict and lists both people. Missing plates are Site Unregistered. Camera JSON cannot set directory metadata or status. Import preview and apply share an optimistic revision; a metadata-only change also invalidates older previews.

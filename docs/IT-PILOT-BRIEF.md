@@ -1,6 +1,8 @@
 # PlateLog: IT pilot brief
 
-**Updated 3 December 2026. Decision requested:** approve a time-limited, offline Windows Server pilot with one Axis camera and up to ten staff browsers.
+[System architecture diagram](ARCHITECTURE.md) · [IT commands](../IT-COMMANDS.md)
+
+**Updated 7 December 2026. Decision requested:** approve a time-limited, offline Windows Server pilot with one Axis camera and up to ten staff browsers.
 
 PlateLog receives camera events, displays a live vehicle log, checks an imported registration list, and exports Excel and daily CSV reports. The application is readable Python/PowerShell source; third-party wheels include compiled dependencies.
 

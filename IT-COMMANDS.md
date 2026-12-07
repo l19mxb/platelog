@@ -2,7 +2,7 @@
 
 Tested on **Windows Server 2025** with **CPython 3.15.2 x64** and **SQLite 3.53.4**.
 
-**Meeting/approval:** [Pilot brief](docs/IT-PILOT-BRIEF.md). **Starting VM:** 4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data storage, SSD-backed, 1 Gbps LAN. [Sizing assumptions and measured ten-desk performance](docs/PERFORMANCE.md).
+**Meeting/approval:** [Pilot brief](docs/IT-PILOT-BRIEF.md) · [System architecture](docs/ARCHITECTURE.md). **Starting VM:** 4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data storage, SSD-backed, 1 Gbps LAN. [Sizing assumptions and measured ten-desk performance](docs/PERFORMANCE.md).
 
 **Before live use:** follow the [hardening guide](docs/HARDENING.md) and record decisions on the [current readiness findings](docs/SOC2-READINESS.md#findings-and-owners). The **3 December** assessment supersedes earlier reviews. Require staff sign-in for workplace identity data; agree the OpenSSL 3.5.9 → supported patched Python runtime decision before live use.
 

@@ -1,0 +1,35 @@
+# PlateLog system architecture
+
+Deployment view for the **native offline Windows Server pilot**. Staff and cameras connect directly to the server over separate HTTPS listeners. The ports below are the pilot defaults.
+
+![PlateLog system architecture: clients, cameras, Windows Server, local storage and optional integrations](images/architecture.svg)
+
+[Open full-size PNG](images/architecture.png) · [Open editable SVG](images/architecture.svg) · [IT installation commands](../IT-COMMANDS.md)
+
+## Connections and ports
+
+Arrows show the **connection initiator → destination**. Responses return over the same established connection. Dashed arrows identify optional integrations or the Tester. Shaded network groups show logical roles; IT defines the actual VLANs, subnets and access rules.
+
+| Initiator → destination | Protocol / destination port | Purpose |
+| --- | --- | --- |
+| Staff or Admin browser → PlateLog | HTTPS, TCP **443** by default | Live plate log, search, dashboard, exports and Admin. Both use the same listener. |
+| AXIS camera → PlateLog | HTTPS POST, TCP **8766** by default | JSON vehicle events, with an optional embedded JPEG. Enable the camera listener separately. |
+| PowerShell Tester → PlateLog | HTTPS POST, TCP **8766** | Simulated camera events using the paired, dedicated Tester credential. |
+| PlateLog → AXIS VAPIX destination | HTTPS, TCP **443** by default or the configured device port | Optional timed output / virtual-input action when a matching rule is **Live**. |
+| PlateLog → approved SMTP relay | Configured SMTP port / TLS mode; e.g. **587** with STARTTLS or **465** with implicit TLS | Optional rule email notifications. |
+| PlateLog → approved file server | SMB, TCP **445**, only when using UNC paths | Read the scheduled registration CSV; write the daily CSV report. Local folders need no SMB connection. |
+
+Restrict Windows Firewall and network rules to the approved sources and destinations. Staff/camera ports are configurable and must differ. See [camera setup](../IT-COMMANDS.md#connect-one-camera) and [notification commissioning](HARDENING.md#5-commission-notifications).
+
+## Server, storage and identity
+
+- **Runtime:** native Python with FastAPI/Uvicorn. Both listeners run within the same Python application. IT configures its approved startup supervisor and runtime identity; setup does not register a supervisor or start the app automatically.
+- **Local state:** SQLite in WAL mode plus local JPEG files. The database stores passages, current directory/cardholder records, blacklist, settings, rules and audit history. Keep the database and photos on local storage.
+- **Access:** Admin requires its password. Staff sign-in is configurable; require it for workplace identity data. Camera authentication is configured per camera. VAPIX/SMTP destination passwords are supplied through the runtime environment.
+- **File shares:** grant the runtime identity read access to the source CSV and appropriate write access to the report folder. Local Service is the setup default and presents anonymous credentials remotely; authenticated shares need an approved service identity and matching share/NTFS permissions.
+- **Retention:** automatic cleanup defaults to **On**, with photos **90 days** and passages **360 days**. Directory records, the latest 30 import-review runs, exported reports and backups have separate retention behaviour or site policy.
+- **TLS and operations:** IT supplies DNS, trust on browsers/cameras, clock synchronisation, firewall rules, renewal monitoring and backup/restore procedures. Both HTTPS listeners use the configured server certificate and key; certificate/startup configuration is separate from the writable data folder. The pilot can operate without public internet access.
+
+Use [IT-managed certificates or the generated fallback](CERTIFICATES.md), and follow the [hardening guide](HARDENING.md) and [site acceptance gates](SOC2-READINESS.md#findings-and-owners) before live use. Browser sound still requires a user gesture and a visible, connected page. **Log only** records a rule match without sending its VAPIX/email action.
+
+This diagram describes implemented pilot components as checked against the published application and deployment guides on **7 December 2026**. It is an architecture reference, not workplace acceptance or a security certification.

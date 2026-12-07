@@ -4,7 +4,7 @@ PlateLog is a prototype for a local Axis licence plate log. It receives camera P
 
 ## Offline Windows Server pilot
 
-**Start here for IT:** [Pilot meeting brief](docs/IT-PILOT-BRIEF.md) · [Install and workstation commands](IT-COMMANDS.md) · [Benchmarks and server sizing](docs/PERFORMANCE.md).
+**Start here for IT:** [Pilot meeting brief](docs/IT-PILOT-BRIEF.md) · [System architecture diagram](docs/ARCHITECTURE.md) · [Install and workstation commands](IT-COMMANDS.md) · [Benchmarks and server sizing](docs/PERFORMANCE.md).
 
 **Starting VM request:** Windows Server 2025, **4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data storage**, SSD-backed, and 1 Gbps LAN. Expected workload: **7,000 passages/week and ten mostly monitoring desks**. This allocation is a starting recommendation; the benchmark host had eight logical processors and the actual VM needs acceptance testing.
 
