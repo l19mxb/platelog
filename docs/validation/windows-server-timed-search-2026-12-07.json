@@ -1,0 +1,46 @@
+{
+  "validated": "2026-12-07",
+  "application_commit": "9faee2a3158ec591d5060e9be5b0e299a777258e",
+  "tested_archive_sha256": "6617ed9011cb46b3cf0679fc18975dc0e5bb4e445aacede0942592ef29bf672c",
+  "result": "Passed",
+  "packaged_windows_tests": 209,
+  "packaged_tests_seconds": 125.14,
+  "python": "3.15.2",
+  "sqlite": "3.53.4",
+  "guest": "Windows Server 2025 Standard Evaluation",
+  "change": "Rename Timed search and make its controls collapsible.",
+  "checks": [
+    "default closed native details/summary",
+    "open and closed choices survive reload",
+    "selected relative/custom period remains visible when closed",
+    "closing keeps controls enabled and filters submitted",
+    "keyboard Enter and Space toggle the panel",
+    "invalid collapsed relative input reopens and focuses for correction",
+    "Clear resets the filter and preserves closed state",
+    "390px custom fields stack without outer overflow",
+    "existing packaged range, import, alarm, authentication and diagnostic regressions"
+  ],
+  "deployment": {
+    "guest_default_routes": 0,
+    "service_identity": "Local Service",
+    "existing_data_and_settings_preserved": true,
+    "schema_runtime_or_dependency_changes": false,
+    "saved_rule_changed": false,
+    "real_camera_relay_or_email_actions": 0
+  },
+  "browser_validation": {
+    "status": "Passed",
+    "environment": "Local loopback synthetic fixture",
+    "browser": "Normal in-app browser",
+    "desktop_width": 1280,
+    "narrow_width": 390,
+    "unexpected_console_errors_or_warnings": 0,
+    "synthetic_only": true,
+    "screenshots_sha256": {
+      "relative-search.jpg": "5086d5225bc278305cb982931396d359e379cbed8be5afba0647d0ca2fc335fe",
+      "custom-search.jpg": "cf725add478b0479b74cdc0794a81b8bc674f739d16d1b7aeb731fe0a1d2eaf4",
+      "timed-search-collapsed.jpg": "b953db8cef7a3c9ce82c010fbe383d1d5f7df95b8c1d99ea607fa12ca09d80be"
+    }
+  },
+  "security_scope": "Functional interface follow-up. The 3 December internal SOC 2 readiness scope and open site/runtime gates remain unchanged."
+}
