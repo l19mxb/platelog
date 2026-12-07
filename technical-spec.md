@@ -54,6 +54,26 @@ There is no historical blacklist snapshot or automatic gate denial. Existing VAP
 
 All mutations use the existing administrator session, same-origin and CSRF checks. Changes and audit records commit together; stale edits/actions fail without overwriting newer work. Removal requires explicit confirmation. Registrations and reasons are validated and HTML-escaped. The list is bounded to 1,000 manual entries. Existing staff access settings govern viewing; administrator access governs changes.
 
+## Implemented vehicle history
+
+Passage details include the latest 100 retained passages for the selected vehicle, ordered by device capture time newest first and paged at 25 rows. **View all history** stays on the same detail page and removes the 100-passage cap while keeping pagination. Rows show a thumbnail, capture time, camera and recorded status at read; unknown legacy status stays unknown. The selected passage is marked when present.
+
+Grouping uses the exact canonical registration from each passage's latest effective OCR, across all cameras. It does not match earlier OCR guesses or partial plates. Current Ignore exclusions apply, with blacklist priority. History links carry a validated rowid/UUID high-water anchor so new passages cannot displace the open pages. OCR corrections and purge can still change existing results; this is not an immutable evidence snapshot. If retention removes the anchor passage, the view resets to page one with a notice.
+
+## Implemented ignored registrations
+
+Admin maintains an independent `ignored_plates` list with unique canonical registration, display registration, plain-text reason, enabled flag, stable ID and optimistic edit revision. Exact normalised matching is global across cameras. Add/edit/enable/disable/remove use Admin authentication, same-origin and CSRF protections; removal requires confirmation. CSV replacement leaves the list unchanged. It is bounded to 1,000 entries.
+
+Enabled matches are excluded from the viewer, 24-hour counters/graph and previous-pass history; ordinary audible alerts and VAPIX/SMTP actions are suppressed. The latest effective OCR and current enabled list determine matching. An enabled blacklist entry overrides Ignore. Ingestion, packet/photo storage, normal retention and Last read received continue. Changing entries does not replay earlier alerts; ignoring is not deletion or an alteration to site registration.
+
+Manual Excel and scheduled daily CSV have independent **Include ignored reads** options, both off by default. Their stable report columns include **Ignored** (Yes/No) and **Ignore reason**. Reasons are escaped for the output format and omitted from support diagnostics. Database backup/restore includes the list.
+
+## Implemented report timestamps
+
+Excel and daily CSV label **Device capture time** and **Server received time** explicitly. Device time is the earliest capture timestamp assigned to the passage. Server time is `received_ms` from the first inserted packet (`rowid` order), exposed as `server_received_ms`; it is not the minimum clock value across later packets. A server clock adjustment therefore does not select a different packet. These two timestamps need not describe the same packet.
+
+Receipt time is assigned during server storage, not at socket/NIC arrival, and does not prove one-way network latency. Both report timestamps use ISO 8601 seconds with the configured site's UTC offset; stored database milliseconds are unchanged. The table's Capture time help explains device provenance and directs IT to synchronise cameras and the PlateLog server to the approved NTP source.
+
 ## Camera intake
 
 Start with one camera and the native Axis HTTP POST integration. Axis documents JSON with embedded base64 images and multipart with separate image parts. Use JSON with images enabled for the first trial, then use the capture to confirm the exact field names and payload shape before claiming support for that camera and app version. Multipart is the second format to verify. Enable the Axis event buffer where supported and test what it replays after a receiver outage. The built-in **Test** button can verify delivery with a virtual plate; a controlled pass by a test vehicle verifies the real photo and direction. [Axis user manual](https://help.axis.com/en-us/axis-license-plate-verifier) · [Axis push event API](https://developer.axis.com/vapix/applications/license-plate-verifier-api/)

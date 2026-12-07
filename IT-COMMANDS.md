@@ -111,9 +111,17 @@ On **Plate log**, expand **Timed search**: a relative preset, **Last…** with m
 
 Open **Export Excel** beside **Columns**, then select **Download Excel**. Search and export are separate. **Include vehicle photos** starts unticked; photos take longer. The whole export is limited to **10,000 passages**. Photo workbooks split automatically at **5,000 photos or 32 MiB of thumbnails** and download in one ZIP when more than one is needed. Progress and **Cancel export** are available while preparing the report. [Full export safeguards](README.md#open-the-browser-preview)
 
+**Vehicle history:** click a registration or photo, then review the latest **100** matching passages, **25 per page**. Thumbnails, capture time, camera and status at read appear newest first. **View all history** opens all retained matches on the same detail page. Matching uses the exact normalised latest OCR registration; ignored reads stay excluded unless blacklisted. New passages do not shift the open pages; corrections or retention can change them.
+
 **Vehicle activity:** the heading shows 24-hour passage counts for Total, Site Registered, Site Unregistered, Offboarded and Blacklisted. Repeat visits count again. The three site statuses add up to Total; Blacklisted overlaps them. Counts use the selected Camera and current directory/enabled blacklist, independently of table search filters. The line graph is collapsible; heading counters keep updating.
 
 **Sounds:** the compact strip has separate Site Registered and Site Unregistered Mute/Unmute controls. Offboarded uses the latter. Use **Resume sound** if prompted. Blacklist sound remains Admin-only, with no operator sound card or mute.
+
+## Manage ignored registrations
+
+Open **Admin → Ignored registrations** to add an exact registration and reason, edit it, disable/enable it or remove it. The list applies to all cameras and is independent of CSV imports. Enabled matches stay out of the viewer, counters and history and suppress ordinary sound/VAPIX/email actions. **Blacklist takes priority.** Evidence follows normal retention and **Last read received** still updates.
+
+Manual Excel and daily CSV schedules both default **Include ignored reads** off. Enable it only when needed; reports identify **Ignored** and **Ignore reason**. Both report types include **Device capture time** and **Server received time**, to seconds with UTC offsets. These can describe different packets: earliest device capture versus the first inserted packet's stored receipt. Keep cameras and the server synchronised to the approved NTP source.
 
 ## Download diagnostics
 

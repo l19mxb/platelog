@@ -122,9 +122,13 @@ The server binds to loopback and stores this mode’s data in `.platelog-data/` 
 
 ## Open the browser preview
 
-Run `python -m platelog preview --timezone Australia/Sydney`, then open `http://127.0.0.1:8765/`. Type part of a registration to filter the list as you type. Enter `AO1` to find the corrected entry by its original OCR read. Click its thumbnail or registration to open the original photo and packet history. Use the Columns controls to hide or show History, Camera, Make, Model or Colour. Camera appears immediately to the right of History and uses the same name as the Camera filter. The browser remembers these settings.
+Run `python -m platelog preview --timezone Australia/Sydney`, then open `http://127.0.0.1:8765/`. Type part of a registration to filter the list as you type. Enter `AO1` to find the corrected entry by its original OCR read. Click its thumbnail or registration to open the vehicle photo, packet details and vehicle history. Use the Columns controls to hide or show History, Camera, Make, Model or Colour. Camera appears immediately to the right of History and uses the same name as the Camera filter. The browser remembers these settings.
 
 The register shows 50 passages per page, newest first. Page 1 updates automatically every five seconds with the current filters. Use the page links to browse older results and **Return to live** to resume automatic updates. The compact header groups the server clock, Last read received and Sign out. Read time covers all cameras and updates even while browsing older pages; the clock uses the configured display timezone.
+
+**Vehicle history** on the passage detail page shows the latest **100** retained passages for that exact registration, **25 per page**, newest first. Each row has a thumbnail, device capture time, camera and **status at read**. The chosen event is marked **Selected pass** when it is in the list. **View all history** shows all retained matches on the same page. Matching uses the latest effective OCR registration after normalisation; ignored reads remain excluded unless blacklisted. New passages do not shift the open history pages; OCR corrections and retention can change existing results.
+
+![Vehicle history with thumbnails, historical status and pagination](docs/images/vehicle-history.jpg)
 
 **Vehicle activity** shows **Total passes**, **Site Registered**, **Site Unregistered**, **Offboarded** and **Blacklisted** in its heading, above the 24-hour line graph. Each counter counts passages, so repeat visits count again; duplicate packets do not. The three site status counts add up to Total passes. Blacklisted overlaps those categories and does not add extra passes to the total. Counts use the latest effective OCR, current imported directory and current enabled blacklist, just like the table. The selected Camera applies; Vehicle Registration, Site registration and Timed search filters apply only to the table. Counters update every five seconds even while the graph is collapsed. The graph keeps its 96 fifteen-minute intervals over the last 24 hours; this browser remembers its collapsed state. Rows show **Site Registered** in black, **Offboarded User** in amber or **Site Unregistered** in red, with a matching photo border.
 
@@ -147,6 +151,8 @@ Open **Export Excel** beside **Columns**, choose the photo option, then select *
 The limit is **10,000 passages for the whole export**. Each photo workbook holds up to **5,000 photos and 32 MiB of thumbnails**. PlateLog automatically splits larger photo selections: one workbook downloads as `.xlsx`; multiple workbooks arrive in **one ZIP**, with a count summary. A selection with 10,000 photos normally produces two workbooks; the image-size limit can require more. Missing or expired photos retain their labels, and rows are not dropped during splitting.
 
 PlateLog prepares one Excel export at a time. The complete export also has limits of **128 MiB of prepared thumbnails** and **256 MiB of download data**. If a safeguard is exceeded, choose a shorter **Timed search** or export without photos. Preparation must finish successfully before any workbook is returned; it does not deliver a partial report. Cancellation can wait for an image already being processed to finish.
+
+Both Excel and daily CSV reports include **Device capture time** and **Server received time**, to seconds with ISO 8601 UTC offsets. Capture time is the earliest device capture in the passage; server received time is the stored receipt timestamp of its first inserted packet. These can describe different packets. Server received time is not NIC arrival time or a network-latency measurement; database timestamps retain milliseconds. The table's **Capture time** help explains the source and recommends synchronising cameras and the server to the approved NTP source.
 
 ![Separate Export Excel panel beside Columns with optional vehicle photos](docs/images/export-controls.jpg)
 
@@ -239,6 +245,16 @@ The blacklist does not change gate access, existing relay/email rules or report 
 
 ![Operator-visible blacklist reason above the synthetic vehicle photo](docs/images/blacklist-reason.jpg)
 
+### Ignored registrations
+
+Open **Admin → Ignored registrations** to add an exact registration and reason, edit it, disable/enable it or remove it with confirmation. Matching removes spaces, normalises the registration and applies across all cameras. CSV imports do not change this independent list; up to 1,000 entries are supported.
+
+Enabled entries hide matching passages from Plate log, its counters, graph and previous-pass history, and suppress ordinary audible, VAPIX and email alerts. **An enabled blacklist entry overrides Ignore.** Camera events and photos are still stored under normal retention, and **Last read received** still advances. Changing the ignore list does not replay earlier alerts.
+
+![Admin Ignore list for exact registrations and retained reads](docs/images/admin-ignored.jpg)
+
+**Include ignored reads** is off by default in manual Excel exports and the daily CSV schedule. Select it when evidence is needed; the report identifies each row with **Ignored** and **Ignore reason**. There is no operator option to show ignored reads in Plate log.
+
 ### Unregistered passage history
 
 The **Plate log** shows **Previous Site Unregistered passes** for vehicles missing from the current site registration list. Site Registered and Offboarded User vehicles show a dash; their visits do not contribute to unregistered history. Use the **History** checkbox beside Make, Model and Colour to show or hide the column; each browser remembers that choice. The default window is **30 days**; change it in **Admin → System → Display → Site Unregistered history (days)**, for example to 90 days.
@@ -301,7 +317,7 @@ The preview plate log opens without sign-in by default. To require sign-in, open
 
 Under **Retention**, new installations start with automatic cleanup enabled and keep passages for 360 days and photos for 90 days. Existing installations keep their current cleanup setting, including the previous off default if nobody saved a preference. Cleanup runs at startup and hourly while enabled. **Purge now** asks for confirmation and applies the saved limits immediately, even when automatic cleanup is off. Purging a passage removes all of its event packets and photos. A passage expires based on its last capture, and a photo expires based on its own capture. Shorter photo retention can leave a passage searchable with an **Image expired** label. **Storage** shows passage, event and photo counts, and **Recent admin activity** records purges and settings changes.
 
-Under **Daily CSV report**, enable the schedule, choose a time such as `00:05`, and enter an existing destination folder. **Test folder** checks the entered path from the PlateLog service by writing, reading back, and removing a temporary file. Use **Save CSV schedule** to apply your changes. PlateLog writes `platelog-YYYY-MM-DD.csv` for the previous calendar day in the plate log's time zone. It includes headers even on empty days. The rows reflect the passages still in the register when the report runs. If the folder is temporarily unavailable, PlateLog retries the previous day's export while it is still due and shows the result in Admin.
+Under **Daily CSV report**, enable the schedule, choose a time such as `00:05`, and enter an existing destination folder. **Test folder** checks the entered path from the PlateLog service by writing, reading back, and removing a temporary file. Use **Save CSV schedule** to apply your changes. PlateLog writes `platelog-YYYY-MM-DD.csv` for the previous calendar day in the plate log's time zone. It includes headers even on empty days. The rows reflect retained passages when the report runs. **Include ignored reads** starts unticked and is saved with this schedule. If the folder is temporarily unavailable, PlateLog retries the previous day's export while it is still due and shows the result in Admin.
 
 ![Daily CSV report settings with Test folder beside the destination field](docs/images/admin-csv-folder.png)
 

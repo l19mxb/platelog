@@ -6,6 +6,7 @@ SECTIONS = {
     "axis-cameras": ("Axis cameras", "Connect cameras and configure how they send vehicle events."),
     "registered-vehicles": ("Registered vehicles", "Import and maintain the list used to recognise registered vehicles."),
     "blacklisted-vehicles": ("Blacklisted vehicles", "Flag specific registrations and show operators the reason and instructions."),
+    "ignored-vehicles": ("Ignored registrations", "Hide repeat misreads from Plate log while retaining their evidence."),
     "alarms": ("Alarm rules", "Choose what happens when a vehicle is read."),
     "audible-alerts": ("Audible alerts", "Choose the sounds staff hear for new vehicle reads."),
     "csv-reports": ("Daily reports", "Schedule a CSV report for the previous calendar day."),

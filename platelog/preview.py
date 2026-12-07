@@ -34,6 +34,7 @@ from .alarm_admin import alarm_activity, alarm_table, smtp_form
 from .alarms import SECRET_PREFIX, parse_rule, run_due_alarms
 from .audible import JS as AUDIBLE_JS, REGISTER_CONTROL, settings_form as audible_settings_form
 from .blacklist import ADMIN_URL as BLACKLIST_URL, CSS as BLACKLIST_CSS, BlacklistChanged, admin_panel as blacklist_panel
+from .ignored import ADMIN_URL as IGNORED_URL, CSS as IGNORED_CSS, IgnoredChanged, admin_panel as ignored_panel
 from .credentials import (
     INITIAL_ADMIN_PREFIX,
     MIN_PASSWORD_LENGTH,
@@ -55,6 +56,7 @@ from .vehicle_import import IMPORT_BYTES, parse_plate_import
 from .directory import STATUS_LABELS
 from .export_media import export_thumbnail, prepare_photos, PhotoPreparationCancelled
 from .export_bundle import build_export, ExportLimitError
+from .vehicle_history_ui import CSS as VEHICLE_HISTORY_CSS, render_history
 
 CSS = """
 :root { font: 16px/1.5 system-ui, sans-serif; color: #172638; background: #f4f7fa; }
@@ -488,6 +490,7 @@ if (form) {
         if (page === 1) params.delete('as_of');
         if (params.get('range') === 'all') params.delete('range');
         params.delete('photos');
+        params.delete('include_ignored');
         params.delete('export_id');
         const query = params.size ? `?${params}` : '';
         if (!automatic) {
@@ -910,8 +913,8 @@ def worksheet(rows, image_rows: set[int] | None = None):
         height = ' ht="78" customHeight="1"' if image_rows and number in image_rows else ""
         content.append(f'<row r="{number}"{height}>{"".join(cells)}</row>')
     columns = ('<col min="1" max="1" width="24" customWidth="1"/>'
-               '<col min="2" max="13" width="18" customWidth="1"/><col min="14" max="14" width="28" customWidth="1"/>'
-               '<col min="15" max="15" width="18" customWidth="1"/>' if image_rows is not None else
+               '<col min="2" max="2" width="18" customWidth="1"/><col min="3" max="4" width="29" customWidth="1"/>'
+               '<col min="5" max="17" width="20" customWidth="1"/>' if image_rows is not None else
                '<col min="1" max="2" width="22" customWidth="1"/>')
     drawing = '<drawing r:id="rId1"/>' if image_rows else ""
     return (f'<worksheet xmlns="{OOXML}spreadsheetml/2006/main" xmlns:r="{OFFICE_REL}">'
@@ -941,25 +944,29 @@ class ReportTooLarge(ValueError):
 
 def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | ZoneInfo,
                  photo_path: Callable[[str], Path | None], *, include_photos: bool = True,
-                 prepared_photos: dict | None = None, part_info: tuple | None = None) -> bytes:
+                 prepared_photos: dict | None = None, part_info: tuple | None = None,
+                 include_ignored: bool = False) -> bytes:
     available = sum(bool(prepared_photos.get(row["photo_id"])) if prepared_photos is not None else bool(row["photo_id"]) for row in rows)
     if include_photos and available > PHOTO_LIMIT:
         raise ReportTooLarge(f"The selection has photos for more than {PHOTO_LIMIT:,} passages.")
     counts = Counter(row["camera"] for row in rows)
-    lower = datetime.fromtimestamp(filters.start_ms / 1000, zone).isoformat(timespec="milliseconds") if filters.as_of is not None else filters.start or "Any time"
-    upper = datetime.fromtimestamp(filters.end_ms / 1000, zone).isoformat(timespec="milliseconds") if filters.as_of is not None else filters.end or "Any time"
+    lower = datetime.fromtimestamp(filters.start_ms / 1000, zone).isoformat(timespec="seconds") if filters.as_of is not None else filters.start or "Any time"
+    upper = datetime.fromtimestamp(filters.end_ms / 1000, zone).isoformat(timespec="seconds") if filters.as_of is not None else filters.end or "Any time"
     summary = [("Filter", "Value"), ("Timed search", filters.time_label), ("From (inclusive)", lower),
                ("To (exclusive)" if filters.as_of is not None else "To (inclusive minute)", upper), ("Time zone", str(zone)),
                ("Vehicle Registration", filters.plate or "All registrations"),
                ("Site registration", STATUS_LABELS.get(filters.registration, "All vehicles")),
                ("Camera", CAMERA_NAMES.get(filters.camera, filters.camera) or "All cameras"),
                ("Passages", len(rows)), ("Embedded photos", "Included" if include_photos else "Omitted"),
+               ("Ignored reads", "Included" if include_ignored else "Excluded"),
+               ("Device capture time", "Earliest device capture in this passage; search uses this time."),
+               ("Server received time", "First packet stored by PlateLog for this passage; not network arrival time."),
                (), ("Camera", "Passages"),
                *((CAMERA_NAMES.get(camera, camera), count) for camera, count in sorted(counts.items()))]
     if part_info:
         index, count, total_rows = part_info
         summary[1:1] = [("Workbook part", f"{index} of {count}"), ("Passages across all parts", total_rows)]
-    passages = [("Image", "Vehicle Registration", "Date", "Time", "UTC offset", "Camera", "Direction", "Make", "Model", "Colour", "Photos", "Site status", "Status at read", "Name", "PSF #")]
+    passages = [("Image", "Vehicle Registration", "Device capture time", "Server received time", "Camera", "Direction", "Make", "Model", "Colour", "Photos", "Site status", "Status at read", "Name", "PSF #", "Ignored", "Ignore reason")]
     output = BytesIO()
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
         anchors = []
@@ -968,6 +975,8 @@ def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | Zo
         image_bytes = 0
         for number, row in enumerate(rows, 2):
             capture = datetime.fromtimestamp(row["capture_ms"] / 1000, zone)
+            received = row.get("server_received_ms")
+            received = datetime.fromtimestamp(received / 1000, zone).isoformat(timespec="seconds") if received is not None else ""
             image_label = "Image expired" if row.get("photo_expired") else "No image"
             if not include_photos:
                 image_label = ""
@@ -991,12 +1000,13 @@ def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | Zo
                     image_links.append(f'<Relationship Id="rId{number}" Type="{OFFICE_REL}/image" Target="../media/vehicle-{number}.jpg"/>')
                     image_rows.add(number)
                     image_label = ""
-            passages.append((image_label, row["plate"], capture.strftime("%Y-%m-%d"), capture.strftime("%H:%M:%S"),
-                             capture.strftime("%z"), CAMERA_NAMES.get(row["camera"], row["camera"]), row["direction"].title(),
+            passages.append((image_label, row["plate"], capture.isoformat(timespec="seconds"), received,
+                             CAMERA_NAMES.get(row["camera"], row["camera"]), row["direction"].title(),
                              row["make"], row["model"], row["colour"], row["images"],
                              STATUS_LABELS.get(row.get("site_status"), "Site Unregistered"),
                              STATUS_LABELS.get(row.get("site_status_at_read"), "Unknown"),
-                             row.get("cardholder_name", ""), row.get("psf_number", "")))
+                             row.get("cardholder_name", ""), row.get("psf_number", ""),
+                             "Yes" if row.get("ignored") else "No", row.get("ignored_reason", "")))
 
         types = ['<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>']
         if anchors:
@@ -1022,7 +1032,7 @@ def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | Zo
 
 
 def timestamp(value: int) -> str:
-    return datetime.fromtimestamp(value / 1000, timezone.utc).isoformat(sep=" ", timespec="milliseconds")
+    return datetime.fromtimestamp(value / 1000, timezone.utc).isoformat(sep=" ", timespec="seconds")
 
 
 def page(title: str, content: str, *, show_admin: bool = True, header_extra: str = "") -> str:
@@ -1170,7 +1180,9 @@ def csv_schedule_form(store: Store, csrf: str, zone: str, *, draft: dict | None 
         <p>Exports the previous calendar day in {escape(zone)}, with a header row and one row per passage.</p>
         <form class="form-grid" method="post" action="/admin/csv-schedule"><input type="hidden" name="csrf" value="{csrf}">
         <label class="enable field-wide"><input type="checkbox" name="enabled" value="yes" {'checked' if schedule['enabled'] else ''}> Enable daily CSV export</label>
-        {run_time}{folder}<p class="form-note">Files are named <code>platelog-YYYY-MM-DD.csv</code>.</p>
+        {run_time}{folder}
+        <label class="enable field-wide"><input type="checkbox" name="include_ignored" value="yes" {'checked' if schedule.get('include_ignored', False) else ''}>Include ignored reads</label>
+        <p class="form-note">Includes device capture and server received times, to seconds with UTC offsets. Ignored reads are excluded unless selected. Files are named <code>platelog-YYYY-MM-DD.csv</code>.</p>
         <div class="form-actions"><button type="submit">Save CSV schedule</button>
         <button class="secondary" type="submit" name="test_folder" value="yes" formaction="/admin/csv-schedule#csv-reports" formnovalidate>Test folder</button></div>
         </form>{folder_notice}{result}</section>'''
@@ -1312,10 +1324,11 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         return None
 
     def require_register(request: Request) -> None:
+        request.state.admin_authenticated = bool(admin_csrf(request)) if persistent else False
         if not persistent:
             return
         config = register_access()
-        if not config["required"] or admin_csrf(request):
+        if not config["required"] or request.state.admin_authenticated:
             return
         if csrf := staff_csrf(request, config):
             request.state.staff_register_csrf = csrf
@@ -1430,7 +1443,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                   camera_selection: str | None = None, camera_error: CameraFormError | None = None, camera_saved: str = "",
                   csv_draft: dict | None = None, folder_result: str = "",
                   refresh_draft: dict | None = None, refresh_notice: str = "",
-                  blacklist_selection: str = "", blacklist_draft: dict | None = None, blacklist_remove: bool = False) -> HTMLResponse:
+                  blacklist_selection: str = "", blacklist_draft: dict | None = None, blacklist_remove: bool = False,
+                  ignored_selection: str = "", ignored_draft: dict | None = None, ignored_remove: bool = False) -> HTMLResponse:
         if csv_draft is not None or folder_result:
             section = "csv-reports"
         elif refresh_draft is not None or refresh_notice:
@@ -1447,6 +1461,13 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                 message, status = "This blacklist entry no longer exists. Review the current list.", 404
             content = blacklist_panel(csrf, entries, selected=selected, draft=blacklist_draft, removing=blacklist_remove)
             actions = f'<a class="camera-add" href="{BLACKLIST_URL}#blacklist-editor">Add vehicle</a>'
+        elif section == "ignored-vehicles":
+            entries = store.ignored_entries()
+            selected = next((entry for entry in entries if entry["id"] == ignored_selection), None)
+            if ignored_selection and selected is None and ignored_draft is None:
+                message, status = "This ignored registration no longer exists. Review the current list.", 404
+            content = ignored_panel(csrf, entries, selected=selected, draft=ignored_draft, removing=ignored_remove)
+            actions = f'<a class="camera-add" href="{IGNORED_URL}#ignored-editor">Add registration</a>'
         elif section == "axis-cameras":
             rows = store.cameras()
             if camera_error:
@@ -1559,7 +1580,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
     def admin(request: Request, saved: bool = False, password_changed: bool = False, csv_saved: bool = False,
               access_saved: bool = False, camera: str | None = None, camera_saved: str = "",
               refresh_saved: bool = False, sounds_saved: bool = False, section: str = "",
-              blacklist_entry: str = "", blacklist_remove: bool = False, blacklist_saved: bool = False):
+              blacklist_entry: str = "", blacklist_remove: bool = False, blacklist_saved: bool = False,
+              ignored_entry: str = "", ignored_remove: bool = False, ignored_saved: bool = False):
         if not persistent:
             return show("<p>Admin needs a persistent data directory and a password set on the server.</p>")
         if not transport_ok(request):
@@ -1573,13 +1595,14 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                 return initial_password_page(csrf)
             message = ("Plate log access saved." if access_saved else "CSV schedule saved." if csv_saved else
                        "Retention settings saved." if saved else "Sound settings saved." if sounds_saved else
-                       "Blacklist updated." if blacklist_saved else "")
+                       "Blacklist updated." if blacklist_saved else "Ignored registrations updated." if ignored_saved else "")
             refresh_notice = "Refresh schedule saved." if refresh_saved else ""
             active = section or ("access" if access_saved else "csv-reports" if csv_saved else
                                  "retention" if saved else "audible-alerts" if sounds_saved else
                                  "registered-vehicles" if refresh_saved else "axis-cameras")
             return dashboard(csrf, message, section=active, camera_selection=camera, camera_saved=camera_saved,
-                             refresh_notice=refresh_notice, blacklist_selection=blacklist_entry, blacklist_remove=blacklist_remove)
+                             refresh_notice=refresh_notice, blacklist_selection=blacklist_entry, blacklist_remove=blacklist_remove,
+                             ignored_selection=ignored_entry, ignored_remove=ignored_remove)
         return login_page("Password changed. Sign in with your new password." if password_changed else "")
 
     @app.post("/admin/login")
@@ -1653,6 +1676,28 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                              section="blacklisted-vehicles", blacklist_selection=entry_id,
                              blacklist_draft=draft, blacklist_remove=action == "remove")
         return RedirectResponse(BLACKLIST_URL + "&blacklist_saved=true", status_code=303)
+
+    @app.post("/admin/ignored")
+    async def save_ignored(request: Request):
+        csrf, fields = await authorized_form(request, limit=8192)
+        action = fields.get("action", "")
+        entry_id, revision = fields.get("id", ""), fields.get("revision", "")
+        try:
+            if action == "save":
+                if fields.get("enabled", "") not in {"", "yes"}:
+                    raise ValueError("Choose whether this ignored registration is enabled.")
+                await run_in_threadpool(store.save_ignored_entry, fields.get("plate", ""), fields.get("reason", ""),
+                                        fields.get("enabled") == "yes", entry_id=entry_id, expected_revision=revision)
+            else:
+                if action == "remove" and fields.get("confirm") != "yes":
+                    raise ValueError("Confirm removal of this ignored registration first.")
+                await run_in_threadpool(store.change_ignored_entry, entry_id, revision, action)
+        except ValueError as exc:
+            draft = {key: fields.get(key, "") for key in ("id", "revision", "plate", "reason", "enabled")} if action == "save" else None
+            return dashboard(csrf, str(exc), 409 if isinstance(exc, IgnoredChanged) else 400,
+                             section="ignored-vehicles", ignored_selection=entry_id,
+                             ignored_draft=draft, ignored_remove=action == "remove")
+        return RedirectResponse(IGNORED_URL + "&ignored_saved=true", status_code=303)
 
     def alarm_page(csrf: str, selected: str | None, *, draft: dict[str, str] | None = None,
                    message: str = "", status: int = 200, view: str = "rules", smtp_draft: dict | None = None) -> HTMLResponse:
@@ -1863,8 +1908,11 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         run_time = fields.get("run_time", "")
         folder = fields.get("folder", "").strip()
         enabled = fields.get("enabled") == "yes"
+        if fields.get("include_ignored", "") not in {"", "yes"}:
+            return dashboard(csrf, "Choose whether to include ignored reads.", 400, section="csv-reports")
+        include_ignored = fields.get("include_ignored") == "yes"
         if fields.get("test_folder") == "yes":
-            draft = {"enabled": enabled, "run_time": run_time, "folder": folder}
+            draft = {"enabled": enabled, "run_time": run_time, "folder": folder, "include_ignored": include_ignored}
             try:
                 await run_in_threadpool(check_report_folder, folder)
             except ValueError as error:
@@ -1880,7 +1928,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                 folder = str(report_folder(folder))
             except ValueError as exc:
                 return dashboard(csrf, str(exc), 400, section="csv-reports")
-        schedule = json.dumps({"enabled": enabled, "run_time": run_time, "folder": folder})
+        schedule = json.dumps({"enabled": enabled, "run_time": run_time, "folder": folder, "include_ignored": include_ignored})
         activity = "Daily CSV schedule enabled" if enabled else "Daily CSV schedule disabled"
         await run_in_threadpool(store.set_setting, "daily_csv_schedule", schedule, activity)
         return RedirectResponse("/admin?csv_saved=true#csv-reports", status_code=303)
@@ -2179,7 +2227,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
 
     @app.get("/preview.css")
     def stylesheet():
-        return Response(CSS + ADMIN_CSS + BLACKLIST_CSS, media_type="text/css")
+        return Response(CSS + ADMIN_CSS + BLACKLIST_CSS + IGNORED_CSS + VEHICLE_HISTORY_CSS, media_type="text/css")
 
     @app.get("/admin.js")
     def admin_script():
@@ -2269,6 +2317,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         export = f'''<details id="register-export" class="export-menu"><summary>Export Excel</summary>
             <div class="export-panel"><h3>Export matching results</h3><p class="export-scope">All matching pages · current search filters</p>
             <label><input type="checkbox" name="photos" value="true" form="register-search" aria-describedby="export-help">Include vehicle photos</label>
+            <label><input type="checkbox" name="include_ignored" value="true" form="register-search" aria-describedby="ignored-export-help">Include ignored reads</label>
+            <small class="export-help" id="ignored-export-help">Ignored reads stay hidden in Plate log. Select this to include them in this report.</small>
             <small class="export-help" id="export-help">Photos take longer. Split workbooks download together in one ZIP.</small>
             <p class="export-limits">Up to 10,000 passages {export_help}</p>
             <button type="submit" form="register-search" formaction="/register/export" data-export>Download Excel</button></div></details>'''
@@ -2286,6 +2336,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             'Site Registered, Site Unregistered and Offboarded use the current imported directory and add up to Total passes. '
             'Blacklisted uses the current enabled blacklist and overlaps those three categories. '
             'A blacklisted pass is already included in Total passes. Directory and blacklist changes can reclassify these counts. '
+            'Ignored reads are excluded unless an enabled blacklist entry takes priority. Last read received still includes ignored intake. '
             'Plate and Timed search filters apply to the table, not these 24-hour counters.')
         stats = f'''<details id="register-activity" class="register-stats" open aria-labelledby="stats-heading">
             <summary id="stats-heading" title="Show or hide the 24-hour summary. Uses the selected camera; table search filters apply below.">Vehicle activity · Last 24 hours
@@ -2388,15 +2439,20 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             result.append(f'''<tr data-registered="{registered}" data-blacklisted="{blacklisted}" data-site-status="{row['site_status']}"><td>{photo}</td>
                 <td class="registration"><a href="{link}">{plate_text}</a>{blacklist_badge}<span class="registration-status" title="Current site registration. At first receipt: {recorded}.">{registration}</span>{conflict_badge}</td>
                 {people_cells}{history_cell}<td data-column="camera">{camera_name}</td>
-                <td>{date}</td><td><time datetime="{capture.isoformat()}" title="{capture.strftime('%Z %z')}">{time}</time></td>{cells}</tr>''')
+                <td>{date}</td><td><time datetime="{capture.isoformat(timespec='seconds')}" title="Device capture time · {capture.strftime('%Z %z')}">{time}</time></td>{cells}</tr>''')
         headings = "".join(f'<th scope="col" data-column="{key}">{key.title()}</th>' for key in VEHICLE_COLUMNS)
+        capture_help = help_tip('capture-time', 'Capture time',
+            'Time supplied by the device in its capture_timestamp field, shown in the configured display time zone to seconds. '
+            'A passage uses its earliest device capture. Exports also include when the server first stored the passage. '
+            'Synchronise cameras and the PlateLog server to your approved NTP source.')
         return f'''<div data-register-page="{page}" data-time-anchor="{anchor}">{window_note}{top}<p id="register-summary" class="muted">{caption}</p>
             <div class="scroll"><table aria-labelledby="register-summary">
             <thead><tr><th scope="col">Image</th><th scope="col">Vehicle Registration</th>
             <th scope="col" data-column="name" title="Current imported cardholder, or Shared vehicle for multiple linked records. Open vehicle details for all names; a plate read does not identify the driver.">Name</th>
             <th scope="col" data-column="psf" title="PSF # from the current import; leading zeros are preserved.">PSF #</th>
             <th scope="col" class="history-heading" data-column="history"><span class="history-label">Previous Site Unregistered<span class="history-window">passes · {history_days} days</span></span> {history_help}</th>
-            <th scope="col" data-column="camera">Camera</th><th scope="col">Date</th><th scope="col">Time</th>{headings}</tr></thead>
+            <th scope="col" data-column="camera">Camera</th><th scope="col" title="Earliest device capture date in this passage, in the configured display time zone.">Capture date</th>
+            <th scope="col">Capture time {capture_help}</th>{headings}</tr></thead>
             <tbody>{"".join(result)}</tbody></table></div>{bottom}</div>'''
 
     @app.get("/register/results", response_class=HTMLResponse, dependencies=signed_in)
@@ -2427,7 +2483,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
 
     @app.get("/register/export", dependencies=signed_in)
     async def export_register(request: Request, filters: Annotated[RegisterFilters, Depends(filters_for_request)],
-                              photos: bool = Query(False), export_id: str = Query("", max_length=32, pattern=r"^(?:[a-f0-9]{32})?$")):
+                              photos: bool = Query(False), include_ignored: bool = Query(False),
+                              export_id: str = Query("", max_length=32, pattern=r"^(?:[a-f0-9]{32})?$")):
         def reject(message: str, *, photo_fallback: bool = False, busy: bool = False) -> HTMLResponse:
             params = filter_params(filters)
             back = "/?" + escape(urlencode(params)) if params else "/"
@@ -2435,7 +2492,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             if photo_fallback:
                 if filters.as_of is not None:
                     params["as_of"] = str(filters.as_of)
-                no_photos = escape(urlencode({**params, "photos": "false"}))
+                no_photos = escape(urlencode({**params, "photos": "false", "include_ignored": str(include_ignored).lower()}))
                 links = f'<a href="/register/export?{no_photos}">Export without photos</a> · ' + links
             content = f'<section><h2>Excel export</h2><p>{escape(message)}</p><p>{links}</p></section>'
             return HTMLResponse(register_page(request, "Export", content), status_code=429 if busy else 400,
@@ -2459,7 +2516,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             try:
                 rows = store.export_passages(filters.plate, filters.camera, REPORT_LIMIT,
                                              start_ms=filters.start_ms, end_ms=filters.end_ms,
-                                             registration=filters.registration)
+                                             registration=filters.registration, include_ignored=include_ignored)
                 if rows is None:
                     return reject(f"More than {REPORT_LIMIT:,} passages match. Choose a shorter time range and try again.")
                 check_cancelled()
@@ -2472,7 +2529,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                 def render(part_rows, part_photos, index, count, total_rows):
                     check_cancelled(); progress(f"Writing workbook {index} of {count}", len(rows), len(rows))
                     return excel_report(part_rows, filters, filters.zone, store.image_path, include_photos=photos,
-                                        prepared_photos=part_photos if photos else None, part_info=(index, count, total_rows))
+                                        prepared_photos=part_photos if photos else None, part_info=(index, count, total_rows),
+                                        include_ignored=include_ignored)
                 download = build_export(rows, render, include_photos=photos,
                                         prepared_photos=prepared() if photos else None,
                                         row_limit=REPORT_LIMIT, photo_limit=PHOTO_LIMIT, photo_budget=PHOTO_BUDGET,
@@ -2505,13 +2563,28 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             raise
 
     @app.get("/passages/{passage_id}", response_class=HTMLResponse, dependencies=signed_in)
-    def passage(request: Request, passage_id: str):
-        detail = store.detail(passage_id) if re.fullmatch(ID_PATTERN, passage_id) else None
-        if detail is None:
+    def passage(request: Request, passage_id: str, history_page: int = Query(1, ge=1),
+                all_history: bool = Query(False), history_anchor: str | None = Query(None, max_length=80)):
+        if not re.fullmatch(ID_PATTERN, passage_id):
+            raise HTTPException(404, "Passage not found")
+        try:
+            vehicle_history = store.vehicle_history(passage_id, history_page, all_history=all_history, anchor=history_anchor)
+        except ValueError as exc:
+            if not request.state.admin_authenticated:
+                selected = store.detail(passage_id)
+                if selected is None or selected.get('ignored'):
+                    raise HTTPException(404, "Passage not found") from exc
+            raise HTTPException(400, str(exc)) from exc
+        if vehicle_history is None:
+            raise HTTPException(404, "Passage not found")
+        detail = vehicle_history['selected_detail']
+        if detail.get("ignored") and not request.state.admin_authenticated:
             raise HTTPException(404, "Passage not found")
         plate = escape(detail["plate"])
         camera = escape(CAMERA_NAMES.get(detail["camera"], detail["camera"]))
         heading = f'<p><a href="/">Back to passages</a></p><section><h2>{plate}</h2><p class="muted">{camera} · {escape(detail["direction"].title())}</p></section>'
+        if detail.get("ignored"):
+            heading += f'<section class="notice"><h2>Ignored read</h2><p>{escape(detail["ignored_reason"]) or "No reason provided."}</p><p>Hidden from the operator plate log. Evidence is retained under the normal retention policy.</p></section>'
         if detail["blacklisted"]:
             reason = escape(detail["blacklist_reason"]) or "No reason provided. Contact an administrator for instructions."
             heading += f'''<section class="blacklist-alert" aria-label="Blacklist reason and operator instructions">
@@ -2532,20 +2605,39 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             state = escape(packet["state"].title())
             read = escape(packet["plate"])
             captured = timestamp(packet["capture_ms"])
-            history.append(f'<tr><td>{state}</td><td>{read}</td><td>{escape(packet["direction"].title())}</td><td>{captured}</td></tr>')
+            received = timestamp(packet["received_ms"])
+            history.append(f'<tr><td>{state}</td><td>{read}</td><td>{escape(packet["direction"].title())}</td><td>{captured}</td><td>{received}</td></tr>')
             for image in packet["images"]:
                 photos.append(f'''<figure><img src="/images/{image['id']}" alt="Vehicle photo">
                     <figcaption class="muted">{state} packet · {read} · {captured}</figcaption></figure>''')
         no_photo = "<p>Image expired.</p>" if detail["photo_expired"] else "<p>No photo received.</p>"
-        return register_page(request, detail["plate"], heading + f'''<section><h2>Photos</h2>{"".join(photos) or no_photo}</section>
-            <section><h2>Packet history</h2><div class="scroll"><table><thead><tr><th>Event</th><th>Plate read</th><th>Direction</th><th>Captured (UTC)</th></tr></thead>
+        return register_page(request, detail["plate"], heading + f'''<section><h2>Photos</h2>{"".join(photos) or no_photo}</section>'''
+            + render_history(passage_id, vehicle_history, register_zone(), CAMERA_NAMES) + f'''
+            <section><h2>Packet history</h2><p class="muted">Device time comes from the camera payload. Server time records when PlateLog stored each packet. Both are shown to seconds in UTC.</p><div class="scroll"><table><thead><tr><th>Event</th><th>Plate read</th><th>Direction</th><th>Device capture time (UTC)</th><th>Server received time (UTC)</th></tr></thead>
             <tbody>{"".join(history)}</tbody></table></div></section>''')
 
     @app.get("/images/{image_id}", dependencies=signed_in)
-    def image(image_id: str):
+    def image(request: Request, image_id: str):
+        if re.fullmatch(ID_PATTERN, image_id) and store.image_is_ignored(image_id) and not request.state.admin_authenticated:
+            raise HTTPException(404, "Image not found")
         path = store.image_path(image_id) if re.fullmatch(ID_PATTERN, image_id) else None
         if path is None:
             raise HTTPException(404, "Image not found")
         return FileResponse(path, media_type="image/jpeg")
+
+    @app.get("/images/{image_id}/thumbnail", dependencies=signed_in)
+    def image_thumbnail(request: Request, image_id: str):
+        if not re.fullmatch(ID_PATTERN, image_id) or (store.image_is_ignored(image_id) and not request.state.admin_authenticated):
+            raise HTTPException(404, "Image not found")
+        path = store.image_path(image_id)
+        if path is None:
+            raise HTTPException(404, "Image not found")
+        try:
+            thumbnail = export_thumbnail(path)
+        except (OSError, Image.DecompressionBombError):
+            thumbnail = None
+        if thumbnail is None:
+            raise HTTPException(404, "Image not found")
+        return Response(thumbnail[0], media_type="image/jpeg")
 
     return app

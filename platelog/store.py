@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import stat
 import sqlite3
 import time
@@ -14,6 +15,7 @@ from .alarms import ALL_CAMERAS, MAX_LIVE_AGE_MS, MAX_LIVE_FUTURE_MS, SETTLE_MS,
 from .audible import effective_settings as effective_sounds
 from .axis import Event, plate_key
 from .blacklist import BlacklistChanged, MAX_ENTRIES as BLACKLIST_LIMIT, validate_entry
+from .ignored import IgnoredChanged, MAX_ENTRIES as IGNORED_LIMIT, validate_entry as validate_ignored_entry
 from .email_alerts import DEFAULT_SMTP, DEFAULT_SUBJECT, parse_smtp_settings, smtp_ready
 from .diagnostics import record_event
 from .vehicle_import import PlateImport
@@ -115,6 +117,14 @@ CREATE TABLE IF NOT EXISTS blacklisted_plates (
     enabled INTEGER NOT NULL CHECK (enabled IN (0,1)),
     revision TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS ignored_plates (
+    id TEXT PRIMARY KEY,
+    plate_key TEXT NOT NULL UNIQUE,
+    plate TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    enabled INTEGER NOT NULL CHECK (enabled IN (0,1)),
+    revision TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS registration_membership (
     plate_key TEXT NOT NULL,
     added_generation INTEGER NOT NULL,
@@ -181,24 +191,40 @@ COMMIT;
 """
 
 PACKET_ORDER = "capture_ms DESC, counter DESC, received_ms DESC, rowid DESC"
+
+
+def blacklisted_sql(key: str) -> str:
+    """SQL for a trusted internal plate expression, never user-supplied SQL."""
+    return f"EXISTS(SELECT 1 FROM blacklisted_plates active_blacklist WHERE active_blacklist.plate_key={key} AND active_blacklist.enabled=1)"
+
+
+def ignored_sql(key: str) -> str:
+    """Current exact Ignore match; an enabled blacklist always takes priority."""
+    return (f"(EXISTS(SELECT 1 FROM ignored_plates active_ignore WHERE active_ignore.plate_key={key} "
+            f"AND active_ignore.enabled=1) AND NOT {blacklisted_sql(key)})")
+
+
 PASSAGE_MATCH = f"""FROM passages p WHERE p.first_ms BETWEEN ? AND ?
     AND (?='' OR p.camera=?) AND (?='' OR EXISTS (
         SELECT 1 FROM packets r WHERE r.passage_id=p.id
         AND (r.plate_key=? OR (? AND instr(r.plate_key,?)>0))))
     AND (?='' OR ?=coalesce((
         SELECT site.status FROM vehicle_directory site WHERE site.plate_key=(
-            SELECT plate_key FROM packets WHERE passage_id=p.id ORDER BY {PACKET_ORDER} LIMIT 1)), 'unregistered'))"""
+            SELECT plate_key FROM packets WHERE passage_id=p.id ORDER BY {PACKET_ORDER} LIMIT 1)), 'unregistered'))
+    AND (? OR NOT {ignored_sql('p.history_plate_key')})"""
 
 
 def passage_match_args(plate: str, camera: str, partial_plate: bool, start_ms: int | None, end_ms: int | None,
-                       registration: str = ""):
+                       registration: str = "", include_ignored: bool = False):
     if registration not in {"", "registered", "unregistered", "offboarded"}:
         raise ValueError("Choose All vehicles, Site Registered, Offboarded User or Site Unregistered.")
+    if type(include_ignored) is not bool:
+        raise ValueError("Choose whether to include ignored reads.")
     key = plate_key(plate)
     if plate and not key:
         return None
     return (start_ms if start_ms is not None else 0, end_ms - 1 if end_ms is not None else 253402300799999,
-            camera, camera, key, key, partial_plate, key, registration, registration)
+            camera, camera, key, key, partial_plate, key, registration, registration, include_ignored)
 DEFAULT_REGISTER_ACCESS = {"required": False, "verifier": "", "revision": ""}
 
 
@@ -267,6 +293,8 @@ class Store:
             if "deliveries" not in run_columns:
                 db.execute("ALTER TABLE alarm_runs ADD COLUMN deliveries TEXT NOT NULL DEFAULT '{}'")
             passage_columns = {column["name"] for column in db.execute("PRAGMA table_info(passages)")}
+            if "ignore_notification_held" not in passage_columns:
+                db.execute("ALTER TABLE passages ADD COLUMN ignore_notification_held INTEGER NOT NULL DEFAULT 0 CHECK (ignore_notification_held IN (0,1))")
             if "history_plate_key" not in passage_columns:
                 db.execute("ALTER TABLE passages ADD COLUMN history_plate_key TEXT NOT NULL DEFAULT ''")
                 db.execute("ALTER TABLE passages ADD COLUMN registered_at_read INTEGER")
@@ -479,13 +507,16 @@ class Store:
             db.execute("BEGIN IMMEDIATE")
             run = db.execute(f"""SELECT a.*, r.mode, r.plate_status, r.module, r.virtual_input, r.pulse_seconds, r.username, r.secret_name,
                                      r.action, r.email_recipients, r.email_subject, r.pulse_kind, r.include_tester,
-                                     r.revision AS rule_revision, c.mode AS source_mode, p.review, p.camera AS source_camera
+                                     r.revision AS rule_revision, c.mode AS source_mode, p.review, p.camera AS source_camera,
+                                     p.ignore_notification_held
                                   FROM (SELECT * FROM alarm_runs WHERE {due} ORDER BY due_ms, rowid LIMIT 1) a
                                   JOIN alarm_rules r ON r.camera=a.camera JOIN passages p ON p.id=a.passage_id
                                   LEFT JOIN camera_settings c ON c.id=p.camera""", (now_ms,)).fetchone()
             if run is None:
                 return None
-            latest = db.execute(f"""SELECT plate, capture_ms, received_ms, {status_sql('p')} AS site_status, EXISTS (
+            latest = db.execute(f"""SELECT plate, capture_ms, received_ms, {status_sql('p')} AS site_status,
+                                    {ignored_sql('p.plate_key')} AS ignored,
+                                    {blacklisted_sql('p.plate_key')} AS blacklisted, EXISTS (
                                         SELECT 1 FROM registered_plates r WHERE r.plate_key=p.plate_key
                                     ) AS registered FROM packets p WHERE passage_id=?
                                     ORDER BY {PACKET_ORDER} LIMIT 1""", (run["passage_id"],)).fetchone()
@@ -499,6 +530,8 @@ class Store:
             elif (run["revision"] != run["rule_revision"] or run["mode"] == "off" or overridden
                   or (not tester and run["source_mode"] not in {"basic", "none"})):
                 result, detail = "held", "Alarm rule or source camera is disabled or changed."
+            elif latest["ignored"] or run["ignore_notification_held"]:
+                result, detail = "ignored", "The effective registration is ignored; no device or email action was requested."
             elif not db.execute("SELECT 1 FROM vehicle_directory LIMIT 1").fetchone():
                 result, detail = "held", "Load a registered vehicle list before evaluating alarms."
             elif run["review"]:
@@ -519,6 +552,8 @@ class Store:
                 result, detail = "dispatching", "Alarm delivery was claimed. Acceptance has not been confirmed."
             db.execute("UPDATE alarm_runs SET plate=?, result=?, result_ms=?, detail=? WHERE passage_id=?",
                        (latest["plate"], result, now_ms, detail, run["passage_id"]))
+            if result == "ignored":
+                db.execute("UPDATE passages SET ignore_notification_held=1 WHERE id=?", (run["passage_id"],))
             return {**dict(run), "rule_camera": run["camera"], "camera": run["source_camera"],
                     "plate": latest["plate"], "capture_ms": latest["capture_ms"],
                     "received_ms": latest["received_ms"], "smtp_config": smtp_config, "result": result,
@@ -551,6 +586,62 @@ class Store:
     def blacklist_entries(self) -> list[dict]:
         with closing(self.connect()) as db:
             return [dict(row) for row in db.execute("SELECT * FROM blacklisted_plates ORDER BY plate_key")]
+
+    def ignored_entries(self) -> list[dict]:
+        with closing(self.connect()) as db:
+            return [dict(row) for row in db.execute("SELECT * FROM ignored_plates ORDER BY plate_key")]
+
+    @staticmethod
+    def _hold_ignored_notifications(db: sqlite3.Connection) -> None:
+        # Retained rows may reappear after a list edit, but editing the list is
+        # not a new camera read and must never replay sound or delivery work.
+        db.execute(f"""UPDATE passages SET ignore_notification_held=1
+                       WHERE history_plate_key IN (SELECT plate_key FROM ignored_plates WHERE enabled=1)
+                         AND {ignored_sql('passages.history_plate_key')}""")
+
+    def save_ignored_entry(self, plate: str, reason: str, enabled: bool, *,
+                           entry_id: str = "", expected_revision: str = "") -> str:
+        plate, key, reason = validate_ignored_entry(plate, reason)
+        if type(enabled) is not bool:
+            raise ValueError("Choose whether this Ignore entry is enabled.")
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute("SELECT * FROM ignored_plates WHERE id=?", (entry_id,)).fetchone() if entry_id else None
+            if entry_id and (not existing or existing["revision"] != expected_revision):
+                raise IgnoredChanged("This entry changed or was removed. Reload Ignored reads before editing it.")
+            if not entry_id and expected_revision:
+                raise IgnoredChanged("Reload Ignored reads before adding an entry.")
+            duplicate = db.execute("SELECT id FROM ignored_plates WHERE plate_key=?", (key,)).fetchone()
+            if duplicate and duplicate["id"] != entry_id:
+                raise ValueError("This registration is already on the Ignore list. Edit its existing entry.")
+            if not existing and db.execute("SELECT count(*) FROM ignored_plates").fetchone()[0] >= IGNORED_LIMIT:
+                raise ValueError(f"The Ignore list is limited to {IGNORED_LIMIT:,} entries. Remove an unused entry first.")
+            self._hold_ignored_notifications(db)
+            identity = entry_id or uuid4().hex
+            db.execute("""INSERT INTO ignored_plates VALUES (?,?,?,?,?,?)
+                          ON CONFLICT(id) DO UPDATE SET plate_key=excluded.plate_key,plate=excluded.plate,
+                          reason=excluded.reason,enabled=excluded.enabled,revision=excluded.revision""",
+                       (identity, key, plate, reason, int(enabled), uuid4().hex))
+            self._hold_ignored_notifications(db)
+            self._audit(db, f"Ignored registration {plate} {'updated' if existing else 'added'}")
+        return identity
+
+    def change_ignored_entry(self, entry_id: str, revision: str, action: str) -> None:
+        if action not in {"enable", "disable", "remove"}:
+            raise ValueError("Choose Enable, Disable or Remove for this Ignore entry.")
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM ignored_plates WHERE id=? AND revision=?", (entry_id, revision)).fetchone()
+            if not row:
+                raise IgnoredChanged("This entry changed or was removed. Reload Ignored reads before changing it.")
+            self._hold_ignored_notifications(db)
+            if action == "remove":
+                db.execute("DELETE FROM ignored_plates WHERE id=?", (entry_id,))
+            else:
+                db.execute("UPDATE ignored_plates SET enabled=?,revision=? WHERE id=?",
+                           (int(action == "enable"), uuid4().hex, entry_id))
+            self._hold_ignored_notifications(db)
+            self._audit(db, f"Ignored registration {row['plate']} { {'enable':'enabled','disable':'disabled','remove':'removed'}[action]}")
 
     def save_blacklist_entry(self, plate: str, reason: str, enabled: bool, *,
                              entry_id: str = "", revision: str = "") -> str:
@@ -638,7 +729,7 @@ class Store:
             rows = []
             if since is not None and any(settings.values()):
                 rows = db.execute(f"""SELECT p.id,
-                    (SELECT min(received_ms) FROM packets WHERE passage_id=p.id) AS first_received,
+                    (SELECT received_ms FROM packets WHERE passage_id=p.id ORDER BY rowid LIMIT 1) AS first_received,
                     {status_sql('latest')} AS site_status,
                     CASE WHEN EXISTS (SELECT 1 FROM blacklisted_plates WHERE plate_key=latest.plate_key AND enabled=1)
                          THEN 'blacklisted'
@@ -648,6 +739,8 @@ class Store:
                         SELECT id FROM packets WHERE passage_id=p.id ORDER BY {PACKET_ORDER} LIMIT 1)
                     WHERE p.first_ms BETWEEN ? AND ? AND latest.capture_ms BETWEEN ? AND ?
                       AND p.review=0 AND (?='' OR p.camera=?)
+                      AND NOT {ignored_sql('latest.plate_key')}
+                      AND p.ignore_notification_held=0
                       AND first_received>? AND first_received<=?
                       AND (SELECT max(received_ms) FROM packets WHERE passage_id=p.id)<=?
                     ORDER BY first_received DESC, p.rowid DESC LIMIT 20""",
@@ -825,6 +918,7 @@ class Store:
                 )
                 LEFT JOIN registered_plates r ON r.plate_key=latest.plate_key
                 WHERE p.first_ms>=? AND p.first_ms<? AND (?='' OR p.camera=?)
+                  AND NOT {ignored_sql('latest.plate_key')}
                 ORDER BY p.first_ms, p.id
             """, (start_ms, end_ms, camera, camera)).fetchall()
 
@@ -925,6 +1019,10 @@ class Store:
                 if found:
                     return {"packet_id": found["id"], "passage_id": found["passage_id"], "duplicate": True}
                 passage, new_passage = self._passage(db, camera, event)
+                prior = db.execute(f"""SELECT p.ignore_notification_held,
+                                           (SELECT plate_key FROM packets WHERE passage_id=p.id
+                                            ORDER BY {PACKET_ORDER} LIMIT 1) AS plate_key
+                                        FROM passages p WHERE p.id=?""", (passage,)).fetchone()
                 packet = uuid4().hex
                 received_ms = time.time_ns() // 1_000_000
                 db.execute(
@@ -956,6 +1054,16 @@ class Store:
                      int(event.state == "lost"), event.counter if event.state == "lost" else None, passage),
                 )
                 self._snapshot_registration(db, passage, new_passage)
+                effective = db.execute(f"""SELECT id,capture_ms,plate_key,{ignored_sql('effective.plate_key')} AS ignored
+                                            FROM packets effective WHERE passage_id=? ORDER BY {PACKET_ORDER} LIMIT 1""",
+                                       (passage,)).fetchone()
+                correction = not new_passage and prior["plate_key"] != effective["plate_key"]
+                # A settings change alone cannot release held notifications.
+                # The same old track's Update/Lost is not a new vehicle pass;
+                # only a new effective canonical OCR correction releases a hold.
+                if effective["id"] == packet:
+                    db.execute("UPDATE passages SET ignore_notification_held=? WHERE id=?",
+                               (int(effective["ignored"] or (prior["ignore_notification_held"] and not correction)), passage))
                 due_ms = received_ms + SETTLE_MS
                 if new_passage:
                     # Select exactly one rule. A camera-specific rule overrides
@@ -970,6 +1078,14 @@ class Store:
                 else:
                     db.execute("UPDATE alarm_runs SET due_ms=? WHERE passage_id=? AND result='pending'",
                                (due_ms, passage))
+                    if (effective["id"] == packet and correction and prior["ignore_notification_held"] and not effective["ignored"]
+                            and -MAX_LIVE_FUTURE_MS <= received_ms - effective["capture_ms"] <= MAX_LIVE_AGE_MS):
+                        # An ignored decision never attempted delivery. A fresh
+                        # effective correction may settle again; dispatched,
+                        # logged, held and unconfirmed runs are never retried.
+                        db.execute("""UPDATE alarm_runs SET result='pending',due_ms=?,result_ms=NULL,detail=''
+                                      WHERE passage_id=? AND result='ignored' AND deliveries='{}'""",
+                                   (due_ms, passage))
             return {"packet_id": packet, "passage_id": passage, "duplicate": False}
         except (OSError, sqlite3.Error):
             # Reconciliation takes a writer lock and checks committed references before deleting.
@@ -1024,9 +1140,14 @@ class Store:
         direction = next((packet["direction"] for packet in packets if packet["direction"] != "unknown"), "unknown")
         blacklist = db.execute("SELECT reason FROM blacklisted_plates WHERE plate_key=? AND enabled=1",
                                (plate_key(packets[0]["plate"]),)).fetchone()
+        ignored = None if blacklist else db.execute(
+            "SELECT reason FROM ignored_plates WHERE plate_key=? AND enabled=1", (plate_key(packets[0]["plate"]),)).fetchone()
+        received = db.execute("SELECT received_ms FROM packets WHERE passage_id=? ORDER BY rowid LIMIT 1", (row["id"],)).fetchone()[0]
         return {"id": row["id"], "camera": row["camera"], "capture_ms": row["first_ms"],
+                "server_received_ms": received,
                 "plate": packets[0]["plate"], "direction": direction,
                 "blacklisted": blacklist is not None, "blacklist_reason": blacklist["reason"] if blacklist else "",
+                "ignored": ignored is not None, "ignored_reason": ignored["reason"] if ignored else "",
                 "registered_at_read": bool(row["registered_at_read"]) if row["registered_at_read"] is not None else None,
                 "site_status_at_read": row["site_status_at_read"],
                 "closed": bool(row["closed"]), "review": bool(row["review"]),
@@ -1036,8 +1157,8 @@ class Store:
 
     def passages(self, plate: str, camera: str, limit: int, *, partial_plate: bool = False,
                  start_ms: int | None = None, end_ms: int | None = None,
-                 registration: str = "") -> list[dict]:
-        args = passage_match_args(plate, camera, partial_plate, start_ms, end_ms, registration)
+                 registration: str = "", include_ignored: bool = False) -> list[dict]:
+        args = passage_match_args(plate, camera, partial_plate, start_ms, end_ms, registration, include_ignored)
         if args is None:
             return []
         with closing(self.connect()) as db:
@@ -1046,8 +1167,8 @@ class Store:
 
     def passage_page(self, plate: str, camera: str, page: int, size: int, *,
                      start_ms: int | None = None, end_ms: int | None = None,
-                     registration: str = "") -> tuple[list[dict], int, int]:
-        args = passage_match_args(plate, camera, True, start_ms, end_ms, registration)
+                     registration: str = "", include_ignored: bool = False) -> tuple[list[dict], int, int]:
+        args = passage_match_args(plate, camera, True, start_ms, end_ms, registration, include_ignored)
         if args is None:
             return [], 0, 1
         with closing(self.connect()) as db:
@@ -1067,22 +1188,22 @@ class Store:
                     row["registered"] = key in registered
                     lower, upper = row["capture_ms"] - days * 86_400_000, row["capture_ms"]
                     # Two covering-index range counts, independent of the visible filters.
-                    counts = db.execute("""SELECT
-                        (SELECT count(*) FROM passages WHERE history_plate_key=? AND site_status_at_read='unregistered'
-                         AND first_ms>=? AND first_ms<=?) AS unregistered,
-                        (SELECT count(*) FROM passages WHERE history_plate_key=? AND registered_at_read IS NULL
-                         AND first_ms>=? AND first_ms<=?) AS unknown""", (key, lower, upper, key, lower, upper)).fetchone()
+                    counts = db.execute(f"""SELECT
+                        (SELECT count(*) FROM passages h WHERE history_plate_key=? AND site_status_at_read='unregistered'
+                         AND first_ms>=? AND first_ms<=? AND NOT {ignored_sql('h.history_plate_key')}) AS unregistered,
+                        (SELECT count(*) FROM passages h WHERE history_plate_key=? AND registered_at_read IS NULL
+                         AND first_ms>=? AND first_ms<=? AND NOT {ignored_sql('h.history_plate_key')}) AS unknown""", (key, lower, upper, key, lower, upper)).fetchone()
                     # The column shows earlier visits, so remove this passage's own contribution.
                     row.update(history_days=days,
-                               unregistered_passes=counts["unregistered"] - int(row["site_status_at_read"] == "unregistered"),
-                               history_unknown=counts["unknown"] - int(row["registered_at_read"] is None))
+                               unregistered_passes=counts["unregistered"] - int(not row["ignored"] and row["site_status_at_read"] == "unregistered"),
+                               history_unknown=counts["unknown"] - int(not row["ignored"] and row["registered_at_read"] is None))
             return rows, total, page
 
     def export_passages(self, plate: str, camera: str, limit: int, *,
                         start_ms: int | None = None, end_ms: int | None = None,
-                        registration: str = "") -> list[dict] | None:
+                        registration: str = "", include_ignored: bool = False) -> list[dict] | None:
         """Return a complete report snapshot, or None if it would exceed the limit."""
-        args = passage_match_args(plate, camera, True, start_ms, end_ms, registration)
+        args = passage_match_args(plate, camera, True, start_ms, end_ms, registration, include_ignored)
         if args is None:
             return []
         with closing(self.connect()) as db:
@@ -1099,11 +1220,14 @@ class Store:
         return db.execute(f"SELECT p.* {PASSAGE_MATCH} ORDER BY p.first_ms DESC, p.id DESC LIMIT ? OFFSET ?",
                           (*args, limit, offset)).fetchall()
 
-    def report_passages(self, start_ms: int, end_ms: int):
+    def report_passages(self, start_ms: int, end_ms: int, *, include_ignored: bool = False):
+        if type(include_ignored) is not bool:
+            raise ValueError("Choose whether to include ignored reads.")
         with closing(self.connect()) as db:
             db.execute("BEGIN")
-            rows = db.execute("SELECT * FROM passages WHERE first_ms>=? AND first_ms<? ORDER BY first_ms, id",
-                              (start_ms, end_ms))
+            rows = db.execute(f"""SELECT p.* FROM passages p WHERE first_ms>=? AND first_ms<?
+                                  AND (? OR NOT {ignored_sql('p.history_plate_key')}) ORDER BY first_ms, id""",
+                              (start_ms, end_ms, include_ignored))
             for row in rows:
                 yield self._summary(db, row)
 
@@ -1113,18 +1237,86 @@ class Store:
             row = db.execute("SELECT * FROM passages WHERE id=?", (passage,)).fetchone()
             if row is None:
                 return None
-            history = []
-            packets = db.execute(
-                f"""SELECT id,capture_ms,received_ms,counter,plate,direction,state FROM packets
-                    WHERE passage_id=? ORDER BY {PACKET_ORDER}""", (passage,),
+            return self._detail(db, row)
+
+    def _detail(self, db: sqlite3.Connection, row: sqlite3.Row) -> dict:
+        history = []
+        packets = db.execute(
+            f"""SELECT id,capture_ms,received_ms,counter,plate,direction,state FROM packets
+                WHERE passage_id=? ORDER BY {PACKET_ORDER}""", (row["id"],),
+        )
+        for packet in packets:
+            images = db.execute(
+                "SELECT id,sha256,byte_count FROM images WHERE packet_id=? ORDER BY position",
+                (packet["id"],),
             )
-            for packet in packets:
-                images = db.execute(
-                    "SELECT id,sha256,byte_count FROM images WHERE packet_id=? ORDER BY position",
-                    (packet["id"],),
-                )
-                history.append({**dict(packet), "images": [dict(image) for image in images]})
-            return {**self._summary(db, row), "history": history}
+            history.append({**dict(packet), "images": [dict(image) for image in images]})
+        return {**self._summary(db, row), "history": history}
+
+    def vehicle_history(self, passage_id: str, page: int = 1, *, all_history: bool = False,
+                        anchor: str | None = None) -> dict | None:
+        """Exact effective-registration history, bounded to 25 rows per page.
+
+        The latest 100 visible passages are the default. The arrival high-water
+        token excludes later passages, including backdated arrivals. Its sentinel
+        ID detects rowid reuse after retention. Corrections, list changes and
+        retention may still change retained membership; this is not a frozen DB.
+        """
+        if type(page) is not int or type(all_history) is not bool:
+            raise ValueError("Choose a valid vehicle history page and view.")
+        supplied_anchor = anchor not in (None, "")
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            selected = db.execute(f"""SELECT p.*,p.rowid AS arrival_rowid,
+                                            latest.plate,latest.plate_key,
+                                            {ignored_sql('latest.plate_key')} AS ignored
+                                       FROM passages p JOIN packets latest ON latest.rowid=(
+                                           SELECT rowid FROM packets WHERE passage_id=p.id
+                                           ORDER BY {PACKET_ORDER} LIMIT 1)
+                                       WHERE p.id=?""", (passage_id,)).fetchone()
+            if selected is None:
+                return None
+            parsed_anchor = re.fullmatch(r"([1-9][0-9]{0,18}):([a-f0-9]{32})", anchor) if isinstance(anchor, str) else None
+            if supplied_anchor and (not parsed_anchor or int(parsed_anchor[1]) > 9_223_372_036_854_775_807):
+                raise ValueError("Refresh vehicle history; its page anchor is invalid.")
+            selected_detail = self._detail(db, selected)
+            anchor_reset = False
+            if supplied_anchor:
+                anchor_rowid = int(parsed_anchor[1])
+                sentinel = db.execute("SELECT id FROM passages WHERE rowid=?", (anchor_rowid,)).fetchone()
+                if sentinel is None or sentinel["id"] != parsed_anchor[2]:
+                    anchor_reset = True
+            if not supplied_anchor or anchor_reset:
+                newest = db.execute("SELECT rowid,id FROM passages ORDER BY rowid DESC LIMIT 1").fetchone()
+                anchor_rowid = newest["rowid"]
+                anchor = f"{anchor_rowid}:{newest['id']}"
+                if anchor_reset:
+                    page = 1
+            match = f"""FROM passages p WHERE p.history_plate_key=? AND p.rowid<=?
+                         AND NOT {ignored_sql('p.history_plate_key')}"""
+            args = (selected["plate_key"], anchor_rowid)
+            available = db.execute("SELECT count(*) " + match, args).fetchone()[0]
+            total = available if all_history else min(100, available)
+            pages = max(1, (total + 24) // 25)
+            page = max(1, min(page, pages))
+            offset = (page - 1) * 25
+            limit = min(25, total - offset)
+            records = db.execute("SELECT p.* " + match + " ORDER BY p.first_ms DESC,p.id DESC LIMIT ? OFFSET ?",
+                                 (*args, limit, offset)).fetchall()
+            rows = [{**self._summary(db, row), "selected": row["id"] == passage_id} for row in records]
+            selected_page = None
+            if not selected["ignored"] and selected["arrival_rowid"] <= anchor_rowid:
+                ahead = db.execute("SELECT count(*) " + match +
+                                   " AND (p.first_ms>? OR (p.first_ms=? AND p.id>?))",
+                                   (*args, selected["first_ms"], selected["first_ms"], passage_id)).fetchone()[0]
+                if ahead < total:
+                    selected_page = ahead // 25 + 1
+            return {"rows": rows, "total": total, "available": available,
+                    "page": page, "pages": pages, "all_history": all_history,
+                    "anchor": anchor, "anchor_reset": anchor_reset,
+                    "plate": selected["plate"], "plate_key": selected["plate_key"],
+                    "selected_detail": selected_detail,
+                    "selected_in_history": selected_page is not None, "selected_page": selected_page}
 
     def image_path(self, image_id: str) -> Path | None:
         with closing(self.connect()) as db:
@@ -1132,6 +1324,14 @@ class Store:
                 return None
         path = self.images / f"{image_id}.jpg"
         return path if path.is_file() else None
+
+    def image_is_ignored(self, image_id: str) -> bool:
+        """Allow the caller to apply its Admin-only gate to ignored evidence."""
+        with closing(self.connect()) as db:
+            row = db.execute(f"""SELECT {ignored_sql('p.history_plate_key')} AS ignored
+                                  FROM images i JOIN packets packet ON packet.id=i.packet_id
+                                  JOIN passages p ON p.id=packet.passage_id WHERE i.id=?""", (image_id,)).fetchone()
+            return bool(row and row["ignored"])
 
     def image_paths(self, image_ids) -> dict[str, Path]:
         """Authorise a bounded export's image IDs using one database connection.

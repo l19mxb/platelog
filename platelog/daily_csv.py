@@ -16,16 +16,17 @@ from .diagnostics import record_event
 from .directory import STATUS_LABELS
 
 
-DEFAULT_SCHEDULE = {"enabled": False, "run_time": "00:05", "folder": ""}
-HEADERS = ("Plate", "Capture time", "Camera", "Direction", "Make", "Model", "Colour",
-           "Event count", "Photo count", "Passage ID", "Site status", "Status at read", "Name", "PSF #")
+DEFAULT_SCHEDULE = {"enabled": False, "run_time": "00:05", "folder": "", "include_ignored": False}
+HEADERS = ("Plate", "Device capture time", "Server received time", "Camera", "Direction", "Make", "Model", "Colour",
+           "Event count", "Photo count", "Passage ID", "Site status", "Status at read", "Name", "PSF #",
+           "Ignored", "Ignore reason")
 _export_lock = Lock()
 _folder_check_lock = Lock()
 
 
 def report_schedule(store: Store) -> dict:
     saved = store.setting("daily_csv_schedule")
-    return json.loads(saved) if saved else DEFAULT_SCHEDULE.copy()
+    return {**DEFAULT_SCHEDULE, **json.loads(saved)} if saved else DEFAULT_SCHEDULE.copy()
 
 
 def report_folder(value: str) -> Path:
@@ -89,7 +90,7 @@ def csv_text(value: str | None) -> str:
     return text
 
 
-def write_report(store: Store, target: Path, start: datetime, end: datetime) -> int:
+def write_report(store: Store, target: Path, start: datetime, end: datetime, *, include_ignored: bool = False) -> int:
     start_ms = int(start.timestamp() * 1000)
     end_ms = int(end.timestamp() * 1000)
     count = 0
@@ -100,15 +101,18 @@ def write_report(store: Store, target: Path, start: datetime, end: datetime) -> 
             temporary = Path(output.name)
             writer = csv.writer(output)
             writer.writerow(HEADERS)
-            with closing(store.report_passages(start_ms, end_ms)) as passages:
+            with closing(store.report_passages(start_ms, end_ms, include_ignored=include_ignored)) as passages:
                 for row in passages:
                     captured = datetime.fromtimestamp(row["capture_ms"] / 1000, start.tzinfo)
-                    writer.writerow((csv_text(row["plate"]), captured.isoformat(timespec="milliseconds"),
+                    received = datetime.fromtimestamp(row["server_received_ms"] / 1000, start.tzinfo)
+                    writer.writerow((csv_text(row["plate"]), captured.isoformat(timespec="seconds"),
+                                     received.isoformat(timespec="seconds"),
                                      csv_text(row["camera"]), row["direction"], csv_text(row["make"]),
                                      csv_text(row["model"]), csv_text(row["colour"]), row["packets"],
                                      row["images"], row["id"], STATUS_LABELS.get(row.get("site_status"), "Site Unregistered"),
                                      STATUS_LABELS.get(row.get("site_status_at_read"), "Unknown"),
-                                     csv_text(row.get("cardholder_name")), csv_text(row.get("psf_number"))))
+                                     csv_text(row.get("cardholder_name")), csv_text(row.get("psf_number")),
+                                     "Yes" if row.get("ignored") else "No", csv_text(row.get("ignored_reason"))))
                     count += 1
             output.flush()
             os.fsync(output.fileno())
@@ -156,7 +160,7 @@ def _export_due_report(store: Store, display_zone: timezone | ZoneInfo, now: dat
         else:
             start = datetime.combine(day, time.min, zone)
             end = datetime.combine(current.date(), time.min, zone)
-            count = write_report(store, target, start, end)
+            count = write_report(store, target, start, end, include_ignored=schedule["include_ignored"] is True)
             unit = "passage" if count == 1 else "passages"
             status.update(result="written", message=f"Wrote {count:,} {unit}.")
     except FileExistsError:

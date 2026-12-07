@@ -13,7 +13,7 @@ from .email_alerts import DEFAULT_SUBJECT, SECURITY_LABELS, SMTP_SECRET_PREFIX
 from .tester import TESTER_CAMERA
 
 SITE_TRIGGERS = ALARM_TRIGGERS
-RESULTS = {"registered": "Site Registered", "unregistered": "Site Unregistered", "offboarded": "Offboarded User", "held": "Held", "logged": "Would send",
+RESULTS = {"registered": "Site Registered", "unregistered": "Site Unregistered", "offboarded": "Offboarded User", "held": "Held", "ignored": "Ignored", "logged": "Would send",
            "dispatching": "Unconfirmed", "accepted": "Accepted", "failed": "Failed", "unconfirmed": "Unconfirmed", "partial": "Partial"}
 
 

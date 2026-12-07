@@ -37,7 +37,7 @@ EVENTS = {"service.launch", "service.ready", "service.stopped", "service.failed"
           "registration.refresh_failed", "registration.import_completed", "registration.import_failed", "alarm.delivery",
           "alarm.failed", "smtp.test", "admin.folder_test", "support.download", "excel.completed"}
 OUTCOMES = {"accepted", "partial", "failed", "unconfirmed", "logged", "held", "pending", "dispatching",
-            "registered", "unregistered", "offboarded", "off", "written", "exists", "error", "success"}
+            "registered", "unregistered", "offboarded", "ignored", "off", "written", "exists", "error", "success"}
 ENUM_FIELDS = {"outcome": OUTCOMES, "channel": {"vapix", "smtp", "both"},
                "security": {"none", "starttls", "tls"}, "mode": {"preview", "pilot", "simulation"},
                "route": {"admin", "camera", "photo", "excel", "plate_log", "health", "other"},
@@ -319,6 +319,7 @@ def _read_events(directory: Path, days: str, now_ms: int) -> tuple[list[dict], d
 def _activity_code(text: str) -> str:
     for prefix, code in (("Camera ", "camera.settings_changed"), ("Registered list", "registration.import"),
                          ("Blacklisted vehicle ", "blacklist.settings_changed"),
+                         ("Ignored registration ", "ignore.settings_changed"),
                          ("Scheduled registered", "registration.refresh"), ("Daily CSV", "csv.job"),
                          ("Administrator password", "admin.password_changed"), ("Manual purge", "retention.manual"),
                          ("Retention", "retention.cleanup"), ("Alarm rule", "alarms.settings_changed"),
@@ -348,7 +349,7 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
             db.execute("BEGIN")
             names = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
             health["database"] = "readable"
-            for table in ("passages", "packets", "images", "registered_plates", "blacklisted_plates", "vehicle_directory"):
+            for table in ("passages", "packets", "images", "registered_plates", "blacklisted_plates", "ignored_plates", "vehicle_directory"):
                 if table in names:
                     health["counts"][table] = db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
             if "vehicle_directory" in names:
@@ -389,6 +390,8 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
                 clock = value.get("run_time") if isinstance(value, dict) else None
                 if isinstance(clock, str) and re.fullmatch(r"[0-2][0-9]:[0-5][0-9]", clock):
                     config[name]["run_time"] = clock
+                if name == "daily_csv_schedule" and isinstance(value, dict):
+                    config[name]["include_ignored"] = value.get("include_ignored") is True
             smtp = saved.get("smtp_settings", {})
             if isinstance(smtp, dict):
                 config["smtp"] = {"host_configured": bool(smtp.get("host")), "sender_configured": bool(smtp.get("sender")),

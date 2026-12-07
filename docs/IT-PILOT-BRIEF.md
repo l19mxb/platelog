@@ -37,6 +37,10 @@ The PowerShell setup wizard defaults to **Local Service**. IT configures the sup
 
 The compact page groups clock, last read and Sign out in the header. Vehicle activity shows 24-hour passage counts for Site Registered, Site Unregistered, Offboarded and Blacklisted, plus Total. The three site statuses sum to Total; Blacklisted overlaps them. Repeat visits count again. Counts use the selected Camera and current directory/enabled blacklist. The line graph collapses while heading counters stay visible. Two sound controls provide separate mute choices; blacklist sound remains Admin-only. Open **Export Excel** beside **Columns**, then **Download Excel**; photos start unticked.
 
+Click a registration or photo to see **Vehicle history**: the latest 100 matching passages, 25 per page, with thumbnails, capture time, camera and status at read. **View all history** shows all retained exact-registration matches on the same detail page. New passages do not shift open history pages; OCR corrections and retention can change results.
+
+**Admin → Ignored registrations** hides exact normalised matches across all cameras and suppresses ordinary alerts; blacklist entries take priority. Evidence remains under normal retention, Last read received still advances, and CSV imports do not change the list. **Include ignored reads** is off by default in Excel and daily CSV; exported rows carry the ignored flag and reason. Reports distinguish earliest **Device capture time** from the first inserted packet's **Server received time**, to seconds with UTC offsets. Synchronise cameras and server to the approved NTP source.
+
 ## Evidence available
 
 | Check | Result and boundary |
