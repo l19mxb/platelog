@@ -33,6 +33,10 @@ Use an **IT-managed certificate** and internal DNS. The generated fallback needs
 
 The PowerShell setup wizard defaults to **Local Service**. IT configures the supervisor/startup task, permissions and firewall; setup does not register a service or task. [Server/workstation commands](../IT-COMMANDS.md) · [Certificate steps](CERTIFICATES.md)
 
+## Operator controls
+
+The compact page groups clock, last read and Sign out in the header. Vehicle activity shows 24-hour passage counts for Site Registered, Site Unregistered, Offboarded and Blacklisted, plus Total. The three site statuses sum to Total; Blacklisted overlaps them. Repeat visits count again. Counts use the selected Camera and current directory/enabled blacklist. The line graph collapses while heading counters stay visible. Two sound controls provide separate mute choices; blacklist sound remains Admin-only. Open **Export Excel** beside **Columns**, then **Download Excel**; photos start unticked.
+
 ## Evidence available
 
 | Check | Result and boundary |
@@ -47,7 +51,7 @@ The PowerShell setup wizard defaults to **Local Service**. IT configures the sup
 
 The historical 1 December `d26d2c1` load test predates Name/PSF. Test the current build on IT's VM. It used **360,000 passages / 1.08 million packets** for **94 seconds** on a laptop. It excludes browser/photo downloads, LAN/TLS, rapid typing and maintenance jobs. It is a short synthetic sample. [Method and limits](PERFORMANCE.md)
 
-**Measured 10,000-passage export:** **1.55 s** without photos; **68.95 s** with 10,000 photos in a ZIP of two workbooks. One trusted HTTPS run, including server generation, TLS, LAN and download write; validation and native Excel opening excluded. [Method and limits](validation/windows-server-export-2026-12-07.json).
+**Measured 10,000-passage export on revision `9c1b343`:** **1.55 s** without photos; **68.95 s** with 10,000 photos in a ZIP of two workbooks. One trusted HTTPS run, including server generation, TLS, LAN and download write; validation and native Excel opening excluded. [Method and limits](validation/windows-server-export-2026-12-07.json).
 
 ## Agree before live use
 

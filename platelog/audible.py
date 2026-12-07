@@ -13,17 +13,22 @@ def effective_settings(saved: dict | None) -> dict[str, bool]:
     return {key: saved[key] if type(saved.get(key)) is bool else default
             for key, default in DEFAULT_SETTINGS.items()}
 
-REGISTER_CONTROL = """<section id="register-audio" class="register-audio" aria-label="Vehicle sounds">
+REGISTER_CONTROL = """<section id="register-audio" class="register-audio" aria-label="Vehicle sounds">""" + help_tip(
+    "operator-sounds", "Vehicle sounds",
+    "Each browser tab remembers Site Registered and Site Unregistered mute choices separately. "
+    "Use Resume sound when your browser requires a click. Sounds play only while this tab is visible. "
+    "Offboarded Users use the Site Unregistered sound. Blacklist sound is Admin only and has no operator mute."
+) + """
     <div class="audio-channel" data-audio-channel="registered" data-state="checking">
-        <div><strong>Site Registered vehicles</strong><span data-audio-kind-status role="status">Checking...</span></div>
+        <div><strong title="Site Registered vehicles">Site Registered</strong><span data-audio-kind-status role="status">Checking...</span></div>
         <button type="button" data-audio-toggle="registered" aria-label="Mute Site Registered vehicles" aria-pressed="true" disabled>Mute</button></div>
     <div class="audio-channel" data-audio-channel="unregistered" data-state="checking">
-        <div><strong>Site Unregistered vehicles</strong><span data-audio-kind-status role="status">Checking...</span></div>
+        <div><strong title="Site Unregistered vehicles">Site Unregistered</strong><span data-audio-kind-status role="status">Checking...</span></div>
         <button type="button" data-audio-toggle="unregistered" aria-label="Mute Site Unregistered vehicles" aria-pressed="true" disabled>Mute</button></div>
-    <div class="audio-channel audio-blacklist" data-audio-channel="blacklisted" data-state="checking">
-        <div><strong>Blacklisted vehicles</strong><span data-audio-kind-status role="status">Checking...</span></div>
-        <span class="audio-admin-only">Admin only · no operator mute</span></div>
-    <p class="audio-note" data-audio-preference-note>Mute choices are remembered for this browser tab.</p>
+    <div class="audio-channel audio-blacklist" data-audio-channel="blacklisted" data-state="checking" hidden aria-hidden="true">
+        <div><strong title="Blacklisted vehicles">Blacklist</strong><span data-audio-kind-status role="status">Checking...</span></div>
+        <span class="audio-admin-only" title="Only Admin can disable blacklist sound; operators cannot mute it.">Admin only</span></div>
+    <p class="audio-note" data-audio-preference-note hidden>Mute choices are remembered for this browser tab.</p>
     <button type="button" class="audio-resume" data-resume-audio hidden>Resume sound</button>
     <span class="audio-feedback" data-audio-status role="status">Checking sound settings.</span></section>"""
 
@@ -211,6 +216,7 @@ JS = """
         resume.disabled = connection !== 'ready';
         preferenceNote.textContent = storageAvailable ? 'Mute choices are remembered for this browser tab.' :
             'Browser storage is unavailable; mute choices cannot survive refresh.';
+        preferenceNote.hidden = storageAvailable;
     }
 
     function reset() {

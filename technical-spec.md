@@ -8,6 +8,12 @@ The design sections below retain proposals for later work, including individual 
 
 For the implemented native pilot, see the [system architecture diagram and connection table](docs/ARCHITECTURE.md).
 
+## Implemented operator dashboard
+
+The compact header groups the clock, last received read and Sign out. Two visible sound cards retain independent per-tab Site Registered/Site Unregistered mute choices; Offboarded uses the unregistered channel. Contextual help explains Resume sound and visible-tab requirements. Blacklist audio remains Admin-controlled and active according to its saved settings, without an operator sound card or mute.
+
+The Vehicle activity heading shows Total, Site Registered, Site Unregistered, Offboarded and Blacklisted passage counts for the rolling 24-hour window. Repeat visits are separate passages; duplicate packets and OCR updates do not add passages. Counts use passage first capture time, the latest effective OCR and the current directory/enabled blacklist in one SQL snapshot. The three site status counts sum to Total; Blacklisted overlaps them. The selected Camera applies, while table plate, site status and Timed search filters do not. Heading counters keep polling while collapsed; the graph retains its 96 fifteen-minute bins.
+
 ## Implemented Timed search
 
 The collapsible **Timed search** panel defaults closed and remembers open/closed state in browser local storage. Its heading retains the selected period; closing it does not disable its submitted filters. Invalid inputs reopen it for correction. The shared server-side time-range resolver applies to rows, pagination and Excel. All retained data is the default. Presets span 15 minutes, 1/6/24 hours and 7/30 days; arbitrary relative ranges accept 1–3650 minutes/hours/days. Relative days are rolling 24-hour periods. Today and Yesterday use actual site-local calendar boundaries, including 23/25-hour daylight-saving days. Custom bounds retain the inclusive To minute and reject nonexistent local times. Existing absolute search URLs remain valid.
@@ -16,7 +22,7 @@ Page-one live polls resolve relative bounds from the server clock. Later-page li
 
 ## Implemented Excel exports
 
-The log has one **Export Excel** action with an **Include vehicle photos** checkbox, off by default. Export selection uses the current row filters and time anchor across all pages. A single SQL selection snapshot is bounded to 10,000 passages for the entire operation. Every workbook retains the original filter context, its part number, total part count and the selected passage total.
+The log has a separate **Export Excel** disclosure beside **Columns**, an **Include vehicle photos** checkbox off by default, and a **Download Excel** button. Export controls remain associated with the current search form, while submitting Search or pressing Enter in a search field does not initiate an export. Export selection uses the current row filters and time anchor across all pages. A single SQL selection snapshot is bounded to 10,000 passages for the entire operation. Every workbook retains the original filter context, its part number, total part count and the selected passage total.
 
 Photo paths are authorised in batches through the database. Two JPEG preparation workers with a four-item buffer preserve input order and bound concurrent image work. Thumbnails are prepared once for an export, then reused by the workbook writer. There is no persistent thumbnail cache or new image-retention store. Missing, expired, corrupt or concurrently removed source photos retain the appropriate image labels; their passages stay in the report.
 

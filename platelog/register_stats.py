@@ -16,12 +16,13 @@ def render_stats(store: Store, end_ms: int, camera: str, zone: timezone | ZoneIn
     start_ms = end_ms - DAY_MS
     rows = store.passage_activity(start_ms, end_ms, camera)
     bins = [0] * BIN_COUNT
-    unregistered = set()
+    counts = {"registered": 0, "unregistered": 0, "offboarded": 0}
+    blacklisted = 0
     for row in rows:
-        capture_ms, plate = row["first_ms"], row["plate_key"]
+        capture_ms = row["first_ms"]
         bins[(capture_ms - start_ms) // BIN_MS] += 1
-        if row["site_status"] == "unregistered":
-            unregistered.add(plate)
+        counts[row["site_status"]] += 1
+        blacklisted += int(row["blacklisted"])
 
     def local(value: int) -> datetime:
         return datetime.fromtimestamp(value / 1_000, zone)
@@ -40,8 +41,11 @@ def render_stats(store: Store, end_ms: int, camera: str, zone: timezone | ZoneIn
     ticks = [local(start_ms + offset * HOUR_MS).strftime("%H:%M") for offset in (0, 6, 12, 18)]
     time_labels = "".join(f"<span>{value}</span>" for value in (*ticks, "Now"))
     return f'''<dl class="stats-metrics">
-        <div><dt>Total vehicle passes</dt><dd data-total>{len(rows):,}</dd></div>
-        <div><dt title="Distinct plates absent from the current site registration list">Site Unregistered vehicles</dt><dd data-unregistered>{len(unregistered):,}</dd></div>
+        <div><dt title="All vehicle passes in the last 24 hours; repeat visits count separately">Total vehicle passes</dt><dd data-total>{len(rows):,}</dd></div>
+        <div><dt title="Passes matching the current site registration list; repeat visits count separately">Site Registered</dt><dd data-registered>{counts["registered"]:,}</dd></div>
+        <div><dt title="Passes absent from the current site registration list; Offboarded passes are counted separately">Site Unregistered</dt><dd data-unregistered>{counts["unregistered"]:,}</dd></div>
+        <div><dt title="Passes matching currently offboarded users in the site registration list">Offboarded</dt><dd data-offboarded>{counts["offboarded"]:,}</dd></div>
+        <div><dt title="Passes matching an enabled blacklist entry; also included in their site status count">Blacklisted</dt><dd data-blacklisted>{blacklisted:,}</dd></div>
         </dl>
         <div class="stats-chart"><div class="stats-y" aria-hidden="true"><span>{peak:,}</span><span>0</span></div>
         <svg viewBox="0 0 960 60" preserveAspectRatio="none" role="img"

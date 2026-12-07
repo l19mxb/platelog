@@ -109,7 +109,11 @@ Use **Admin → Access & security → Change administrator password**. For a ser
 
 On **Plate log**, expand **Timed search**: a relative preset, **Last…** with minutes/hours/days, **Today/Yesterday**, or larger **Custom dates** fields. **All retained data** is the default. The panel starts collapsed, shows the selected period in its heading, and remembers your open/closed choice in this browser. Closing it keeps the search applied. Relative searches follow the server clock on page one; later pages keep their time window fixed. **Return to live** resumes it. Custom dates use the site timezone and include the full To minute. Excel uses the displayed window and records its bounds in the summary.
 
-Select **Export Excel**. **Include vehicle photos** starts unticked; photos take longer. The whole export is limited to **10,000 passages**. Photo workbooks split automatically at **5,000 photos or 32 MiB of thumbnails** and download in one ZIP when more than one is needed. Progress and **Cancel export** are available while preparing the report. [Full export safeguards](README.md#open-the-browser-preview)
+Open **Export Excel** beside **Columns**, then select **Download Excel**. Search and export are separate. **Include vehicle photos** starts unticked; photos take longer. The whole export is limited to **10,000 passages**. Photo workbooks split automatically at **5,000 photos or 32 MiB of thumbnails** and download in one ZIP when more than one is needed. Progress and **Cancel export** are available while preparing the report. [Full export safeguards](README.md#open-the-browser-preview)
+
+**Vehicle activity:** the heading shows 24-hour passage counts for Total, Site Registered, Site Unregistered, Offboarded and Blacklisted. Repeat visits count again. The three site statuses add up to Total; Blacklisted overlaps them. Counts use the selected Camera and current directory/enabled blacklist, independently of table search filters. The line graph is collapsible; heading counters keep updating.
+
+**Sounds:** the compact strip has separate Site Registered and Site Unregistered Mute/Unmute controls. Offboarded uses the latter. Use **Resume sound** if prompted. Blacklist sound remains Admin-only, with no operator sound card or mute.
 
 ## Download diagnostics
 

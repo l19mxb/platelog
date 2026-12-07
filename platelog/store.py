@@ -812,11 +812,13 @@ class Store:
             self._audit(db, activity)
 
     def passage_activity(self, start_ms: int, end_ms: int, camera: str) -> list[sqlite3.Row]:
-        """Read one effective plate per passage from the same snapshot as its list match."""
+        """Read each passage's effective plate and current directory/blacklist matches in one snapshot."""
         with closing(self.connect()) as db:
             return db.execute(f"""
                 SELECT p.first_ms, latest.plate_key, r.plate_key IS NOT NULL AS registered,
-                       {status_sql('latest')} AS site_status
+                       {status_sql('latest')} AS site_status,
+                       EXISTS(SELECT 1 FROM blacklisted_plates b
+                              WHERE b.plate_key=latest.plate_key AND b.enabled=1) AS blacklisted
                 FROM passages p
                 JOIN packets latest ON latest.rowid=(
                     SELECT rowid FROM packets WHERE passage_id=p.id ORDER BY {PACKET_ORDER} LIMIT 1

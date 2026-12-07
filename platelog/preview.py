@@ -203,6 +203,85 @@ input[type="datetime-local"] { font-size: .9rem; }
 .export-progress { margin: 8px 0 16px; }
 .export-progress progress { display: block; width: min(100%, 32rem); margin-top: 6px; }
 .export-progress [hidden] { display: none; }
+.plate-log-page main { padding-top: 16px; }
+.plate-log-page header { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; gap: 12px 24px; align-items: center; margin-bottom: 12px; }
+.plate-log-page .header-top { display: contents; }
+.plate-log-page .header-top > div:first-child { grid-column: 1; grid-row: 1; }
+.plate-log-page h1 { font-size: 1.65rem; }
+.plate-log-page header p { font-size: .75rem; }
+.plate-log-page .tabs { grid-column: 2; grid-row: 1; margin: 0; border: 0; justify-self: start; }
+.plate-log-page .tabs .creator-tooltip { left: auto; right: 0; }
+.plate-log-page .register-clock { grid-column: 3; grid-row: 1; font-size: .75rem; }
+.plate-log-page .register-signout { grid-column: 4; grid-row: 1; margin: 0; }
+.plate-log-page .register-audio { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 12px; }
+.plate-log-page .audio-channel { flex: 1 1 15rem; padding: 6px 10px; gap: 8px; min-width: 0; min-height: 44px; }
+.plate-log-page .audio-channel strong { font-size: .8125rem; }
+.plate-log-page .audio-channel [data-audio-kind-status] { font-size: .75rem; }
+.plate-log-page .audio-channel button { min-width: 64px; min-height: 44px; padding: 6px 10px; }
+.plate-log-page .audio-admin-only { font-size: .75rem; }
+.plate-log-page .audio-resume { min-height: 44px; }
+.plate-log-page .audio-feedback, .plate-log-page .audio-note { flex: 1 1 100%; font-size: .75rem; }
+.plate-log-page .register-audio [hidden] { display: none; }
+.plate-log-page .register-stats { margin-bottom: 12px; padding: 8px 12px; }
+.plate-log-page .register-stats > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; list-style: none; font-size: .875rem; }
+.plate-log-page .register-stats > summary::-webkit-details-marker { display: none; }
+.plate-log-page .register-stats > summary::before { content: '\\25b8'; color: #194b79; }
+.plate-log-page .register-stats[open] > summary::before { content: '\\25be'; }
+.activity-totals { display: inline-flex; flex-wrap: wrap; gap: 6px 8px; margin-left: auto; font-size: .8125rem; font-weight: 400; color: #4b5d70; }
+.activity-count { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid #d3dce5; border-radius: 4px; background: #f4f7fa; white-space: nowrap; }
+.activity-registered { background: #f3faf5; border-color: #bdd7c7; }
+.activity-unregistered { background: #fff3f2; border-color: #e8c4c1; }
+.activity-offboarded { background: #fff8e8; border-color: #e5d4a8; }
+.activity-blacklisted { background: #ffedeb; border-color: #d99d97; }
+.activity-totals b { color: #172638; font-variant-numeric: tabular-nums; }
+.plate-log-page .stats-metrics { display: none; }
+.plate-log-page .stats-chart { margin-top: 10px; }
+.plate-log-page .toolbar { display: block; margin-bottom: 6px; }
+.plate-log-page #register-search { display: grid; grid-template-columns: minmax(12rem,1fr) repeat(2,minmax(10rem,1fr)) auto auto; gap: 8px 12px; align-items: end; margin: 0 0 10px; }
+.plate-log-page #register-search > label { font-size: .8125rem; }
+.plate-log-page #register-search > button, .plate-log-page #register-search > a { min-height: 44px; box-sizing: border-box; }
+.plate-log-page #register-search > button { grid-column: 4; grid-row: 1; }
+.plate-log-page #register-search > a { grid-column: 5; grid-row: 1; }
+.plate-log-page #register-search > a { display: inline-flex; align-items: center; }
+.plate-log-page #register-search .time-filter { grid-column: 1 / -1; grid-row: 2; }
+.plate-log-page #register-search .time-filter > summary { padding: 7px 12px; font-size: .875rem; }
+.plate-log-page #register-search .time-filter > summary span { font-size: .8125rem; }
+.table-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
+.table-toolbar fieldset { min-width: 0; }
+.export-menu { position: relative; margin-left: auto; }
+.export-menu > summary { list-style: none; padding: 10px 14px; border: 1px solid #194b79; border-radius: 5px; background: #194b79; color: white; cursor: pointer; min-height: 44px; box-sizing: border-box; font-size: .875rem; font-weight: 600; }
+.export-menu > summary::-webkit-details-marker { display: none; }
+.export-menu > summary::after { content: ' \\25be'; padding-left: 10px; }
+.export-menu > summary:focus-visible { outline: 3px solid #ac5d00; outline-offset: 2px; }
+.export-menu[open] > summary { background: #123b60; }
+.export-panel { position: absolute; right: 0; top: calc(100% + 6px); width: 21rem; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 16px; z-index: 8; background: white; border: 1px solid #a2b2c2; border-radius: 6px; box-shadow: 0 6px 18px #17263826; }
+.export-panel h3 { margin: 0 0 4px; font-size: 1rem; }
+.export-panel .export-scope { font-size: .8125rem; color: #4b5d70; margin-bottom: 12px; }
+.export-panel label { display: flex; align-items: center; gap: 8px; font-size: .875rem; font-weight: 600; }
+.export-panel .export-help { margin: 6px 0 14px; }
+.export-panel .export-limits { display: flex; gap: 8px; align-items: center; margin: 0 0 14px; font-size: .8125rem; color: #4b5d70; }
+.export-panel .help-tip { left: auto; right: 0; transform: none; max-width: min(18rem,calc(100vw - 64px)); }
+.export-panel button[data-export] { min-height: 44px; width: 100%; }
+.export-progress:has(#export-status:empty):not(:has(progress:not([hidden]))) { display: none; }
+.export-progress:has(#export-status:not(:empty)) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 12px; background: #edf3f9; border-radius: 5px; margin: 8px 0; }
+.export-progress #export-status { flex: 1 1 20rem; font-size: .875rem; }
+.export-progress progress { flex: 1 1 100%; max-width: 32rem; }
+.export-progress [data-cancel-export] { min-height: 44px; }
+.export-progress [data-cancel-export][aria-disabled="true"] { opacity: .65; cursor: wait; }
+#search-status:empty { display: none; }
+@media(max-width: 800px) {
+    .plate-log-page header { grid-template-columns: 1fr auto; gap: 6px 12px; }
+    .plate-log-page .tabs { grid-column: 2; }
+    .plate-log-page .register-clock { grid-column: 1 / -1; grid-row: 2; }
+    .plate-log-page .register-signout { grid-column: 2; grid-row: 2; justify-self: end; }
+    .plate-log-page header:has(.register-signout) .register-clock { grid-column: 1; min-width: 0; }
+    .plate-log-page header:has(.register-signout) .register-clock div { grid-template-columns: max-content minmax(0,1fr); }
+    .plate-log-page #register-search { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .plate-log-page #register-search > label:first-child { grid-column: 1 / -1; }
+    .plate-log-page #register-search .time-filter { grid-row: auto; }
+    .plate-log-page #register-search > button, .plate-log-page #register-search > a { justify-self: start; grid-column: auto; grid-row: auto; }
+    .activity-totals { margin-left: 0; flex: 1 1 100%; padding-left: 20px; gap: 6px 8px; }
+}
 @media(max-width: 600px) {
     #register-search .time-filter-fields > label, #register-search .custom-fields, #register-search .custom-fields label { width: 100%; }
     #register-search #time-range, #register-search .custom-fields input { width: 100%; min-width: 0; }
@@ -341,6 +420,15 @@ if (form) {
     let renderedStats = stats.innerHTML;
     let filtersApplied = true;
 
+    function syncStatsSummary() {
+        for (const kind of ['total', 'registered', 'unregistered', 'offboarded', 'blacklisted']) {
+            const value = stats.querySelector(`[data-${kind}]`);
+            const summary = activity.querySelector(`[data-summary-${kind}]`);
+            if (value && summary) summary.textContent = value.textContent;
+        }
+    }
+    syncStatsSummary();
+
     function syncTimeInputs() {
         const custom = period.value === 'custom';
         const relative = period.value === 'relative';
@@ -374,7 +462,6 @@ if (form) {
     activity.addEventListener('toggle', () => {
         try { localStorage.setItem('platelog.vehicle-activity.v1', activity.open ? 'open' : 'closed'); } catch {}
         if (activity.open) updateStats();
-        else statsPending?.request.abort();
     });
 
     function currentPage() {
@@ -454,7 +541,7 @@ if (form) {
     }
 
     async function updateStats() {
-        if (document.hidden || !activity.open) return;
+        if (document.hidden) return;
         const selected = camera.value;
         if (statsPending?.camera === selected) return;
         statsPending?.request.abort();
@@ -468,6 +555,7 @@ if (form) {
             if (!request.signal.aborted && selected === camera.value && html !== renderedStats) {
                 stats.innerHTML = html;
                 renderedStats = html;
+                syncStatsSummary();
             }
         } catch {} finally {
             if (statsPending?.request === request) statsPending = undefined;
@@ -504,21 +592,37 @@ if (form) {
         relativeTimer = setTimeout(filter, 200);
     });
     form.elements.unit.addEventListener('change', () => { syncTimeInputs(); filter(); });
-    const exportButton = form.querySelector('[data-export]');
+    const exportPanel = document.querySelector('#register-export');
+    const exportButton = exportPanel.querySelector('[data-export]');
     const exportStatus = document.querySelector('#export-status');
     const exportProgress = document.querySelector('#export-progress');
-    const cancelExport = form.querySelector('[data-cancel-export]');
+    const cancelExport = document.querySelector('[data-cancel-export]');
+    document.addEventListener('click', event => {
+        if (!exportPanel.contains(event.target)) exportPanel.open = false;
+    });
+    exportPanel.addEventListener('keydown', event => {
+        if (event.key === 'Escape') {
+            exportPanel.open = false;
+            exportPanel.querySelector('summary').focus();
+        }
+    });
     let exporting;
     let activeExportId;
     let cancellationConfirmed;
+    let cancelling = false;
     cancelExport.addEventListener('click', async () => {
-        if (!exporting) return;
-        cancelExport.disabled = true;
+        const request = exporting;
+        if (!request || cancelling) return;
+        cancelling = true;
+        cancelExport.setAttribute('aria-disabled', 'true');
         try {
             const response = await fetch(`/register/export/cancel/${activeExportId}`, { method: 'POST' });
-            cancellationConfirmed = response.ok || response.status === 404;
+            if (exporting === request) cancellationConfirmed = response.ok || response.status === 404;
         } catch {}
-        finally { exporting?.abort(); cancelExport.disabled = false; }
+        finally {
+            if (exporting === request) { cancelling = false; cancelExport.removeAttribute('aria-disabled'); }
+            request.abort();
+        }
     });
     window.addEventListener('pagehide', () => {
         if (exporting && activeExportId) navigator.sendBeacon(`/register/export/cancel/${activeExportId}`, '');
@@ -531,10 +635,13 @@ if (form) {
         exporting = request;
         activeExportId = id;
         cancellationConfirmed = false;
+        cancelling = false;
+        cancelExport.removeAttribute('aria-disabled');
         const params = new URLSearchParams(new FormData(form));
         for (const [key, value] of [...params]) if (!value.trim()) params.delete(key);
         if (!filtersApplied || pending) params.delete('as_of');
         params.set('export_id', id);
+        exportPanel.open = false;
         exportButton.disabled = true;
         cancelExport.hidden = false;
         exportProgress.hidden = false;
@@ -543,6 +650,7 @@ if (form) {
         let preparing = true;
         let checking = false;
         exportStatus.textContent = 'Preparing export…';
+        cancelExport.focus({ preventScroll: true });
         const poll = async () => {
             if (checking || !preparing || request.signal.aborted) return;
             checking = true;
@@ -594,7 +702,10 @@ if (form) {
                 ? (cancellationConfirmed ? 'Export cancelled.' : 'Download cancelled; server cancellation could not be confirmed.') : error.message;
         } finally {
             preparing = false; clearInterval(timer); exporting = undefined; activeExportId = undefined;
+            const restoreExportFocus = document.activeElement === cancelExport;
+            cancelling = false; cancelExport.removeAttribute('aria-disabled');
             exportButton.disabled = false; cancelExport.hidden = true; exportProgress.hidden = true;
+            if (restoreExportFocus) exportPanel.querySelector('summary').focus({ preventScroll: true });
         }
     }
     for (const input of [camera, registration, form.elements.start, form.elements.end]) input.addEventListener('change', filter);
@@ -923,7 +1034,7 @@ def page(title: str, content: str, *, show_admin: bool = True, header_extra: str
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>{escape(title)} | PlateLog</title><link rel="stylesheet" href="/preview.css"><script defer src="/preview.js"></script>
     <script defer src="/audible.js"></script><script defer src="/admin.js"></script></head>
-    <body{' class="admin-page"' if tab == 'admin' else ''}><main><header><div class="header-top"><div><h1 class="creator-hover">PlateLog<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></h1><p>Vehicle passage log</p></div>{header_extra}</div>
+    <body{' class="admin-page"' if tab == 'admin' else ' class="plate-log-page"' if title == 'Plate log' else ''}><main><header><div class="header-top"><div><h1 class="creator-hover">PlateLog<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></h1><p>Vehicle passage log</p></div>{header_extra}</div>
     <nav class="tabs" aria-label="PlateLog"><a href="/" class="creator-hover"{register_current}>Plate log<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></a>
     {admin_link}</nav></header>{content}</main></body></html>"""
 
@@ -1963,7 +2074,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
 
     def register_sign_out_form(request: Request) -> str:
         if csrf := getattr(request.state, "staff_register_csrf", None):
-            return (f'<form method="post" action="/logout"><input type="hidden" name="csrf" value="{csrf}">'
+            return (f'<form class="register-signout" method="post" action="/logout"><input type="hidden" name="csrf" value="{csrf}">'
                     '<button type="submit">Sign out</button></form>')
         return ""
 
@@ -2149,22 +2260,41 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             <label>Camera <select name="camera">{"".join(options)}</select></label>
             <label>Site registration <select name="registration" title="Matches the current site registration list, as shown beside each vehicle.">{registration_options}</select></label>
             {time_range_controls(filters)}
-            <div class="export-choice"><label><input type="checkbox" name="photos" value="true" aria-describedby="export-help"> Include vehicle photos — increases export time</label>
-            <small class="export-help" id="export-help">Maximum 10,000 passages per export. Large photo exports download as one ZIP containing multiple Excel workbooks, normally two for 10,000 photos. Each workbook allows up to 5,000 photos and 32 MiB of thumbnails.</small></div>
-            <button type="submit">Search</button><button type="submit" formaction="/register/export" data-export>Export Excel</button>
-            <button type="button" data-cancel-export hidden>Cancel export</button>
+            <button type="submit">Search</button>
             <a href="/" data-clear-search>Clear</a></form>'''
         toggles = "".join(f'<label><input type="checkbox" id="show-{key}" data-column-toggle="{key}" checked> {"PSF #" if key == "psf" else key.title()}</label>'
                           for key in ("name", "psf", "history", "camera", *VEHICLE_COLUMNS))
-        toolbar = f'<div class="toolbar">{controls}<fieldset><legend>Columns</legend>{toggles}</fieldset></div>'
+        export_help = help_tip('export-limits', 'Excel export limits',
+            'Exports every matching page using the current search. Maximum 10,000 passages for the whole export. Photo workbooks split at 5,000 images or 32 MiB of thumbnails; normally two workbooks for 10,000 photos. Multiple workbooks download in one ZIP. Missing photos keep their passage rows.')
+        export = f'''<details id="register-export" class="export-menu"><summary>Export Excel</summary>
+            <div class="export-panel"><h3>Export matching results</h3><p class="export-scope">All matching pages · current search filters</p>
+            <label><input type="checkbox" name="photos" value="true" form="register-search" aria-describedby="export-help">Include vehicle photos</label>
+            <small class="export-help" id="export-help">Photos take longer. Split workbooks download together in one ZIP.</small>
+            <p class="export-limits">Up to 10,000 passages {export_help}</p>
+            <button type="submit" form="register-search" formaction="/register/export" data-export>Download Excel</button></div></details>'''
+        toolbar = f'<div class="toolbar">{controls}<div class="table-toolbar"><fieldset><legend>Columns</legend>{toggles}</fieldset>{export}</div></div>'
         activity = render_stats(store, time.time_ns() // 1_000_000, filters.camera, filters.zone)
+        counts = {kind: re.search(rf'data-{kind}>([^<]+)', activity).group(1)
+                  for kind in ('total', 'registered', 'unregistered', 'offboarded', 'blacklisted')}
+        count_badges = ''.join(
+            f'<span class="activity-count activity-{kind}">{label} <b data-summary-{kind}>{counts[kind]}</b></span>'
+            for kind, label in (('total', 'Total passes'), ('registered', 'Site Registered'),
+                                ('unregistered', 'Site Unregistered'), ('offboarded', 'Offboarded'),
+                                ('blacklisted', 'Blacklisted')))
+        count_help = help_tip('activity-counts', '24-hour passage counts',
+            'Passages first captured in the last 24 hours, using the selected camera. Each passage counts once; repeat visits count again. Packets and exact replays do not add passages. '
+            'Site Registered, Site Unregistered and Offboarded use the current imported directory and add up to Total passes. '
+            'Blacklisted uses the current enabled blacklist and overlaps those three categories. '
+            'A blacklisted pass is already included in Total passes. Directory and blacklist changes can reclassify these counts. '
+            'Plate and Timed search filters apply to the table, not these 24-hour counters.')
         stats = f'''<details id="register-activity" class="register-stats" open aria-labelledby="stats-heading">
-            <summary id="stats-heading" title="Show or hide the 24-hour summary. Uses the selected camera; table search filters apply below.">Vehicle activity · Last 24 hours</summary>
+            <summary id="stats-heading" title="Show or hide the 24-hour summary. Uses the selected camera; table search filters apply below.">Vehicle activity · Last 24 hours
+            <span class="activity-totals">{count_badges}{count_help}</span></summary>
             <div id="register-stats-content">{activity}</div></details>'''
-        return register_page(request, "Plate log", register_sign_out_form(request) + REGISTER_CONTROL + stats + toolbar +
-                             '<p id="search-status" role="status"></p><div class="export-progress"><p id="export-status" role="status"></p><progress id="export-progress" aria-label="Export preparation or download progress" hidden></progress></div>' +
+        return register_page(request, "Plate log", REGISTER_CONTROL + stats + toolbar +
+                             '<p id="search-status" role="status"></p><div class="export-progress"><p id="export-status" role="status"></p><button type="button" data-cancel-export hidden>Cancel export</button><progress id="export-progress" aria-label="Export preparation or download progress" hidden></progress></div>' +
                              f'<div id="register-results">{render_results(filters, page)}</div>',
-                             header_extra=clock_header(filters.zone))
+                             header_extra=clock_header(filters.zone) + register_sign_out_form(request))
 
     def pagination(filters: RegisterFilters, page: int, last: int, position: str) -> str:
         if last < 2:

@@ -38,6 +38,92 @@ def workbook(plate_cell: str, *, heading: str = "Plate", extra_headings: str = "
     return buffer.getvalue()
 
 
+class ActivityStatsTests(unittest.TestCase):
+    end = 1_800_000_000_000
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.store = Store(Path(directory.name))
+
+    def import_directory(self, source):
+        imported = parse_plate_import(source, "csv")
+        preview = self.store.registration_import(imported.plates, True, imported=imported)
+        self.store.registration_import(imported.plates, True, preview["revision"], imported=imported)
+
+    def capture(self, plate, counter, at, *, camera="entry", state="new", track=None):
+        event = payload(at, counter, plate, state)
+        event["carID"] = track or str(counter)
+        return self.store.save(camera, parse_event("application/json", json.dumps(event).encode()))
+
+    def assert_counts(self, total, registered, unregistered, offboarded, blacklisted, *, camera=""):
+        rendered = render_stats(self.store, self.end, camera, timezone.utc)
+        for kind, count in zip(("total", "registered", "unregistered", "offboarded", "blacklisted"),
+                               (total, registered, unregistered, offboarded, blacklisted)):
+            self.assertIn(f"data-{kind}>{count:,}</dd>", rendered)
+            self.assertEqual(rendered.count(f"data-{kind}>"), 1)
+        self.assertEqual(rendered.count("</title></rect>"), 96)
+        self.assertIn('class="stats-line"', rendered)
+
+    def test_pass_counts_include_repeats_and_start_boundary_but_exclude_replays_and_end(self):
+        self.import_directory(b"Vehicle,Cardholder Authorised\nACTIVE1,Yes\nFORMER1,No\n")
+        start = self.end - DAY_MS
+        self.capture("OLD123", 1, start - 1)
+        self.capture("ACTIVE1", 2, start)
+        replay = self.capture("ACTIVE1", 2, start)
+        self.assertTrue(replay["duplicate"])
+        self.capture("ACTIVE1", 3, start + 15 * 60_000)
+        self.capture("UNKNOWN1", 4, start + 20 * 60_000)
+        self.capture("FORMER1", 5, start + 21 * 60_000)
+        self.capture("UNKNOWN1", 6, self.end - 1, camera="exit")
+        self.capture("FUTURE1", 7, self.end, camera="exit")
+        self.store.save_blacklist_entry("ACTIVE1", "Synthetic operator instruction.", True)
+        self.assert_counts(5, 2, 2, 1, 2)
+        self.assert_counts(4, 2, 1, 1, 2, camera="entry")
+        self.assert_counts(1, 0, 1, 0, 0, camera="exit")
+        self.assert_counts(0, 0, 0, 0, 0, camera="missing")
+
+    def test_current_directory_and_enabled_blacklist_overlap_use_latest_ocr_per_passage(self):
+        self.import_directory(b"Vehicle,Cardholder Authorised\nACTIVE1,Yes\nFORMER1,No\n")
+        at = self.end - HOUR_MS
+        original = self.capture("WRONG1", 1, at, track="one")
+        corrected = self.capture("ACTIVE1", 2, at + 10, state="update", track="one")
+        delayed = self.capture("WRONG2", 3, at + 5, state="update", track="one")
+        self.assertEqual(original["passage_id"], corrected["passage_id"])
+        self.assertEqual(original["passage_id"], delayed["passage_id"])
+        self.capture("FORMER1", 4, at + 100)
+        self.capture("UNKNOWN1", 5, at + 200)
+        entries = {}
+        for plate in ("ACTIVE1", "FORMER1", "UNKNOWN1", "WRONG1", "WRONG2"):
+            identity = self.store.save_blacklist_entry(plate, "Synthetic operator instruction.", True)
+            entries[plate] = next(row for row in self.store.blacklist_entries() if row["id"] == identity)
+        activity = self.store.passage_activity(self.end - DAY_MS, self.end, "")
+        self.assertEqual({row["plate_key"] for row in activity}, {"active1", "former1", "unknown1"})
+        self.assertTrue(all(row["blacklisted"] for row in activity))
+        self.assert_counts(3, 1, 1, 1, 3)
+        active = entries["ACTIVE1"]
+        self.store.change_blacklist_entry(active["id"], active["revision"], "disable")
+        self.assert_counts(3, 1, 1, 1, 2)
+        self.import_directory(b"Vehicle,Cardholder Authorised\nACTIVE1,No\nFORMER1,No\nUNKNOWN1,Yes\n")
+        self.assert_counts(3, 1, 0, 2, 2)
+        rows, _, _ = self.store.passage_page("", "", 1, 50)
+        activity_by_plate = {row["plate_key"]: row for row in self.store.passage_activity(self.end - DAY_MS, self.end, "")}
+        for row in rows:
+            current = activity_by_plate[row["plate"].casefold()]
+            self.assertEqual(current["site_status"], row["site_status"])
+            self.assertEqual(bool(current["blacklisted"]), row["blacklisted"])
+        unknown = entries["UNKNOWN1"]
+        self.store.change_blacklist_entry(unknown["id"], unknown["revision"], "remove")
+        self.assert_counts(3, 1, 0, 2, 1)
+
+    def test_empty_activity_and_empty_directory_are_distinct(self):
+        self.assert_counts(0, 0, 0, 0, 0)
+        self.capture("UNKNOWN1", 1, self.end - 1)
+        self.assert_counts(1, 0, 1, 0, 0)
+        self.store.save_blacklist_entry("UNKNOWN1", "Synthetic operator instruction.", True)
+        self.assert_counts(1, 0, 1, 0, 1)
+
+
 class RegistrationTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -80,7 +166,10 @@ class RegistrationTests(unittest.TestCase):
         self.store.registration_import({"abc123": "ABC-123"}, False, preview["revision"])
         rendered = render_stats(self.store, end, "", timezone.utc)
         self.assertIn("data-total>4", rendered)
-        self.assertIn("data-unregistered>1", rendered)
+        self.assertIn("data-registered>2", rendered)
+        self.assertIn("data-unregistered>2", rendered)
+        self.assertIn("data-offboarded>0", rendered)
+        self.assertIn("data-blacklisted>0", rendered)
         self.assertNotIn("data-unique", rendered)
         self.assertNotIn("data-busiest", rendered)
         self.assertIn('class="stats-line"', rendered)
@@ -88,8 +177,8 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(rendered.count(" · 1 pass</title>"), 4)
         self.assertIn("data-total>1", render_stats(self.store, end, "exit", timezone.utc))
         empty = render_stats(self.store, end, "missing", timezone.utc)
-        self.assertIn("data-total>0", empty)
-        self.assertIn("data-unregistered>0", empty)
+        for kind in ("total", "registered", "unregistered", "offboarded", "blacklisted"):
+            self.assertIn(f"data-{kind}>0", empty)
         self.assertEqual(empty.count(" · 0 passes</title>"), 96)
         rows, _, _ = self.store.passage_page("", "entry", 1, 10, start_ms=end - DAY_MS, end_ms=end)
         self.assertEqual([(row["plate"], row["registered"]) for row in rows],
@@ -276,7 +365,10 @@ class RegistrationTests(unittest.TestCase):
                          {"L19MXB": True, "ABC123": True, "NO123": False, "BADPLATE": False})
         rendered = render_stats(self.store, end, "", timezone.utc)
         self.assertIn("data-total>4", rendered)
+        self.assertIn("data-registered>2", rendered)
         self.assertIn("data-unregistered>1", rendered)
+        self.assertIn("data-offboarded>1", rendered)
+        self.assertIn("data-blacklisted>0", rendered)
 
     def test_scheduled_cardholder_refresh_saves_review_and_keeps_good_list_on_error(self):
         source = self.store.database.with_name("cardholders.csv")
