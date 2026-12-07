@@ -1,0 +1,75 @@
+{
+  "release_date": "2026-12-07",
+  "evidence_assembled_utc": "2026-12-07T20:16:20+00:00",
+  "result": "Passed",
+  "application_commit": "29ea900c2512cba0097100cd7d318b4fb8b1bd6a",
+  "tested_archive_sha256": "b6268d5bae18b4a42f7d2c43419e5e07176472c79a95f56bef6017164569a11c",
+  "tested_archive_bytes": 17762291,
+  "packaged_windows_tests": 296,
+  "packaged_tests_seconds": 168.482,
+  "python": "3.15.2",
+  "sqlite": "3.53.4",
+  "guest": "Windows Server 2025 Standard Evaluation",
+  "change": "Vehicle history, exact ignored registrations, and explicit device capture/server receipt timestamps.",
+  "local_validation": {
+    "full_suite_tests": 296,
+    "full_suite_seconds": 159.201,
+    "scope": "The full local run preceded the final invalid-anchor HTTP 404 consistency fix.",
+    "final_targeted_route_tests": 4,
+    "final_targeted_route_seconds": 7.25,
+    "final_targeted_scope": "Four vehicle-history route tests passed after that final fix. The exact Windows ZIP then ran all 296 tests from the final source commit."
+  },
+  "checks": [
+    "Passage details show the latest 100 exact canonical latest-OCR matches, 25 per page, newest first; View all history retains pagination on the same detail page.",
+    "History shows bounded JPEG thumbnails, capture time, camera, recorded status at read and Selected pass; unknown legacy status remains unknown.",
+    "Validated rowid/UUID anchors exclude new insertions; OCR corrections and retention may change existing results, with a reset notice when the anchor expires.",
+    "Ignored registrations have Admin-only add/edit/enable/disable/remove, revision protection and confirmation; CSV imports remain independent.",
+    "Ignored reads remain stored under normal retention but are excluded from the viewer, counters and previous-pass history and suppress ordinary audio/VAPIX/SMTP; enabled blacklist matches take priority.",
+    "Manual Excel and daily CSV exclude ignored reads by default; explicit opt-in includes an ignored flag and escaped reason.",
+    "Reports distinguish earliest device capture from the stored receipt of the first inserted packet, to ISO seconds with offsets; database milliseconds remain unchanged.",
+    "First inserted receipt is not selected by minimum clock value, is not NIC arrival and need not come from the earliest-capture packet.",
+    "Existing application, import, alarms, authentication, retention, export and diagnostics regressions passed in the exact offline Windows ZIP."
+  ],
+  "browser_validation": {
+    "result": "Passed",
+    "environment": "Local loopback synthetic fixture",
+    "synthetic_only": true,
+    "unexpected_console_entries": 0,
+    "desktop_history_rows": 25,
+    "view_all_final_page_rows": 5,
+    "narrow_width": 390,
+    "outer_overflow": false,
+    "loaded_thumbnail_errors": 0,
+    "selected_pass_marker": true,
+    "ignored_admin_list": true,
+    "ignored_excluded_from_viewer": true,
+    "photos_and_ignored_export_options_default_off": true,
+    "screenshots_sha256": {
+      "vehicle-history.jpg": "2c09ccdbf7589d5307fd8fd2719836087b2785a6f6f4914bb85e4eee197ca6a2",
+      "admin-ignored.jpg": "e987db357706c83001d8cb5a161645f0f5f2d3e797a891cf4e13ace95d04be28",
+      "export-controls.jpg": "9974fbdbf7b3f26d2624567ec771428ff04b7679b4592ed32651eedb0d12e406"
+    },
+    "scope": "Rendered history, pagination, selected marker, thumbnail loading, Admin layout, capture header and export defaults. Not a performance or physical-device acceptance test."
+  },
+  "deployment": {
+    "staff_https": "TLSv1.3",
+    "camera_https": "TLSv1.3",
+    "default_trust_and_hostname_validation": true,
+    "certificate_unchanged": true,
+    "guest_default_routes": 0,
+    "service_identity": "Local Service",
+    "existing_data_and_settings_preserved": true,
+    "installed_source_matches_tested_build": true,
+    "schema_change": "Additive ignored registrations table; original data and settings retained.",
+    "runtime_or_dependency_changes": false,
+    "saved_rule_changed": false,
+    "real_camera_relay_or_email_actions": 0,
+    "tester_left_running": true
+  },
+  "prior_benchmark": {
+    "application_commit": "9c1b343069b8a2e185654e95d7e9666eaef27618",
+    "receipt": "windows-server-export-2026-12-07.json",
+    "scope": "Earlier fixed 10,000-passage/photo selection; no new benchmark or speedup claim for this release."
+  },
+  "security_scope": "Functional follow-up. The 3 December internal SOC 2 readiness review and open site/runtime gates retain their original scope; no new full assessment, certification or production approval."
+}

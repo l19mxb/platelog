@@ -45,7 +45,8 @@ Click a registration or photo to see **Vehicle history**: the latest 100 matchin
 
 | Check | Result and boundary |
 | --- | --- |
-| Offline Windows Server package | **247 packaged tests passed**, revision `b037d65`, including compact controls, five 24-hour passage counters and separate export. [Receipt](validation/windows-server-compact-controls-2026-12-07.json) |
+| Offline Windows Server package | **296 packaged tests passed**, revision `29ea900`, including vehicle history, ignored registrations and capture/receipt timestamps. [Receipt](validation/windows-server-history-ignore-2026-12-07.json) |
+| Prior compact-controls package | **247 packaged tests passed**, revision `b037d65`, including compact controls, five 24-hour passage counters and separate export. [Receipt](validation/windows-server-compact-controls-2026-12-07.json) |
 | Internal security review | **53 synthetic assertions passed** on 3 December; open site/runtime gates remain. [Receipt](validation/windows-server-security-review-2026-12-03.json) |
 | Ten monitoring desks | **0.37 s** median live-row response. |
 | Eight monitoring, two searching | **0.38 s** live rows; **3.17 s** full-plate searches. |
