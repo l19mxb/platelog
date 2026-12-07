@@ -177,9 +177,14 @@ input[type="datetime-local"] { font-size: .9rem; }
 #register-search > label { flex: 1 1 12rem; min-width: 0; }
 #register-search > label input, #register-search > label select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; }
 #register-search input[name="plate"] { width: 100%; }
-#register-search .time-filter { flex: 1 1 100%; display: flex; align-items: end; gap: 12px 18px;
-    padding: 12px 14px; background: white; border-color: #b4c1ce; min-width: 0; }
-#register-search .time-filter legend { font-size: 1rem; font-weight: 650; }
+#register-search .time-filter { flex: 1 1 100%; background: white; border: 1px solid #b4c1ce;
+    border-radius: 5px; min-width: 0; }
+#register-search .time-filter > summary { padding: 12px 14px; cursor: pointer; font-size: 1rem;
+    font-weight: 650; overflow-wrap: anywhere; }
+#register-search .time-filter > summary span { color: #4b5d70; font-size: .9rem; font-weight: 400; }
+#register-search .time-filter[open] > summary { border-bottom: 1px solid #d3dce5; }
+#register-search .time-filter-fields { display: flex; align-items: end; flex-wrap: wrap;
+    gap: 12px 18px; padding: 12px 14px; min-width: 0; }
 #register-search .time-filter label { display: grid; white-space: normal; gap: 5px; font-size: 1rem; }
 #register-search .time-filter select, #register-search .time-filter input { min-height: 46px; box-sizing: border-box; font-size: 1rem; padding: 9px 12px; }
 #register-search #time-range { min-width: 15rem; }
@@ -191,7 +196,7 @@ input[type="datetime-local"] { font-size: .9rem; }
 #register-search .time-help { flex: 1 1 100%; margin: 2px 0 0; font-size: .8125rem; font-weight: 400; color: #4b5d70; }
 .time-window-summary { margin: 0 0 10px; padding: 8px 10px; border-left: 3px solid #7b9dbb; font-size: .875rem; color: #4b5d70; background: #edf3f9; overflow-wrap: anywhere; }
 @media(max-width: 600px) {
-    #register-search .time-filter > label, #register-search .custom-fields, #register-search .custom-fields label { width: 100%; }
+    #register-search .time-filter-fields > label, #register-search .custom-fields, #register-search .custom-fields label { width: 100%; }
     #register-search #time-range, #register-search .custom-fields input { width: 100%; min-width: 0; }
 }
 input, select { border: 1px solid #8190a0; background: white; border-radius: 5px; max-width: 100%; }
@@ -316,6 +321,8 @@ if (form) {
     const registration = form.elements.registration;
     const period = form.elements.range;
     const snapshot = form.elements.as_of;
+    const timedSearch = form.querySelector('#timed-search');
+    const timeSelection = timedSearch.querySelector('[data-timed-search-selection]');
     const results = document.querySelector('#register-results');
     const stats = document.querySelector('#register-stats-content');
     const activity = document.querySelector('#register-activity');
@@ -334,12 +341,24 @@ if (form) {
         for (const name of ['start', 'end']) form.elements[name].disabled = !custom;
         for (const name of ['duration', 'unit']) form.elements[name].disabled = !relative;
         snapshot.disabled = ['all', 'custom'].includes(period.value);
+        const amount = form.elements.duration;
+        const unit = form.elements.unit.value;
+        const label = relative && amount.validity.valid
+            ? `Last ${Number(amount.value)} ${Number(amount.value) === 1 ? unit.slice(0, -1) : unit}`
+            : period.selectedOptions[0].textContent;
+        timeSelection.textContent = `· ${label}`;
     }
     function syncSnapshot() {
         snapshot.value = results.firstElementChild.dataset.timeAnchor ?? '';
         syncTimeInputs();
     }
     syncSnapshot();
+
+    try { timedSearch.open = localStorage.getItem('platelog.timed-search.v1') === 'open'; } catch {}
+    timedSearch.addEventListener('toggle', () => {
+        try { localStorage.setItem('platelog.timed-search.v1', timedSearch.open ? 'open' : 'closed'); } catch {}
+    });
+    timedSearch.addEventListener('invalid', () => { timedSearch.open = true; }, true);
 
     try {
         if (localStorage.getItem('platelog.vehicle-activity.v1') === 'closed') activity.open = false;
@@ -470,10 +489,11 @@ if (form) {
     let relativeTimer;
     form.elements.duration.addEventListener('input', () => {
         filtersApplied = false;
+        syncTimeInputs();
         clearTimeout(relativeTimer);
         relativeTimer = setTimeout(filter, 200);
     });
-    form.elements.unit.addEventListener('change', filter);
+    form.elements.unit.addEventListener('change', () => { syncTimeInputs(); filter(); });
     for (const input of [camera, registration, form.elements.start, form.elements.end]) input.addEventListener('change', filter);
     camera.addEventListener('change', updateStats);
     form.addEventListener('submit', event => {
@@ -723,7 +743,7 @@ def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | Zo
     counts = Counter(row["camera"] for row in rows)
     lower = datetime.fromtimestamp(filters.start_ms / 1000, zone).isoformat(timespec="milliseconds") if filters.as_of is not None else filters.start or "Any time"
     upper = datetime.fromtimestamp(filters.end_ms / 1000, zone).isoformat(timespec="milliseconds") if filters.as_of is not None else filters.end or "Any time"
-    summary = [("Filter", "Value"), ("Time range", filters.time_label), ("From (inclusive)", lower),
+    summary = [("Filter", "Value"), ("Timed search", filters.time_label), ("From (inclusive)", lower),
                ("To (exclusive)" if filters.as_of is not None else "To (inclusive minute)", upper), ("Time zone", str(zone)),
                ("Vehicle Registration", filters.plate or "All registrations"),
                ("Site registration", STATUS_LABELS.get(filters.registration, "All vehicles")),

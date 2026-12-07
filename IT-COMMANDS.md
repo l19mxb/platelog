@@ -107,7 +107,7 @@ Use **Admin → Access & security → Change administrator password**. For a ser
 
 ## Search and export
 
-On **Plate log**, choose **Time range**: a relative preset, **Last…** with minutes/hours/days, **Today/Yesterday**, or larger **Custom dates** fields. **All retained data** is the default. Relative searches follow the server clock on page one; later pages keep their time window fixed. **Return to live** resumes it. Custom dates use the site timezone and include the full To minute. Excel uses the displayed window and records its bounds in the summary.
+On **Plate log**, expand **Timed search**: a relative preset, **Last…** with minutes/hours/days, **Today/Yesterday**, or larger **Custom dates** fields. **All retained data** is the default. The panel starts collapsed, shows the selected period in its heading, and remembers your open/closed choice in this browser. Closing it keeps the search applied. Relative searches follow the server clock on page one; later pages keep their time window fixed. **Return to live** resumes it. Custom dates use the site timezone and include the full To minute. Excel uses the displayed window and records its bounds in the summary.
 
 ## Download diagnostics
 

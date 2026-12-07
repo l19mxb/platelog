@@ -8,9 +8,9 @@ The design sections below retain proposals for later work, including individual 
 
 For the implemented native pilot, see the [system architecture diagram and connection table](docs/ARCHITECTURE.md).
 
-## Implemented time searches
+## Implemented Timed search
 
-The shared server-side time-range resolver applies to rows, pagination and Excel. All retained data is the default. Presets span 15 minutes, 1/6/24 hours and 7/30 days; arbitrary relative ranges accept 1–3650 minutes/hours/days. Relative days are rolling 24-hour periods. Today and Yesterday use actual site-local calendar boundaries, including 23/25-hour daylight-saving days. Custom bounds retain the inclusive To minute and reject nonexistent local times. Existing absolute search URLs remain valid.
+The collapsible **Timed search** panel defaults closed and remembers open/closed state in browser local storage. Its heading retains the selected period; closing it does not disable its submitted filters. Invalid inputs reopen it for correction. The shared server-side time-range resolver applies to rows, pagination and Excel. All retained data is the default. Presets span 15 minutes, 1/6/24 hours and 7/30 days; arbitrary relative ranges accept 1–3650 minutes/hours/days. Relative days are rolling 24-hour periods. Today and Yesterday use actual site-local calendar boundaries, including 23/25-hour daylight-saving days. Custom bounds retain the inclusive To minute and reject nonexistent local times. Existing absolute search URLs remain valid.
 
 Page-one live polls resolve relative bounds from the server clock. Later-page links carry an `as_of` millisecond anchor so the time window stays fixed; this is a time-bound snapshot, not an immutable database snapshot. Return to live drops the anchor. Excel carries the rendered anchor, applies the same SQL predicates and records resolved bounds and timezone. Export-without-photos fallback preserves the anchor. The 24-hour activity chart retains its own stated window.
 
