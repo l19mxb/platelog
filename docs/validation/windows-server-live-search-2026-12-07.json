@@ -1,0 +1,91 @@
+{
+  "result": "Passed",
+  "checked_utc": "2026-12-08T02:33:01.712460+00:00",
+  "application_commit": "535a540b077495dd781f62f4def18c0dcc6380b9",
+  "application_tree": "fb858f24f64e99d2cfebe49580281ed5d35a7b3f",
+  "tested_archive_sha256": "bc010768d918fe8a02e9cb975cfc7c51a309bb649ee501a0f08963a5a1a6b842",
+  "tested_archive_bytes": 17773160,
+  "packaged_windows_tests": 310,
+  "packaged_windows_test_seconds": 178.936,
+  "runtime": {
+    "operating_system": "Windows Server 2025",
+    "python": "3.15.2",
+    "sqlite": "3.53.4",
+    "runtime_and_dependencies_changed": false
+  },
+  "changes": [
+    "Separate authenticated Live and Search tabs",
+    "Search defaults to Last 10 minutes with Search beside time controls",
+    "Fixed Search time anchor retained across filtering, pages, reload and exports",
+    "Custom fields suggest site midnight",
+    "Vehicle Registration shown in vehicle history",
+    "Excel always includes matching ignored reads; viewer still hides them",
+    "Audio attempts autoplay and retries on ordinary trusted interaction without changing mute choices"
+  ],
+  "local_validation": {
+    "full_suite_tests": 309,
+    "full_suite_seconds": 163.565,
+    "final_targeted_time_route_tests": 9,
+    "final_total_tests": 310,
+    "node_audio_cases": 28
+  },
+  "browser_validation": {
+    "synthetic_interactions_passed": 10,
+    "desktop_css_viewport": [
+      1280,
+      900
+    ],
+    "narrow_css_viewport": [
+      390,
+      844
+    ],
+    "documentation_capture_css_viewport": [
+      368,
+      621
+    ],
+    "unexpected_console_errors_or_warnings": 0,
+    "actual_windows_site_checked": true,
+    "actual_site_checks": [
+      "Live50rowsNoTimePanel",
+      "SearchDefault10Minutes",
+      "SearchButtonInsideTimePanel",
+      "NoSearchSoundOrActivity",
+      "NoIgnoredExcelCheckbox",
+      "HistoryRegistrationCellsPresent",
+      "ReturnedToLiveNormalSoundActivation"
+    ],
+    "actual_site_screenshots_published": false,
+    "screenshots_sha256": {
+      "live-tab.jpg": "d9336beb8faff25924a9c5761c7973a2aad94c0c611e4831226a0abcaca4ee53",
+      "search-tab.jpg": "2d560dbf435736b57855361d64786514e72f705de1882bb7640c842793ca0d6a",
+      "history-registration.jpg": "096f9b1caddb1abacfd2ddf94ab3892ddd27756f7be6761b2802b773456241d0",
+      "excel-options.jpg": "31e8222a9273c18d06ef5ef059c8491be54a409a26a85a9aba00a5a7fdb2ba23"
+    },
+    "downloaded_workbook": {
+      "rows": 13,
+      "applied_window": "Last 15 minutes",
+      "ignored_reads_included": true,
+      "unsubmitted_time_draft_excluded": true,
+      "synthetic_only": true
+    }
+  },
+  "deployment": {
+    "existing_data_schema_and_rowids_preserved": true,
+    "saved_configuration_preserved": true,
+    "runtime_binary_hashes_preserved": true,
+    "guest_default_routes": 0,
+    "real_camera_relay_or_email_actions": 0,
+    "existing_log_only_rule_preserved": true,
+    "three_state_tester_resumed": true,
+    "staff_and_camera_tls": "TLSv1.3",
+    "certificates_unchanged": true,
+    "cloud_tunnel_or_access_policy_changed": false
+  },
+  "limits": {
+    "browser_audio": "A browser may require a real interaction or approved site-specific autoplay policy; this is not bypassed.",
+    "search_snapshot": "Time bounds are fixed; OCR corrections, directory updates and retention may still change records.",
+    "csv_reports": "Scheduled CSV retains its independent Admin Include ignored reads setting.",
+    "security_scope": "Functional acceptance, not a new SOC 2 assessment, native runtime patch or workplace sign-off.",
+    "benchmark_scope": "Prior export and concurrency measurements retain their original commit and conditions."
+  }
+}

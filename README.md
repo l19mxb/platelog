@@ -12,7 +12,7 @@ PlateLog is a prototype for a local Axis licence plate log. It receives camera P
 
 **Security review:** [SOC 2 readiness assessment — 3 December 2026](docs/SOC2-READINESS.md) · [Windows hardening guide](docs/HARDENING.md). Review the open site acceptance gates before live capture.
 
-**Latest functional validation:** `29ea900` passed **296 packaged tests** in the offline Windows Server VM. [Release receipt](docs/validation/windows-server-history-ignore-2026-12-07.json). Vehicle history, ignored registrations and explicit capture/receipt timestamps are included. Synthetic browser checks covered 25-row history pages, View all, thumbnails, the selected-pass marker, Ignore Admin and export defaults at desktop and 390-pixel widths. Prior [controls validation](docs/validation/windows-server-compact-controls-2026-12-07.json) and [export validation and measured benchmark](docs/validation/windows-server-export-2026-12-07.json) retain their recorded scope.
+**Latest functional validation:** `535a540` passed **310 packaged tests** in the offline Windows Server VM. [Release receipt](docs/validation/windows-server-live-search-2026-12-07.json). Live/Search, history registrations, ordinary-interaction sound activation and always-included ignored Excel reads are covered. Synthetic browser checks covered fixed windows, reload/pagination, midnight defaults, real Excel download and live arrivals at desktop and 390-pixel widths; actual Windows pages were also checked. Prior [history validation](docs/validation/windows-server-history-ignore-2026-12-07.json), [controls validation](docs/validation/windows-server-compact-controls-2026-12-07.json) and [export validation and measured benchmark](docs/validation/windows-server-export-2026-12-07.json) retain their recorded scope.
 
 **Measured 10,000-passage export on revision `9c1b343`:** **1.55 s** without photos; **68.95 s** with 10,000 photos in a ZIP of two workbooks. One trusted HTTPS run, including server generation, TLS, LAN and download write; validation and native Excel opening excluded. [Method and limits](docs/validation/windows-server-export-2026-12-07.json).
 
@@ -126,9 +126,13 @@ Run `python -m platelog preview --timezone Australia/Sydney`, then open `http://
 
 **Live** shows 50 passages per page, newest first. Page one refreshes every five seconds with the selected filters. Older pages pause automatic row updates; **Return to Live** resumes them. The compact header shows server time, Last read received and Sign out. The clock and last-received time keep updating in both tabs, using the configured display timezone.
 
+| Live monitoring | Timed Search |
+| --- | --- |
+| ![Live monitoring with vehicle sounds and activity](docs/images/live-tab.jpg) | ![Search tab with Last 10 minutes and adjacent Search button](docs/images/search-tab.jpg) |
+
 **Vehicle history** on the passage detail page shows the latest **100** retained passages for that exact registration, **25 per page**, newest first. Each row has a thumbnail, **Vehicle Registration**, device capture time, camera and **status at read**. The chosen event is marked **Selected pass** when listed. **View all history** shows all retained matches on the same page. Matching uses the latest effective OCR registration after normalisation; ignored reads remain excluded unless blacklisted. New passages do not shift open history pages; OCR corrections and retention can change existing results.
 
-![Vehicle history with thumbnails, historical status and pagination](docs/images/vehicle-history.jpg)
+![Vehicle history with a visible Vehicle Registration column](docs/images/history-registration.jpg)
 
 **Vehicle activity** on Live shows **Total passes**, **Site Registered**, **Site Unregistered**, **Offboarded** and **Blacklisted** above the 24-hour line graph. Repeat visits count again; duplicate packets do not. The three site statuses sum to Total; Blacklisted overlaps them. Counts use the latest effective OCR, current directory and enabled blacklist, with the selected Camera. Other table filters and Search time windows do not narrow these counters. Heading counts keep updating while the graph is collapsed. Rows and photo borders identify registered, offboarded and unregistered vehicles.
 
@@ -148,7 +152,7 @@ PlateLog prepares one Excel export at a time. The complete export also has limit
 
 Both Excel and daily CSV reports include **Device capture time** and **Server received time**, to seconds with ISO 8601 UTC offsets. Capture time is the earliest device capture in the passage; server received time is the stored receipt timestamp of its first inserted packet. These can describe different packets. Server received time is not NIC arrival time or a network-latency measurement; database timestamps retain milliseconds. The table's **Capture time** help explains the source and recommends synchronising cameras and the server to the approved NTP source.
 
-![Separate Export Excel panel beside Columns with optional vehicle photos](docs/images/export-controls.jpg)
+![Excel options with optional photos and ignored reads always included](docs/images/excel-options.jpg)
 
 ![Export preparation progress and Cancel export](docs/images/export-progress.jpg)
 
