@@ -198,6 +198,12 @@ input[type="datetime-local"] { font-size: .9rem; }
 #register-search #relative-unit { min-width: 8rem; }
 #register-search [hidden] { display: none; }
 #register-search .time-help { flex: 1 1 100%; margin: 2px 0 0; font-size: .8125rem; font-weight: 400; color: #4b5d70; }
+#register-search fieldset.time-filter { display: block; padding: 4px 0 0; margin: 0; min-inline-size: 0; }
+#register-search .time-filter legend { padding: 0 8px; margin-left: 6px; font-weight: 650; color: #172638; }
+#register-search .time-filter legend span { font-weight: 400; color: #4b5d70; }
+#register-search .time-filter-fields > button, #register-search .time-filter-fields > a { min-height: 44px; box-sizing: border-box; }
+#register-search .time-filter-fields > a { display: inline-flex; align-items: center; }
+.view-description { margin: 0 0 12px; font-size: .875rem; color: #4b5d70; }
 .time-window-summary { margin: 0 0 10px; padding: 8px 10px; border-left: 3px solid #7b9dbb; font-size: .875rem; color: #4b5d70; background: #edf3f9; overflow-wrap: anywhere; }
 .export-choice { flex: 1 1 100%; padding: 8px 0; }
 .export-choice label { display: flex; align-items: center; gap: 8px; }
@@ -410,8 +416,10 @@ if (form) {
     const registration = form.elements.registration;
     const period = form.elements.range;
     const snapshot = form.elements.as_of;
+    const liveMode = form.dataset.view !== 'search';
+    const pagePath = form.dataset.pagePath;
     const timedSearch = form.querySelector('#timed-search');
-    const timeSelection = timedSearch.querySelector('[data-timed-search-selection]');
+    const timeSelection = timedSearch?.querySelector('[data-timed-search-selection]');
     const results = document.querySelector('#register-results');
     const stats = document.querySelector('#register-stats-content');
     const activity = document.querySelector('#register-activity');
@@ -419,10 +427,15 @@ if (form) {
     let pending;
     let statsPending;
     let rendered = results.innerHTML;
-    let renderedStats = stats.innerHTML;
+    let renderedStats = stats?.innerHTML;
     let filtersApplied = true;
+    let timeDirty = false;
+    let timeEditRevision = 0;
+    let customVisited = period.value === 'custom';
+    let appliedParams;
 
     function syncStatsSummary() {
+        if (!stats || !activity) return;
         for (const kind of ['total', 'registered', 'unregistered', 'offboarded', 'blacklisted']) {
             const value = stats.querySelector(`[data-${kind}]`);
             const summary = activity.querySelector(`[data-summary-${kind}]`);
@@ -432,6 +445,7 @@ if (form) {
     syncStatsSummary();
 
     function syncTimeInputs() {
+        if (!timedSearch) { snapshot.disabled = true; return; }
         const custom = period.value === 'custom';
         const relative = period.value === 'relative';
         form.querySelector('[data-custom-fields]').hidden = !custom;
@@ -439,29 +453,22 @@ if (form) {
         for (const name of ['start', 'end']) form.elements[name].disabled = !custom;
         for (const name of ['duration', 'unit']) form.elements[name].disabled = !relative;
         snapshot.disabled = ['all', 'custom'].includes(period.value);
-        const amount = form.elements.duration;
-        const unit = form.elements.unit.value;
-        const label = relative && amount.validity.valid
-            ? `Last ${Number(amount.value)} ${Number(amount.value) === 1 ? unit.slice(0, -1) : unit}`
-            : period.selectedOptions[0].textContent;
-        timeSelection.textContent = `· ${label}`;
     }
     function syncSnapshot() {
         snapshot.value = results.firstElementChild.dataset.timeAnchor ?? '';
+        if (timeSelection) timeSelection.textContent = `· ${results.firstElementChild.dataset.timeLabel}`;
         syncTimeInputs();
     }
     syncSnapshot();
-
-    try { timedSearch.open = localStorage.getItem('platelog.timed-search.v1') === 'open'; } catch {}
-    timedSearch.addEventListener('toggle', () => {
-        try { localStorage.setItem('platelog.timed-search.v1', timedSearch.open ? 'open' : 'closed'); } catch {}
-    });
-    timedSearch.addEventListener('invalid', () => { timedSearch.open = true; }, true);
+    appliedParams = new URLSearchParams(new FormData(form));
+    for (const [key, value] of [...appliedParams]) if (!value.trim()) appliedParams.delete(key);
+    if (currentPage() > 1) appliedParams.set('page', String(currentPage()));
+    if (!liveMode) history.replaceState(history.state, '', `${pagePath}?${appliedParams}`);
 
     try {
-        if (localStorage.getItem('platelog.vehicle-activity.v1') === 'closed') activity.open = false;
+        if (activity && localStorage.getItem('platelog.vehicle-activity.v1') === 'closed') activity.open = false;
     } catch {}
-    activity.addEventListener('toggle', () => {
+    activity?.addEventListener('toggle', () => {
         try { localStorage.setItem('platelog.vehicle-activity.v1', activity.open ? 'open' : 'closed'); } catch {}
         if (activity.open) updateStats();
     });
@@ -471,24 +478,31 @@ if (form) {
     }
 
     function canRefresh() {
-        return filtersApplied && currentPage() === 1 && !document.hidden;
+        return liveMode && filtersApplied && currentPage() === 1 && !document.hidden;
     }
 
-    async function update(page, { automatic = false, pager } = {}) {
+    async function update(page, { automatic = false, pager, newSearch = false } = {}) {
         if (automatic && (pending || !canRefresh())) return;
         pending?.abort();
         const request = new AbortController();
         pending = request;
-        const params = new URLSearchParams(automatic ? window.location.search : '');
-        if (!automatic) {
+        const submittedTimeRevision = timeEditRevision;
+        const keepSearch = !liveMode && !newSearch;
+        const params = new URLSearchParams(keepSearch ? appliedParams : automatic ? window.location.search : '');
+        if (keepSearch && !pager) {
+            for (const input of [plate, camera, registration]) {
+                if (input.value.trim()) params.set(input.name, input.value.trim());
+                else params.delete(input.name);
+            }
+        } else if (!automatic && !keepSearch) {
             for (const [key, value] of new FormData(form)) {
                 if (value.trim()) params.set(key, value.trim());
             }
         }
         if (page > 1) params.set('page', String(page));
         else params.delete('page');
-        if (page === 1) params.delete('as_of');
-        if (params.get('range') === 'all') params.delete('range');
+        if (page === 1 && (liveMode || newSearch)) params.delete('as_of');
+        if (liveMode && params.get('range') === 'all') params.delete('range');
         params.delete('photos');
         params.delete('include_ignored');
         params.delete('export_id');
@@ -500,7 +514,7 @@ if (form) {
         try {
             const response = await fetch(`/register/results${query}`, { signal: request.signal });
             if (response.status === 401 && request === pending) {
-                window.location.assign(`/login?${new URLSearchParams({ next: `/${query}` })}`);
+                window.location.assign(`/login?${new URLSearchParams({ next: `${pagePath}${query}` })}`);
                 return;
             }
             if (response.status === 400) throw new Error((await response.json()).detail);
@@ -525,10 +539,14 @@ if (form) {
             syncSnapshot();
             if (!automatic) {
                 filtersApplied = true;
+                if (!liveMode && snapshot.value) params.set('as_of', snapshot.value);
+                if (newSearch && submittedTimeRevision === timeEditRevision) timeDirty = false;
+                appliedParams = new URLSearchParams(params);
+                status.textContent = timeDirty ? 'Time changes not applied. Click Search to use them.' : '';
                 const actualPage = currentPage();
                 if (actualPage > 1) params.set('page', String(actualPage));
                 else params.delete('page');
-                history.replaceState(history.state, '', params.size ? `/?${params}` : '/');
+                history.replaceState(history.state, '', params.size ? `${pagePath}?${params}` : pagePath);
                 if (pager) {
                     results.querySelector('[data-pager="top"] [aria-current="page"]')?.focus({ preventScroll: true });
                     if (pager === 'bottom') results.scrollIntoView({ block: 'start' });
@@ -544,7 +562,7 @@ if (form) {
     }
 
     async function updateStats() {
-        if (document.hidden) return;
+        if (!stats || !activity || document.hidden) return;
         const selected = camera.value;
         if (statsPending?.camera === selected) return;
         statsPending?.request.abort();
@@ -565,15 +583,17 @@ if (form) {
         }
     }
 
-    const filter = () => {
-        if (form.checkValidity()) update(1);
+    const filter = (newSearch = false) => {
+        if ((!newSearch && !liveMode) || form.checkValidity()) update(1, { newSearch });
         else filtersApplied = false;
     };
     const refresh = () => update(1, { automatic: true });
-    window.setInterval(refresh, 5000);
-    window.setInterval(updateStats, 5000);
-    document.addEventListener('visibilitychange', refresh);
-    document.addEventListener('visibilitychange', updateStats);
+    if (liveMode) {
+        window.setInterval(refresh, 5000);
+        window.setInterval(updateStats, 5000);
+        document.addEventListener('visibilitychange', refresh);
+        document.addEventListener('visibilitychange', updateStats);
+    }
     results.addEventListener('click', event => {
         const link = event.target.closest('a[data-page]');
         if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -581,20 +601,24 @@ if (form) {
         update(Number(link.dataset.page), { pager: link.closest('[data-pager]')?.dataset.pager ?? 'top' });
     });
 
-    plate.addEventListener('input', filter);
+    plate.addEventListener('input', () => filter());
+    const markTimeDraft = () => {
+        timeEditRevision += 1;
+        timeDirty = true;
+        status.textContent = 'Time changes not applied. Click Search to use them.';
+        syncTimeInputs();
+    };
     period.addEventListener('change', () => {
-        snapshot.value = '';
+        if (period.value === 'custom' && !customVisited) {
+            for (const name of ['start', 'end']) if (!form.elements[name].value) form.elements[name].value = timedSearch.dataset.defaultMidnight;
+            customVisited = true;
+        }
         syncTimeInputs();
-        filter();
+        markTimeDraft();
     });
-    let relativeTimer;
-    form.elements.duration.addEventListener('input', () => {
-        filtersApplied = false;
-        syncTimeInputs();
-        clearTimeout(relativeTimer);
-        relativeTimer = setTimeout(filter, 200);
-    });
-    form.elements.unit.addEventListener('change', () => { syncTimeInputs(); filter(); });
+    form.elements.duration.addEventListener('input', markTimeDraft);
+    form.elements.unit.addEventListener('change', markTimeDraft);
+    for (const name of ['start', 'end']) form.elements[name].addEventListener('change', markTimeDraft);
     const exportPanel = document.querySelector('#register-export');
     const exportButton = exportPanel.querySelector('[data-export]');
     const exportStatus = document.querySelector('#export-status');
@@ -632,7 +656,7 @@ if (form) {
     });
     async function exportExcel() {
         if (exporting) return;
-        if (!form.reportValidity()) return;
+        if (liveMode && !form.reportValidity()) return;
         const id = [...crypto.getRandomValues(new Uint8Array(16))].map(value => value.toString(16).padStart(2, '0')).join('');
         const request = new AbortController();
         exporting = request;
@@ -640,9 +664,11 @@ if (form) {
         cancellationConfirmed = false;
         cancelling = false;
         cancelExport.removeAttribute('aria-disabled');
-        const params = new URLSearchParams(new FormData(form));
+        const params = new URLSearchParams(liveMode ? new FormData(form) : appliedParams);
+        if (document.querySelector('input[name="photos"]').checked) params.set('photos', 'true');
+        else params.delete('photos');
         for (const [key, value] of [...params]) if (!value.trim()) params.delete(key);
-        if (!filtersApplied || pending) params.delete('as_of');
+        if (liveMode && (!filtersApplied || pending)) params.delete('as_of');
         params.set('export_id', id);
         exportPanel.open = false;
         exportButton.disabled = true;
@@ -671,7 +697,7 @@ if (form) {
             const response = await fetch(`/register/export?${params}`, { signal: request.signal });
             preparing = false;
             clearInterval(timer);
-            if (response.status === 401) { window.location.assign(`/login?${new URLSearchParams({ next: '/' })}`); return; }
+            if (response.status === 401) { window.location.assign(`/login?${new URLSearchParams({ next: window.location.pathname + window.location.search })}`); return; }
             if (!response.ok) {
                 const text = await response.text();
                 const content = new DOMParser().parseFromString(text, 'text/html');
@@ -711,19 +737,16 @@ if (form) {
             if (restoreExportFocus) exportPanel.querySelector('summary').focus({ preventScroll: true });
         }
     }
-    for (const input of [camera, registration, form.elements.start, form.elements.end]) input.addEventListener('change', filter);
+    for (const input of [camera, registration]) input.addEventListener('change', () => filter());
     camera.addEventListener('change', updateStats);
     form.addEventListener('submit', event => {
         if (event.submitter?.hasAttribute('data-export')) {
             event.preventDefault();
-            const { start, end } = form.elements;
-            if (period.value !== 'custom' || !start.value || !end.value || start.value <= end.value) { exportExcel(); return; }
-            status.textContent = 'To must be the same minute as From or later.';
-            end.focus();
+            exportExcel();
             return;
         }
         event.preventDefault();
-        filter();
+        filter(true);
     });
     form.querySelector('[data-clear-search]').addEventListener('click', event => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -734,12 +757,13 @@ if (form) {
         registration.value = '';
         form.elements.start.value = '';
         form.elements.end.value = '';
-        period.value = 'all';
-        form.elements.duration.value = '24';
-        form.elements.unit.value = 'hours';
+        period.value = liveMode ? 'all' : 'relative';
+        form.elements.duration.value = '10';
+        form.elements.unit.value = 'minutes';
+        customVisited = false;
         snapshot.value = '';
         syncTimeInputs();
-        filter();
+        filter(true);
         updateStats();
         plate.focus();
     });
@@ -896,6 +920,7 @@ class RegisterFilters:
     unit: str = "hours"
     as_of: int | None = None
     time_label: str = "All retained data"
+    view: str = "live"
 
 
 def worksheet(rows, image_rows: set[int] | None = None):
@@ -1036,16 +1061,18 @@ def timestamp(value: int) -> str:
 
 
 def page(title: str, content: str, *, show_admin: bool = True, header_extra: str = "") -> str:
-    tab = "admin" if title in {"Admin", "Alarm rules", "Skipped entries", "Duplicate registrations"} else "register"
+    tab = "admin" if title in {"Admin", "Alarm rules", "Skipped entries", "Duplicate registrations"} else "search" if title == "Search" else "register"
     register_current = ' aria-current="page"' if tab == "register" else ""
+    search_current = ' aria-current="page"' if tab == "search" else ""
     admin_current = ' aria-current="page"' if tab == "admin" else ""
     admin_link = f'<a href="/admin"{admin_current}>Admin</a>' if show_admin else ""
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>{escape(title)} | PlateLog</title><link rel="stylesheet" href="/preview.css"><script defer src="/preview.js"></script>
     <script defer src="/audible.js"></script><script defer src="/admin.js"></script></head>
-    <body{' class="admin-page"' if tab == 'admin' else ' class="plate-log-page"' if title == 'Plate log' else ''}><main><header><div class="header-top"><div><h1 class="creator-hover">PlateLog<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></h1><p>Vehicle passage log</p></div>{header_extra}</div>
-    <nav class="tabs" aria-label="PlateLog"><a href="/" class="creator-hover"{register_current}>Plate log<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></a>
+    <body{' class="admin-page"' if tab == 'admin' else ' class="plate-log-page"' if title in {'Plate log', 'Live', 'Search'} else ''}><main><header><div class="header-top"><div><h1 class="creator-hover">PlateLog<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></h1><p>Vehicle passage log</p></div>{header_extra}</div>
+    <nav class="tabs" aria-label="PlateLog"><a href="/" class="creator-hover"{register_current}>Live<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></a>
+    <a href="/search"{search_current}>Search</a>
     {admin_link}</nav></header>{content}</main></body></html>"""
 
 
@@ -1197,7 +1224,7 @@ def register_destination(value: str) -> str:
         return "/"
     if url.netloc or url.scheme or url.fragment or value.startswith("//"):
         return "/"
-    if url.path == "/" or re.fullmatch(r"/passages/[a-f0-9]{32}", url.path):
+    if url.path in {"/", "/search"} or re.fullmatch(r"/passages/[a-f0-9]{32}", url.path):
         return value
     return "/"
 
@@ -1333,7 +1360,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         if csrf := staff_csrf(request, config):
             request.state.staff_register_csrf = csrf
             return
-        if request.url.path == "/" or request.url.path.startswith("/passages/"):
+        if request.url.path in {"/", "/search"} or request.url.path.startswith("/passages/"):
             destination = request.url.path
             if request.url.query:
                 destination += "?" + request.url.query
@@ -2245,25 +2272,37 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         saved_zone = store.setting("display_timezone") if persistent else None
         return ZoneInfo(saved_zone) if saved_zone else display_zone
 
-    def filters_for_request(plate: str = Query("", max_length=128), camera: str = Query("", max_length=128),
+    def filters_for_request(request: Request, plate: str = Query("", max_length=128), camera: str = Query("", max_length=128),
                             start: str = Query("", max_length=16), end: str = Query("", max_length=16),
                             registration: str = Query("", max_length=16),
                             period: str = Query("", alias="range", max_length=16),
-                            duration: str = Query("24", max_length=4), unit: str = Query("hours", max_length=8),
+                            duration: str = Query("10", max_length=4), unit: str = Query("minutes", max_length=8),
+                            view: str = Query("", max_length=6), apply: str = Query("", max_length=3),
                             as_of: int | None = Query(None, ge=0, le=253402300799999)) -> RegisterFilters:
         if registration not in {"", "registered", "unregistered", "offboarded"}:
             raise HTTPException(400, "Choose All vehicles, Site Registered, Offboarded User or Site Unregistered.")
+        if view not in {"", "live", "search"}:
+            raise HTTPException(400, "Choose Live or Search.")
+        if apply not in {"", "now"}:
+            raise HTTPException(400, "Apply the search using Search.")
+        if apply == "now":
+            as_of = None
+        search = request.url.path == "/search" or view == "search" or bool(period and period != "all" or start or end)
+        if request.url.path == "/search" and not period and not start and not end:
+            period = "relative"
         zone = register_zone()
         window = resolve_window(period, start, end, duration, unit, as_of, time.time_ns() // 1_000_000, zone)
         return RegisterFilters(plate.strip(), camera, start, end, window.lower, window.upper, zone, registration,
-                               window.period, duration, unit, window.anchor, window.label)
+                               window.period, duration, unit, window.anchor, window.label, "search" if search else "live")
 
     def filter_params(filters: RegisterFilters) -> dict[str, str]:
         params = {key: value for key in ("plate", "camera", "registration", "start", "end") if (value := getattr(filters, key))}
-        if filters.period != "all":
+        if filters.period != "all" or filters.view == "search":
             params["range"] = filters.period
         if filters.period == "relative":
             params.update(duration=filters.duration, unit=filters.unit)
+        if filters.view == "search":
+            params["view"] = "search"
         return params
 
     def clock_header(zone: timezone | ZoneInfo) -> str:
@@ -2297,19 +2336,25 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         return render_stats(store, time.time_ns() // 1_000_000, camera, register_zone())
 
     @app.get("/", response_class=HTMLResponse, dependencies=signed_in)
+    @app.get("/search", response_class=HTMLResponse, dependencies=signed_in)
     def register(request: Request, filters: Annotated[RegisterFilters, Depends(filters_for_request)], page: int = Query(1, ge=1)):
+        if request.url.path == "/" and filters.view == "search":
+            return RedirectResponse("/search?" + request.url.query, status_code=303)
+        searching = request.url.path == "/search"
+        page_path = "/search" if searching else "/"
         options = ['<option value="">All cameras</option>']
         for key in sorted(set(CAMERAS) | store.passage_cameras()):
             selected = " selected" if filters.camera == key else ""
             options.append(f'<option value="{escape(key)}"{selected}>{escape(CAMERA_NAMES.get(key, key))}</option>')
         registration_options = "".join(f'<option value="{key}"{" selected" if filters.registration == key else ""}>{label}</option>'
                                        for key, label in (("", "All vehicles"), *STATUS_LABELS.items()))
-        controls = f'''<form id="register-search" action="/" method="get"><label>Vehicle Registration <input type="search" name="plate" maxlength="128" value="{escape(filters.plate)}" autocomplete="off" spellcheck="false"></label>
+        time_controls = time_range_controls(filters) if searching else '''<input type="hidden" name="range" value="all"><input type="hidden" name="start" value=""><input type="hidden" name="end" value=""><input type="hidden" name="duration" value="10"><input type="hidden" name="unit" value="minutes"><input type="hidden" name="as_of" value="" disabled>'''
+        live_actions = '' if searching else '<button type="submit">Filter</button><a href="/" data-clear-search>Clear filters</a>'
+        mode_control = '<input type="hidden" name="view" value="search">' if searching else ''
+        controls = f'''<form id="register-search" action="{page_path}" method="get" data-page-path="{page_path}" data-view="{"search" if searching else "live"}">{mode_control}<label>Vehicle Registration <input type="search" name="plate" maxlength="128" value="{escape(filters.plate)}" autocomplete="off" spellcheck="false"></label>
             <label>Camera <select name="camera">{"".join(options)}</select></label>
             <label>Site registration <select name="registration" title="Matches the current site registration list, as shown beside each vehicle.">{registration_options}</select></label>
-            {time_range_controls(filters)}
-            <button type="submit">Search</button>
-            <a href="/" data-clear-search>Clear</a></form>'''
+            {time_controls}{live_actions}</form>'''
         toggles = "".join(f'<label><input type="checkbox" id="show-{key}" data-column-toggle="{key}" checked> {"PSF #" if key == "psf" else key.title()}</label>'
                           for key in ("name", "psf", "history", "camera", *VEHICLE_COLUMNS))
         export_help = help_tip('export-limits', 'Excel export limits',
@@ -2317,32 +2362,34 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         export = f'''<details id="register-export" class="export-menu"><summary>Export Excel</summary>
             <div class="export-panel"><h3>Export matching results</h3><p class="export-scope">All matching pages · current search filters</p>
             <label><input type="checkbox" name="photos" value="true" form="register-search" aria-describedby="export-help">Include vehicle photos</label>
-            <label><input type="checkbox" name="include_ignored" value="true" form="register-search" aria-describedby="ignored-export-help">Include ignored reads</label>
-            <small class="export-help" id="ignored-export-help">Ignored reads stay hidden in Plate log. Select this to include them in this report.</small>
+            <small class="export-help" id="ignored-export-help">Ignored reads are always included in Excel and labelled. They stay hidden in Live and Search.</small>
             <small class="export-help" id="export-help">Photos take longer. Split workbooks download together in one ZIP.</small>
             <p class="export-limits">Up to 10,000 passages {export_help}</p>
-            <button type="submit" form="register-search" formaction="/register/export" data-export>Download Excel</button></div></details>'''
+            <button type="submit" form="register-search" formaction="/register/export" formnovalidate data-export>Download Excel</button></div></details>'''
         toolbar = f'<div class="toolbar">{controls}<div class="table-toolbar"><fieldset><legend>Columns</legend>{toggles}</fieldset>{export}</div></div>'
-        activity = render_stats(store, time.time_ns() // 1_000_000, filters.camera, filters.zone)
-        counts = {kind: re.search(rf'data-{kind}>([^<]+)', activity).group(1)
-                  for kind in ('total', 'registered', 'unregistered', 'offboarded', 'blacklisted')}
-        count_badges = ''.join(
-            f'<span class="activity-count activity-{kind}">{label} <b data-summary-{kind}>{counts[kind]}</b></span>'
-            for kind, label in (('total', 'Total passes'), ('registered', 'Site Registered'),
-                                ('unregistered', 'Site Unregistered'), ('offboarded', 'Offboarded'),
-                                ('blacklisted', 'Blacklisted')))
-        count_help = help_tip('activity-counts', '24-hour passage counts',
-            'Passages first captured in the last 24 hours, using the selected camera. Each passage counts once; repeat visits count again. Packets and exact replays do not add passages. '
-            'Site Registered, Site Unregistered and Offboarded use the current imported directory and add up to Total passes. '
-            'Blacklisted uses the current enabled blacklist and overlaps those three categories. '
-            'A blacklisted pass is already included in Total passes. Directory and blacklist changes can reclassify these counts. '
-            'Ignored reads are excluded unless an enabled blacklist entry takes priority. Last read received still includes ignored intake. '
-            'Plate and Timed search filters apply to the table, not these 24-hour counters.')
-        stats = f'''<details id="register-activity" class="register-stats" open aria-labelledby="stats-heading">
-            <summary id="stats-heading" title="Show or hide the 24-hour summary. Uses the selected camera; table search filters apply below.">Vehicle activity · Last 24 hours
-            <span class="activity-totals">{count_badges}{count_help}</span></summary>
-            <div id="register-stats-content">{activity}</div></details>'''
-        return register_page(request, "Plate log", REGISTER_CONTROL + stats + toolbar +
+        stats = ''
+        if not searching:
+            activity = render_stats(store, time.time_ns() // 1_000_000, filters.camera, filters.zone)
+            counts = {kind: re.search(rf'data-{kind}>([^<]+)', activity).group(1)
+                      for kind in ('total', 'registered', 'unregistered', 'offboarded', 'blacklisted')}
+            count_badges = ''.join(
+                f'<span class="activity-count activity-{kind}">{label} <b data-summary-{kind}>{counts[kind]}</b></span>'
+                for kind, label in (('total', 'Total passes'), ('registered', 'Site Registered'),
+                                    ('unregistered', 'Site Unregistered'), ('offboarded', 'Offboarded'),
+                                    ('blacklisted', 'Blacklisted')))
+            count_help = help_tip('activity-counts', '24-hour passage counts',
+                'Passages first captured in the last 24 hours, using the selected camera. Each passage counts once; repeat visits count again. Packets and exact replays do not add passages. '
+                'Site Registered, Site Unregistered and Offboarded use the current imported directory and add up to Total passes. '
+                'Blacklisted uses the current enabled blacklist and overlaps those three categories. '
+                'A blacklisted pass is already included in Total passes. Directory and blacklist changes can reclassify these counts. '
+                'Ignored reads are excluded unless an enabled blacklist entry takes priority. Last read received still includes ignored intake. '
+                'Plate filters apply to the table, not these 24-hour counters. Use Search for a fixed time window.')
+            stats = f'''<details id="register-activity" class="register-stats" open aria-labelledby="stats-heading">
+                <summary id="stats-heading" title="Show or hide the 24-hour summary. Uses the selected camera; table filters apply below.">Vehicle activity · Last 24 hours
+                <span class="activity-totals">{count_badges}{count_help}</span></summary>
+                <div id="register-stats-content">{activity}</div></details>'''
+        mode_note = ('<p class="view-description">Search past vehicle passages. Results stay fixed until you search again. <a href="/">Return to Live</a></p>' if searching else '')
+        return register_page(request, "Search" if searching else "Live", ('' if searching else REGISTER_CONTROL + stats) + mode_note + toolbar +
                              '<p id="search-status" role="status"></p><div class="export-progress"><p id="export-status" role="status"></p><button type="button" data-cancel-export hidden>Cancel export</button><progress id="export-progress" aria-label="Export preparation or download progress" hidden></progress></div>' +
                              f'<div id="register-results">{render_results(filters, page)}</div>',
                              header_extra=clock_header(filters.zone) + register_sign_out_form(request))
@@ -2363,9 +2410,10 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         params = filter_params(filters)
         if page > 1:
             params["page"] = str(page)
-            if filters.as_of is not None:
-                params["as_of"] = str(filters.as_of)
-        href = "/?" + escape(urlencode(params)) if params else "/"
+        if filters.as_of is not None and (page > 1 or filters.view == "search"):
+            params["as_of"] = str(filters.as_of)
+        path = "/search" if filters.view == "search" else "/"
+        href = path + "?" + escape(urlencode(params)) if params else path
         attributes = f' aria-label="{label}"' if label else ""
         if current:
             attributes += ' aria-current="page"'
@@ -2379,18 +2427,20 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                 return datetime.fromtimestamp(value / 1000, filters.zone).strftime("%d/%m/%Y %H:%M:%S %z") if value is not None else "Any time"
             description += f" · {local_time(filters.start_ms)} → {local_time(filters.end_ms - 1 if filters.end_ms is not None else None)}"
         window_note = f'<p class="time-window-summary">{escape(description)} · {escape(str(filters.zone))}</p>'
+        result_data = f'data-register-page="{{page}}" data-time-anchor="{anchor}" data-time-label="{escape(filters.time_label)}"'
         rows, total, page = store.passage_page(filters.plate, filters.camera, page, REGISTER_PAGE_SIZE,
                                               start_ms=filters.start_ms, end_ms=filters.end_ms,
                                               registration=filters.registration)
         if not rows:
-            return f'<div data-register-page="1" data-time-anchor="{anchor}">{window_note}<p class="register-live muted">Live updates</p><p role="status">No matching passages.</p></div>'
+            empty_mode = "Search results · fixed until you search again" if filters.view == "search" else "Live updates"
+            return f'<div {result_data.format(page=1)}>{window_note}<p class="register-live muted">{empty_mode}</p><p role="status">No matching passages.</p></div>'
         history_days = rows[0]["history_days"]
         history_help = help_tip("unregistered-history", "Previous Site Unregistered passes",
             f"Shown only for currently unregistered vehicles. Counts earlier unregistered passages for this plate across all cameras in the {history_days} days ending at this row's read time, excluding this passage. Zero means no confirmed earlier unregistered passage in that window. A dash on a registered vehicle means history is hidden. Unknown means no reliable historical classification. Counts use retained passage records; later CSV imports do not rewrite the recorded status. Hide this column using the History checkbox.")
         first = (page - 1) * REGISTER_PAGE_SIZE + 1
         last = (total + REGISTER_PAGE_SIZE - 1) // REGISTER_PAGE_SIZE
         caption = f"Showing {first}–{first + len(rows) - 1} of {total:,} passages · {escape(str(filters.zone))}"
-        live = "Live updates" if page == 1 else page_link(filters, 1, "Return to live")
+        live = ("Search results · fixed until you search again" if page == 1 else page_link(filters, 1, "First results")) if filters.view == "search" else ("Live updates" if page == 1 else page_link(filters, 1, "Return to live"))
         top = f'<div class="register-page-bar"><span class="register-live muted">{live}</span>{pagination(filters, page, last, "top")}</div>'
         bottom = f'<div class="register-page-bar">{pagination(filters, page, last, "bottom")}</div>' if last > 1 else ""
         result = []
@@ -2445,7 +2495,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             'Time supplied by the device in its capture_timestamp field, shown in the configured display time zone to seconds. '
             'A passage uses its earliest device capture. Exports also include when the server first stored the passage. '
             'Synchronise cameras and the PlateLog server to your approved NTP source.')
-        return f'''<div data-register-page="{page}" data-time-anchor="{anchor}">{window_note}{top}<p id="register-summary" class="muted">{caption}</p>
+        return f'''<div {result_data.format(page=page)}>{window_note}{top}<p id="register-summary" class="muted">{caption}</p>
             <div class="scroll"><table aria-labelledby="register-summary">
             <thead><tr><th scope="col">Image</th><th scope="col">Vehicle Registration</th>
             <th scope="col" data-column="name" title="Current imported cardholder, or Shared vehicle for multiple linked records. Open vehicle details for all names; a plate read does not identify the driver.">Name</th>
@@ -2483,12 +2533,16 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
 
     @app.get("/register/export", dependencies=signed_in)
     async def export_register(request: Request, filters: Annotated[RegisterFilters, Depends(filters_for_request)],
-                              photos: bool = Query(False), include_ignored: bool = Query(False),
+                              photos: bool = Query(False),
                               export_id: str = Query("", max_length=32, pattern=r"^(?:[a-f0-9]{32})?$")):
+        include_ignored = True
         def reject(message: str, *, photo_fallback: bool = False, busy: bool = False) -> HTMLResponse:
             params = filter_params(filters)
-            back = "/?" + escape(urlencode(params)) if params else "/"
-            links = f'<a href="{back}">Back to filtered plate log</a>'
+            if filters.view == "search" and filters.as_of is not None:
+                params["as_of"] = str(filters.as_of)
+            path = "/search" if filters.view == "search" else "/"
+            back = path + "?" + escape(urlencode(params)) if params else path
+            links = f'<a href="{back}">Back to {"Search results" if filters.view == "search" else "Live"}</a>'
             if photo_fallback:
                 if filters.as_of is not None:
                     params["as_of"] = str(filters.as_of)

@@ -199,20 +199,18 @@ class IgnoredRouteTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.call(path, cookie=staff))[0], 200)
         self.assertIn(b'IGNORE1', (await self.call('/register/results', cookie=staff))[2])
 
-    async def test_staff_excel_default_excludes_ignored_and_explicit_option_includes_it(self):
+    async def test_staff_excel_always_includes_ignored_even_with_old_false_query(self):
         self.capture('VISIBLE1', 1, at=NOW - 2000, received=NOW - 1000)
         self.capture('IGNORE1', 2, at=NOW - 1000, received=NOW)
         await self.add(reason='PRIVATE_IGNORE_EXPORT_REASON')
         staff = await self.staff_cookie()
-        for suffix in ('', '?include_ignored=false'):
+        for suffix in ('', '?include_ignored=false', '?include_ignored=true'):
             status, headers, data = await self.call('/register/export' + suffix, cookie=staff)
             self.assertEqual(status, 200)
             self.assertEqual(headers[b'cache-control'], b'no-store')
             _, records = report_rows(data)
-            self.assertEqual([row['Vehicle Registration'] for row in records], ['VISIBLE1'])
-            self.assertEqual(dict(row for row in sheet_rows(data, 'sheet1.xml') if len(row) == 2)['Ignored reads'], 'Excluded')
-            with ZipFile(BytesIO(data)) as archive:
-                self.assertNotIn(b'PRIVATE_IGNORE_EXPORT_REASON', b'\n'.join(archive.read(name) for name in archive.namelist()))
+            self.assertEqual([row['Vehicle Registration'] for row in records], ['IGNORE1', 'VISIBLE1'])
+            self.assertEqual(dict(row for row in sheet_rows(data, 'sheet1.xml') if len(row) == 2)['Ignored reads'], 'Included')
         status, _, data = await self.call('/register/export?include_ignored=true', cookie=staff)
         self.assertEqual(status, 200)
         headings, records = report_rows(data)
@@ -246,7 +244,7 @@ class IgnoredRouteTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(sum(path.startswith('xl/media/') for path in xlsx.namelist()), 1)
         self.assertEqual([row['Vehicle Registration'] for row in records], ['IGNORE1', 'VISIBLE1'])
         with patch('platelog.preview.REPORT_LIMIT', 1):
-            self.assertEqual((await self.call('/register/export', cookie=staff))[0], 200)
+            self.assertEqual((await self.call('/register/export', cookie=staff))[0], 400)
             status, _, data = await self.call('/register/export?include_ignored=true', cookie=staff)
             self.assertEqual(status, 400)
             self.assertFalse(data.startswith(b'PK'))

@@ -62,11 +62,11 @@ def render_history(passage_id: str, history: dict, zone, camera_names: dict) -> 
         selected = bool(row.get('selected'))
         tag = '<span class="selected-pass">Selected pass</span>' if selected else f'<a href="{url}">Open passage</a>'
         rows.append(f'''<tr{' class="history-selected"' if selected else ''} data-history-id="{row['id']}">
-            <td>{photo}</td><td>{capture.strftime('%d/%m/%Y')}</td>
+            <td>{photo}</td><td><a href="{url}">{escape(row['plate'])}</a></td><td>{capture.strftime('%d/%m/%Y')}</td>
             <td><a href="{url}"><time datetime="{capture.isoformat(timespec='seconds')}" title="{escape(capture.strftime('%Z %z'))}">{capture.strftime('%H:%M:%S')}</time></a></td>
             <td>{escape(camera_names.get(row['camera'], row['camera']))}</td><td>{escape(status)}</td><td>{tag}</td></tr>''')
     table = (f'''<div class="scroll vehicle-history-table"><table aria-label="Vehicle history for {escape(history['plate'])}">
-        <thead><tr><th scope="col">Image</th><th scope="col">Capture date</th><th scope="col">Capture time</th>
+        <thead><tr><th scope="col">Image</th><th scope="col">Vehicle Registration</th><th scope="col">Capture date</th><th scope="col">Capture time</th>
         <th scope="col">Camera</th><th scope="col">Site status at read</th><th scope="col">Passage</th></tr></thead>
         <tbody>{''.join(rows)}</tbody></table></div>''' if rows else '<p>No matching visible passages remain.</p>')
     return f'''<section id="vehicle-history"><div class="vehicle-history-heading"><h2>Vehicle history {help_text}</h2>{toggle}</div>

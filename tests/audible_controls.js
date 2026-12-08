@@ -55,6 +55,7 @@ async function setup({ allowed = { registered: true, unregistered: true, blackli
     class Audio {
         constructor() { this.state = 'suspended'; this.currentTime = 0; env.audio = this; }
         async resume() {
+            env.resumeCalls = (env.resumeCalls ?? 0) + 1;
             if (autoplayBlocked && !env.gesture) await new Promise(resolve => blockedResumes.push(resolve));
             else blockedResumes.splice(0).forEach(resolve => resolve());
             if (env.resumeWait) await env.resumeWait.promise;
@@ -102,6 +103,12 @@ async function setup({ allowed = { registered: true, unregistered: true, blackli
     env.tick = async changes => { Object.assign(env.payload, changes); await env.poll(); await flush(); };
     env.click = async kind => { env.gesture = true; try { await channels[kind].button.click(); } finally { env.gesture = false; } };
     env.resumeClick = async () => { env.gesture = true; try { await resume.click(); } finally { env.gesture = false; } };
+    env.pageGesture = async (type = 'click', values = {}) => {
+        const event = { type, isTrusted: true, pointerType: 'mouse', key: 'a',
+            target: { closest: () => null }, ...values };
+        env.gesture = event.isTrusted === true;
+        try { document.handlers[type](event); await flush(); } finally { env.gesture = false; }
+    };
     env.state = kind => channels[kind].status.textContent;
     return env;
 }
@@ -216,7 +223,7 @@ test('missing list and unsupported or blocked audio never claim to be playing', 
     unsupported.document.hidden = true;
     unsupported.document.handlers.visibilitychange();
     const blocked = await setup(); blocked.resumeError = true; await blocked.click('registered');
-    assert.equal(blocked.state('registered'), 'Unmuted - click Resume sound');
+    assert.equal(blocked.state('registered'), 'Unmuted - waiting for browser');
     assert.equal(blocked.feedback.textContent, 'Audio could not start.');
 });
 
@@ -224,7 +231,7 @@ test('Admin opt-out or page exit during resume cannot start late sounds', async 
     for (const action of ['admin', 'exit']) {
         const e = await setup(); e.resumeWait = deferred();
         const click = e.click('registered'); await flush();
-        assert.equal(e.state('registered'), 'Unmuted - click Resume sound');
+        assert.equal(e.state('registered'), 'Unmuted - waiting for browser');
         if (action === 'admin') await e.tick({ settings: { registered: false, unregistered: true } });
         else { e.document.hidden = true; e.window.handlers.pagehide(); }
         e.resumeWait.resolve(); await click;
@@ -263,8 +270,8 @@ test('explicit per-category mute choices survive refresh and page exit', async (
 
 test('autoplay blocking preserves unmuted preferences, polls normally and offers Resume sound', async () => {
     const e = await setup({ preferences: null, autoplayBlocked: true });
-    assert.equal(e.state('registered'), 'Unmuted - click Resume sound');
-    assert.equal(e.state('unregistered'), 'Unmuted - click Resume sound');
+    assert.equal(e.state('registered'), 'Unmuted - waiting for browser');
+    assert.equal(e.state('unregistered'), 'Unmuted - waiting for browser');
     assert.equal(e.channels.registered.button.textContent, 'Mute');
     assert.equal(e.resume.hidden, false);
     await e.tick({ server_ms: 105000, events: [event('u1', 'unregistered', 101000)] });
@@ -275,6 +282,78 @@ test('autoplay blocking preserves unmuted preferences, polls normally and offers
     assert.equal(e.oscillators.length, 0, 'resuming must not play the blocked backlog');
     await e.tick({ server_ms: 110000, events: [event('u2', 'unregistered', 106000)] });
     assert.equal(e.oscillators.length, 4);
+});
+
+test('a normal trusted page click starts permitted sound without a separate Resume click or backlog', async () => {
+    const e = await setup({ preferences: null, autoplayBlocked: true });
+    assert.equal(e.state('registered'), 'Unmuted - waiting for browser');
+    await e.tick({ server_ms: 105000, events: [event('waiting', 'unregistered', 101000)] });
+    await e.pageGesture();
+    assert.equal(e.state('registered'), 'Sound on');
+    assert.equal(e.state('unregistered'), 'Sound on');
+    assert.equal(e.resume.hidden, true);
+    assert.equal(e.oscillators.length, 0, 'starting sound cannot replay reads received while blocked');
+    await e.tick({ server_ms: 110000, events: [event('waiting', 'unregistered', 101000), event('fresh', 'unregistered', 106000)] });
+    assert.equal(e.oscillators.length, 4);
+    assert.equal(e.channels.registered.button.textContent, 'Mute');
+    assert.equal(e.channels.unregistered.button.textContent, 'Mute');
+});
+
+test('keyboard and touch gestures can start sound while scripted events and shortcuts cannot', async () => {
+    const keyboard = await setup({ preferences: null, autoplayBlocked: true });
+    const calls = keyboard.resumeCalls;
+    for (const values of [{ isTrusted: false }, { key: 'Escape' }, { key: 'Control' },
+                           { ctrlKey: true }, { metaKey: true }, { repeat: true }]) {
+        await keyboard.pageGesture('keydown', values);
+    }
+    assert.equal(keyboard.resumeCalls, calls);
+    assert.equal(keyboard.audio.state, 'suspended');
+    await keyboard.pageGesture('keydown', { key: 'Tab' });
+    assert.equal(keyboard.state('registered'), 'Sound on');
+    const touch = await setup({ preferences: null, autoplayBlocked: true });
+    await touch.pageGesture('pointerdown', { pointerType: 'touch' });
+    assert.equal(touch.audio.state, 'suspended');
+    await touch.pageGesture('pointerup', { pointerType: 'touch' });
+    assert.equal(touch.state('unregistered'), 'Sound on');
+});
+
+test('generic gestures preserve mute choices and do not resume hidden or departed pages', async () => {
+    const muted = await setup({ autoplayBlocked: true });
+    await muted.pageGesture();
+    assert.equal(muted.audio, undefined);
+    assert.equal(muted.state('registered'), 'Muted');
+    assert.equal(muted.state('unregistered'), 'Muted');
+    const mixed = await setup({ preferences: { registered: false, unregistered: true }, autoplayBlocked: true });
+    await mixed.pageGesture();
+    assert.equal(mixed.state('registered'), 'Muted');
+    assert.equal(mixed.state('unregistered'), 'Sound on');
+    const hidden = await setup({ preferences: null, autoplayBlocked: true });
+    const calls = hidden.resumeCalls;
+    hidden.document.hidden = true;
+    await hidden.pageGesture();
+    hidden.document.hidden = false;
+    hidden.window.handlers.pagehide();
+    await hidden.pageGesture();
+    assert.equal(hidden.resumeCalls, calls);
+    assert.equal(hidden.audio.state, 'suspended');
+});
+
+test('sound control gestures retain their own action and stale resume failures cannot replace success', async () => {
+    const e = await setup({ preferences: null, autoplayBlocked: true });
+    const calls = e.resumeCalls;
+    await e.pageGesture('click', { target: { closest: () => e.channels.registered.button } });
+    assert.equal(e.resumeCalls, calls);
+    e.resumeWait = deferred();
+    await e.resumeClick();
+    const previous = e.resumeWait;
+    e.resumeWait = undefined;
+    await e.pageGesture();
+    assert.equal(e.state('registered'), 'Sound on');
+    e.resumeError = true;
+    previous.resolve();
+    await flush();
+    assert.equal(e.state('registered'), 'Sound on');
+    assert(!e.feedback.textContent.includes('Audio could not start'));
 });
 
 test('Admin availability cannot erase an operator preference or bypass its saved mute', async () => {
@@ -410,7 +489,7 @@ test('a late OCR correction upgrades a normal chime to blacklist once, without a
 
 test('blacklist respects browser playback permission and hidden-tab baseline without backlog', async () => {
     const e=await setup({autoplayBlocked:true,allowed:{registered:false,unregistered:false,blacklisted:true}});
-    assert.equal(e.state('blacklisted'),'Unmuted - click Resume sound');
+    assert.equal(e.state('blacklisted'),'Unmuted - waiting for browser');
     assert.equal(e.resume.hidden,false);
     await e.resumeClick();
     await e.tick({server_ms:105000,events:[event('b1','blacklisted',101000)]});
@@ -420,7 +499,7 @@ test('blacklist respects browser playback permission and hidden-tab baseline wit
     e.payload={...e.payload,server_ms:110000,events:[event('b2','blacklisted',106000)]};
     e.document.hidden=false;e.document.handlers.visibilitychange();await flush();
     assert.equal(e.oscillators.length,2);
-    assert.equal(e.state('blacklisted'),'Unmuted - click Resume sound');
+    assert.equal(e.state('blacklisted'),'Unmuted - waiting for browser');
     await e.resumeClick();
     await e.tick({server_ms:115000,events:[event('b3','blacklisted',111000)]});
     assert.equal(e.oscillators.length,4);

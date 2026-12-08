@@ -224,7 +224,7 @@ def route_category(path: str) -> str:
                           ("/register/export", "excel"), ("/healthz", "health"), ("/register/", "plate_log")):
         if path.startswith(prefix):
             return label
-    return "plate_log" if path == "/" else "other"
+    return "plate_log" if path in {"/", "/search"} else "other"
 
 
 class SafeServerErrorHandler(logging.Handler):

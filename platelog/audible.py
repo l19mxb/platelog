@@ -16,7 +16,8 @@ def effective_settings(saved: dict | None) -> dict[str, bool]:
 REGISTER_CONTROL = """<section id="register-audio" class="register-audio" aria-label="Vehicle sounds">""" + help_tip(
     "operator-sounds", "Vehicle sounds",
     "Each browser tab remembers Site Registered and Site Unregistered mute choices separately. "
-    "Use Resume sound when your browser requires a click. Sounds play only while this tab is visible. "
+    "Sound starts automatically when the browser allows it. Otherwise, a normal click, tap or keypress on this page "
+    "can start sound; Resume sound is also available. Sounds play only while this tab is visible. "
     "Offboarded Users use the Site Unregistered sound. Blacklist sound is Admin only and has no operator mute."
 ) + """
     <div class="audio-channel" data-audio-channel="registered" data-state="checking">
@@ -54,7 +55,8 @@ def settings_form(csrf: str, settings: dict) -> str:
         <span data-audio-test-status role="status"></span></div>
         <p>The Plate log defaults both sounds to unmuted. Each tab remembers its mute choices across refresh.
         Blacklist alerts have no operator mute control; only Admin can disable them.
-        Use Resume sound if the browser requires a click. Sounds play while the tab is visible.</p></section>"""
+        Sound starts automatically when the browser allows it; otherwise, click, tap or press a key on Plate log.
+        Resume sound remains available. Sounds play while the tab is visible.</p></section>"""
 
 
 JS = """
@@ -198,7 +200,7 @@ JS = """
                 if (document.hidden) { state = 'paused'; text = 'Paused - tab hidden'; }
                 else if (connection !== 'ready') { state = 'paused'; text = 'Paused - disconnected'; }
                 else if (!hasList && kind !== 'blacklisted') { state = 'paused'; text = 'Waiting for vehicle list'; }
-                else if (audio?.state !== 'running') { state = 'paused'; text = 'Unmuted - click Resume sound'; }
+                else if (audio?.state !== 'running') { state = 'paused'; text = 'Unmuted - waiting for browser'; }
                 else { state = 'on'; text = 'Sound on'; }
             }
             channel.row.dataset.state = state;
@@ -268,12 +270,33 @@ JS = """
                 reset();
                 render();
                 void poll();
-            }).catch(error => { status.textContent = error.message; render(); });
+            }).catch(error => {
+                if (version !== resumeVersion || playbackStopped || document.hidden) return;
+                status.textContent = error.message;
+                render();
+            });
         } catch (error) { status.textContent = error.message; }
         render();
     }
 
     resume.addEventListener('click', resumePlayback);
+
+    function resumeFromPageGesture(event) {
+        if (event.isTrusted !== true || document.hidden || playbackStopped || !anyActive() || audio?.state === 'running') return;
+        // Dedicated sound controls own their mute/resume actions. A click on
+        // Mute must not also act as an automatic request to resume playback.
+        if (event.target?.closest?.('[data-audio-toggle], [data-resume-audio]')) return;
+        if (event.type === 'keydown' && (event.repeat || event.ctrlKey || event.altKey || event.metaKey ||
+            ['Escape', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'NumLock', 'ScrollLock', 'PrintScreen', 'Pause'].includes(event.key))) return;
+        if (event.type === 'pointerdown' && event.pointerType !== 'mouse') return;
+        if (event.type === 'pointerup' && event.pointerType === 'mouse') return;
+        // Keep resume synchronous with a real browser gesture. This requests
+        // permission; it neither synthesises activation nor overrides policy.
+        resumePlayback();
+    }
+    for (const name of ['click', 'keydown', 'pointerdown', 'pointerup', 'touchend']) {
+        document.addEventListener(name, resumeFromPageGesture, { capture: true, passive: true });
+    }
 
     for (const kind of mutableKinds) {
         channels[kind].button.addEventListener('click', () => {
@@ -336,7 +359,7 @@ JS = """
                 if (restoreAudio) resumePlayback();
                 reconnecting = true;
                 started = result.server_ms;
-                status.textContent = 'Sound is unmuted. If audio is waiting for the browser, click Resume sound.';
+                status.textContent = 'Sound is unmuted. A click, tap or keypress can let the browser start it; Resume sound is also available.';
                 return;
             }
             if (!hasList && !settings.blacklisted) {

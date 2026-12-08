@@ -78,7 +78,7 @@ def admin_panel(csrf: str, entries: list[dict], *, selected: dict | None = None,
             <div class="form-actions"><button type="submit" name="action" value="save">{'Save changes' if identity else 'Add vehicle'}</button>
             <a href="{ADMIN_URL}">Cancel</a></div></form></section>'''
     return (f'<section><p>{len(entries):,} of {MAX_ENTRIES:,} entries · Applies to all cameras. CSV imports do not change this list.</p>'
-            '<p>Ignored passages are retained and excluded from exports by default. Select Include ignored reads when exporting if needed. '
+            '<p>Ignored passages are retained and always included in manual Excel exports, with Ignore and reason columns. Scheduled CSV reports have a separate Admin setting. '
             'An enabled blacklist entry overrides Ignore. Changing this list does not replay earlier alerts.</p>'
             f'{listing}</section>{editor}')
 

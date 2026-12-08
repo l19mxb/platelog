@@ -109,21 +109,31 @@ Use **Admin → Access & security → Change administrator password**. For a ser
 
 ## Search and export
 
-On **Plate log**, expand **Timed search**: a relative preset, **Last…** with minutes/hours/days, **Today/Yesterday**, or larger **Custom dates** fields. **All retained data** is the default. The panel starts collapsed, shows the selected period in its heading, and remembers your open/closed choice in this browser. Closing it keeps the search applied. Relative searches follow the server clock on page one; later pages keep their time window fixed. **Return to live** resumes it. Custom dates use the site timezone and include the full To minute. Excel uses the displayed window and records its bounds in the summary.
+**Live** monitors incoming reads and refreshes page one every five seconds. **Search** reviews a fixed time window, starting at **Last 10 minutes**. Set **Timed search**, then press **Search**; time-field edits do not apply until that button is pressed. Search does not poll for new rows. Pagination, other filters and Excel retain the applied window; underlying OCR/import/retention data can still change. **Return to Live** resumes monitoring. Custom fields initially suggest midnight in the site timezone; choose the dates/end time you need. The full To minute is included, not the whole day.
 
-Open **Export Excel** beside **Columns**, then select **Download Excel**. Search and export are separate. **Include vehicle photos** starts unticked; photos take longer. The whole export is limited to **10,000 passages**. Photo workbooks split automatically at **5,000 photos or 32 MiB of thumbnails** and download in one ZIP when more than one is needed. Progress and **Cancel export** are available while preparing the report. [Full export safeguards](README.md#open-the-browser-preview)
+Open **Export Excel** beside **Columns**, then **Download Excel**. It always includes matching ignored reads, labelled **Ignored** and **Ignore reason**. Photos start unticked and take longer. The entire export is limited to **10,000 passages**, including ignored reads. Photo workbooks split at **5,000 photos or 32 MiB of thumbnails** and download together in one ZIP. Progress and **Cancel export** remain available. [Export safeguards](README.md#open-the-browser-preview).
 
-**Vehicle history:** click a registration or photo, then review the latest **100** matching passages, **25 per page**. Thumbnails, capture time, camera and status at read appear newest first. **View all history** opens all retained matches on the same detail page. Matching uses the exact normalised latest OCR registration; ignored reads stay excluded unless blacklisted. New passages do not shift the open pages; corrections or retention can change them.
+**Vehicle history:** click a registration or photo for the latest **100** exact-registration matches, **25 per page**. Each row shows a thumbnail, **Vehicle Registration**, capture time, camera and status at read. **View all history** opens all retained matches on the same detail page. Current effective OCR determines grouping; ignored reads stay hidden unless blacklisted. New arrivals do not shift open pages; corrections or retention can change them.
 
 **Vehicle activity:** the heading shows 24-hour passage counts for Total, Site Registered, Site Unregistered, Offboarded and Blacklisted. Repeat visits count again. The three site statuses add up to Total; Blacklisted overlaps them. Counts use the selected Camera and current directory/enabled blacklist, independently of table search filters. The line graph is collapsible; heading counters keep updating.
 
-**Sounds:** the compact strip has separate Site Registered and Site Unregistered Mute/Unmute controls. Offboarded uses the latter. Use **Resume sound** if prompted. Blacklist sound remains Admin-only, with no operator sound card or mute.
+**Sounds:** Live has separate Site Registered and Site Unregistered Mute/Unmute controls; Offboarded uses the latter. Audio starts automatically when permitted or after the first real click/key press, preserving saved mutes. Use **Resume sound** if still prompted. Blacklist sound remains Admin-only.
+
+## Allow sound on managed workstations
+
+PlateLog uses **Web Audio** for its chimes. IT can deploy **AutoplayAllowlist** through the managed browser's policy templates, limited to the approved PlateLog HTTPS origin, for example `https://platelog.example.internal` (include an alternate port if used). [Chrome policy](https://chromeenterprise.google/policies/#AutoplayAllowlist) · [Edge policy](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/AutoplayAllowlist).
+
+1. In Chrome's Google Chrome templates, set **AutoplayAllowlist**. In Edge's Microsoft Edge templates, set **Allow media autoplay on specific sites (AutoplayAllowlist)**. Add only the site's approved origin; keep unrelated/global autoplay settings unchanged.
+2. Check the value and status in `chrome://policy` or `edge://policy`, then close and reopen the PlateLog tab. [Chrome verification](https://support.google.com/chrome/a/answer/10407780) · [Edge verification](https://learn.microsoft.com/en-us/deployedge/configure-microsoft-edge).
+3. Enable the required categories in **Admin → Audible alerts**, open **Live** and test real chimes on each approved browser build, including a fresh tab without prior interaction. Confirm **Sound on** and workstation volume. Keep the tab visible.
+
+A site's Sound permission is not proof that Web Audio autoplay is allowed. Chrome documents Web Audio's autoplay restrictions; Microsoft's allowlist documentation describes media autoplay, so verify PlateLog's actual chimes on the deployed Edge build. PlateLog starts automatically when permitted, otherwise retries on the first real click/key press and retains **Resume sound** as a fallback. Saved mutes stay muted. [Web Audio behaviour](https://developer.chrome.com/blog/autoplay/#web-audio).
 
 ## Manage ignored registrations
 
 Open **Admin → Ignored registrations** to add an exact registration and reason, edit it, disable/enable it or remove it. The list applies to all cameras and is independent of CSV imports. Enabled matches stay out of the viewer, counters and history and suppress ordinary sound/VAPIX/email actions. **Blacklist takes priority.** Evidence follows normal retention and **Last read received** still updates.
 
-Manual Excel and daily CSV schedules both default **Include ignored reads** off. Enable it only when needed; reports identify **Ignored** and **Ignore reason**. Both report types include **Device capture time** and **Server received time**, to seconds with UTC offsets. These can describe different packets: earliest device capture versus the first inserted packet's stored receipt. Keep cameras and the server synchronised to the approved NTP source.
+**Excel always includes matching ignored reads**; the daily CSV schedule retains its separate **Include ignored reads** option, off by default. Reports identify **Ignored** and **Ignore reason** and include **Device capture time** and **Server received time**, to seconds with UTC offsets. These can describe different packets: earliest device capture versus the first inserted packet’s stored receipt. Synchronise cameras and server to the approved NTP source.
 
 ## Download diagnostics
 

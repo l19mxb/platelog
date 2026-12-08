@@ -1,5 +1,6 @@
 """Server-clock relative windows and an accessible custom time selector."""
 import re
+import time as system_time
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 from html import escape
@@ -71,24 +72,34 @@ def resolve_window(period, start, end, duration, unit, as_of, now_ms, zone):
     return TimeWindow(period, label, max(0, anchor - span), anchor + 1, anchor)
 
 
-def form_controls(filters):
+def form_controls(filters, *, now_ms=None):
+    reference = filters.as_of if filters.as_of is not None else (
+        system_time.time_ns() // 1_000_000 if now_ms is None else now_ms)
+    midnight = datetime.fromtimestamp(reference / 1000, filters.zone).strftime('%Y-%m-%dT00:00')
+    ordered = (('relative', dict(OPTIONS)['relative']), *(item for item in OPTIONS if item[0] != 'relative'))
     options = ''.join(f'<option value="{key}"{" selected" if filters.period == key else ""}>{label}</option>'
-                      for key, label in OPTIONS)
+                      for key, label in ordered)
     units = ''.join(f'<option value="{key}"{" selected" if filters.unit == key else ""}>{key}</option>' for key in UNITS)
     custom, relative = filters.period == 'custom', filters.period == 'relative'
     fixed = filters.period in {'all', 'custom'}
-    return f'''<details id="timed-search" class="time-filter">
-        <summary title="Show or hide the time filters. Your search stays applied when closed.">Timed search <span data-timed-search-selection>· {escape(filters.time_label)}</span></summary>
+    # A submitted blank Custom bound is intentional and stays open-ended. Hidden
+    # fields can suggest midnight without changing the currently applied filter.
+    start = filters.start if custom else filters.start or midnight
+    end = filters.end if custom else filters.end or midnight
+    return f'''<fieldset id="timed-search" class="time-filter" data-default-midnight="{midnight}">
+        <legend>Timed search <span data-timed-search-selection>· {escape(filters.time_label)}</span></legend>
         <div class="time-filter-fields">
         <label for="time-range">Period<select id="time-range" name="range" aria-label="Timed search period" aria-describedby="time-range-help"
-            title="Relative ranges move with the server clock. Choose Custom dates for exact dates and times.">{options}</select></label>
+            title="Choose Last and an amount, or Custom dates for exact dates and times. Press Search to apply.">{options}</select></label>
         <div class="relative-fields" data-relative-fields {"" if relative else "hidden"}>
         <label for="relative-amount">Last<input id="relative-amount" name="duration" type="number" min="1" max="3650"
             value="{escape(filters.duration)}" title="Enter 1–3650 in the selected unit. A day is a rolling 24 hours." required {"" if relative else "disabled"}></label>
         <label for="relative-unit">Unit<select id="relative-unit" name="unit" {"" if relative else "disabled"}>{units}</select></label></div>
         <div class="custom-fields" data-custom-fields {"" if custom else "hidden"}>
-        <label for="range-start">From<input id="range-start" type="datetime-local" name="start" title="Start of the selected minute in {escape(str(filters.zone))}." value="{escape(filters.start)}" {"" if custom else "disabled"}></label>
-        <label for="range-end">To<input id="range-end" type="datetime-local" name="end" title="Includes the full selected minute in {escape(str(filters.zone))}." value="{escape(filters.end)}" {"" if custom else "disabled"}></label></div>
+        <label for="range-start">From<input id="range-start" type="datetime-local" name="start" data-default-midnight="{midnight}" title="Start of the selected minute in {escape(str(filters.zone))}. Clear this bound for an open-ended search." value="{escape(start)}" {"" if custom else "disabled"}></label>
+        <label for="range-end">To<input id="range-end" type="datetime-local" name="end" data-default-midnight="{midnight}" title="Includes the full selected minute in {escape(str(filters.zone))}, not the whole day. Clear this bound for an open-ended search." value="{escape(end)}" {"" if custom else "disabled"}></label></div>
         <input type="hidden" name="as_of" value="{filters.as_of if filters.as_of is not None else ''}" {"disabled" if fixed else ""}>
+        <button type="submit" name="apply" value="now">Search</button><a href="/search" data-clear-search>Reset search</a>
         <p class="time-help" id="time-range-help">Uses the PlateLog server clock and <strong>{escape(str(filters.zone))}</strong>.
-        Relative searches move with live updates; Custom includes the full To minute. Leave a Custom bound empty for an open-ended search.</p></div></details>'''
+        Press Search to apply or update the time window. Results stay fixed while you review them; the underlying records can still change.
+        Custom includes the full To minute, not the whole day. Clear either Custom bound for an open-ended search.</p></div></fieldset>'''
