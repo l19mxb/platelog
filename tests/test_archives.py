@@ -403,6 +403,30 @@ class ArchiveTests(unittest.TestCase):
             with archives.read_connection(self.store):
                 pass
 
+    def test_empty_or_date_pruned_catalogue_keeps_hot_tables_and_indexed_search_plan(self):
+        current, _ = self.event(NOW, 'CURRENT')
+        self.event(NOW - 1000, 'EARLIER')
+        def assert_hot_plan():
+            with archives.read_connection(self.store, start_ms=NOW - 500, end_ms=NOW + 1) as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM sqlite_temp_schema WHERE type='view'").fetchone()[0], 0)
+                query = 'SELECT id FROM passages WHERE first_ms>=? AND first_ms<? ORDER BY first_ms DESC,id DESC LIMIT 50'
+                parameters = (NOW - 500, NOW + 1)
+                self.assertEqual([row[0] for row in db.execute(query, parameters)], [current['passage_id']])
+                plan = [row[3] for row in db.execute('EXPLAIN QUERY PLAN ' + query, parameters)]
+                self.assertTrue(any('passage_order' in step for step in plan), plan)
+                self.assertFalse(any('MATERIALIZE' in step for step in plan), plan)
+        assert_hot_plan()  # No archive files exist at all.
+        self.event(OLD, 'COLD')
+        self.archive()
+        missing = self.file()
+        moved = missing.with_suffix('.unavailable')
+        missing.rename(moved)
+        self.addCleanup(lambda: moved.rename(missing) if moved.exists() else None)
+        assert_hot_plan()  # An unrelated unavailable quarter is safely pruned.
+        with archives.read_connection(self.store, quarter_selector=lambda db: set()) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM sqlite_temp_schema WHERE type='view'").fetchone()[0], 0)
+            self.assertEqual(db.execute('SELECT count(*) FROM passages').fetchone()[0], 2)
+
     def test_read_overlap_is_deduplicated_and_only_validated_quarters_are_exposed(self):
         first, _ = self.event()
         self.event(milliseconds('2026-05-01T00:00:00+00:00'), 'QUARTERTWO')

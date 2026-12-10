@@ -210,8 +210,7 @@ PASSAGE_MATCH = f"""FROM passages p WHERE p.first_ms BETWEEN ? AND ?
         SELECT 1 FROM packets r WHERE r.passage_id=p.id
         AND (r.plate_key=? OR (? AND instr(r.plate_key,?)>0))))
     AND (?='' OR ?=coalesce((
-        SELECT site.status FROM vehicle_directory site WHERE site.plate_key=(
-            SELECT plate_key FROM packets WHERE passage_id=p.id ORDER BY {PACKET_ORDER} LIMIT 1)), 'unregistered'))
+        SELECT site.status FROM vehicle_directory site WHERE site.plate_key=p.history_plate_key), 'unregistered'))
     AND (? OR NOT {ignored_sql('p.history_plate_key')})"""
 
 
@@ -1173,13 +1172,23 @@ class Store:
                     path.unlink()
 
     def _summary(self, db: sqlite3.Connection, row: sqlite3.Row) -> dict:
+        archived = db.execute("SELECT quarter FROM main.archive_passages WHERE id=? AND NOT EXISTS "
+                              "(SELECT 1 FROM main.passages WHERE id=?)", (row["id"], row["id"])).fetchone()
+        # The read context has already validated the selected passage's quarter.
+        # Join its indexed source tables directly: joining two UNION views makes
+        # SQLite materialize the entire image catalogue for every displayed row.
+        packet_table = "main.archive_packets" if archived else "main.packets"
+        image_table = "main.archive_images" if archived else "main.images"
+        arrival = "source_rowid" if archived else "rowid"
+        order = PACKET_ORDER.replace("rowid", arrival)
         packets = db.execute(
-            f"SELECT plate,direction,metadata FROM packets WHERE passage_id=? ORDER BY {PACKET_ORDER}",
+            f"SELECT plate,direction,metadata FROM {packet_table} WHERE passage_id=? ORDER BY {order}",
             (row["id"],),
         ).fetchall()
         photos = db.execute(
-            """SELECT images.id FROM packets JOIN images ON images.packet_id=packets.id WHERE passage_id=?
-               ORDER BY capture_ms DESC,counter DESC,received_ms DESC,packets.rowid DESC,images.position""",
+            f"""SELECT image.id FROM {packet_table} packet JOIN {image_table} image ON image.packet_id=packet.id
+                WHERE packet.passage_id=? ORDER BY packet.capture_ms DESC,packet.counter DESC,
+                packet.received_ms DESC,packet.{arrival} DESC,image.position""",
             (row["id"],),
         ).fetchall()
         direction = next((packet["direction"] for packet in packets if packet["direction"] != "unknown"), "unknown")
@@ -1187,9 +1196,7 @@ class Store:
                                (plate_key(packets[0]["plate"]),)).fetchone()
         ignored = None if blacklist else db.execute(
             "SELECT reason FROM ignored_plates WHERE plate_key=? AND enabled=1", (plate_key(packets[0]["plate"]),)).fetchone()
-        received = db.execute("SELECT received_ms FROM packets WHERE passage_id=? ORDER BY rowid LIMIT 1", (row["id"],)).fetchone()[0]
-        archived = db.execute("SELECT quarter FROM main.archive_passages WHERE id=? AND NOT EXISTS "
-                              "(SELECT 1 FROM main.passages WHERE id=?)", (row["id"], row["id"])).fetchone()
+        received = db.execute(f"SELECT received_ms FROM {packet_table} WHERE passage_id=? ORDER BY {arrival} LIMIT 1", (row["id"],)).fetchone()[0]
         return {"id": row["id"], "camera": row["camera"], "capture_ms": row["first_ms"],
                 "archived": archived is not None, "archive_quarter": archived["quarter"] if archived else None,
                 "server_received_ms": received,
@@ -1333,13 +1340,17 @@ class Store:
 
     def _detail(self, db: sqlite3.Connection, row: sqlite3.Row) -> dict:
         history = []
+        cold = db.execute("SELECT 1 FROM main.passages WHERE id=?", (row["id"],)).fetchone() is None
+        packet_table = "main.archive_packets" if cold else "main.packets"
+        image_table = "main.archive_images" if cold else "main.images"
+        order = PACKET_ORDER.replace("rowid", "source_rowid") if cold else PACKET_ORDER
         packets = db.execute(
-            f"""SELECT id,capture_ms,received_ms,counter,plate,direction,state FROM packets
-                WHERE passage_id=? ORDER BY {PACKET_ORDER}""", (row["id"],),
+            f"""SELECT id,capture_ms,received_ms,counter,plate,direction,state FROM {packet_table}
+                WHERE passage_id=? ORDER BY {order}""", (row["id"],),
         )
         for packet in packets:
             images = db.execute(
-                "SELECT id,sha256,byte_count FROM images WHERE packet_id=? ORDER BY position",
+                f"SELECT id,sha256,byte_count FROM {image_table} WHERE packet_id=? ORDER BY position",
                 (packet["id"],),
             )
             history.append({**dict(packet), "images": [dict(image) for image in images]})
@@ -1360,11 +1371,9 @@ class Store:
         with archives.read_connection(self, include_archives=include_archives,
                                       quarter_selector=lambda db: self._vehicle_quarters(db, passage_id, history=True)) as db:
             selected = db.execute(f"""SELECT p.*,p.rowid AS arrival_rowid,
-                                            latest.plate,latest.plate_key,
-                                            {ignored_sql('latest.plate_key')} AS ignored
-                                       FROM passages p JOIN packets latest ON latest.rowid=(
-                                           SELECT rowid FROM packets WHERE passage_id=p.id
-                                           ORDER BY {PACKET_ORDER} LIMIT 1)
+                                            p.history_plate_key AS plate_key,
+                                            {ignored_sql('p.history_plate_key')} AS ignored
+                                       FROM passages p
                                        WHERE p.id=?""", (passage_id,)).fetchone()
             if selected is None:
                 return None
@@ -1406,7 +1415,7 @@ class Store:
             return {"rows": rows, "total": total, "available": available,
                     "page": page, "pages": pages, "all_history": all_history,
                     "anchor": anchor, "anchor_reset": anchor_reset,
-                    "plate": selected["plate"], "plate_key": selected["plate_key"],
+                    "plate": selected_detail["plate"], "plate_key": selected["plate_key"],
                     "selected_detail": selected_detail,
                     "selected_in_history": selected_page is not None, "selected_page": selected_page}
 

@@ -329,6 +329,12 @@ def read_connection(store, *, include_archives=True, start_ms=None, end_ms=None,
             # same snapshot as their selected passage/effective OCR identity.
             selected = quarter_selector(db) if quarter_selector is not None else None
             catalogue = validate_catalog(db, store.database.parent, start_ms=start_ms, end_ms=end_ms, quarters=selected)
+            if not catalogue:
+                # Even an empty UNION view can make SQLite materialise correlated
+                # searches and lose the hot tables' indexes. No cold quarter is
+                # needed here, so retain the original indexed main-table plan.
+                yield db
+                return
             quarters = ",".join("'" + item["quarter"] + "'" for item in catalogue)
             scope = f"a.quarter IN ({quarters})" if quarters else "0"
             for table in ("passages", "packets", "images"):

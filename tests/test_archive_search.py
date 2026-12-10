@@ -66,6 +66,39 @@ class ArchiveSearchTests(unittest.TestCase):
         with closing(self.store.connect()) as db:
             return Path(db.execute('SELECT path FROM archive_files ORDER BY quarter LIMIT 1').fetchone()[0])
 
+    def test_summary_photo_queries_probe_each_indexed_source_without_materializing_image_catalogues(self):
+        cold = self.capture('SAME123', image=True)
+        self.move()
+        hot = self.capture('SAME123', age=1, image=True)
+        queries = []
+        connect = self.store.connect
+
+        def traced():
+            db = connect()
+            db.set_trace_callback(queries.append)
+            return db
+
+        with patch.object(self.store, 'connect', side_effect=traced):
+            rows, total, _ = self.store.passage_page('', '', 1, 50, include_archives=True)
+            history = self.store.vehicle_history(hot['passage_id'])
+            detail = self.store.detail(cold['passage_id'])
+        self.assertEqual(total, 2)
+        self.assertTrue(all(row['images'] == 1 for row in rows))
+        self.assertEqual([row['id'] for row in history['rows']], [hot['passage_id'], cold['passage_id']])
+        self.assertEqual(detail['history'][0]['images'][0]['id'], next(row['photo_id'] for row in rows if row['archived']))
+        photos = [query for query in queries if query.lstrip().startswith('SELECT image.id FROM ')]
+        self.assertTrue(any('main.packets packet' in query for query in photos))
+        self.assertTrue(any('main.archive_packets packet' in query for query in photos))
+        with closing(connect()) as db:
+            for query in photos:
+                plan = '\n'.join(row[3] for row in db.execute('EXPLAIN QUERY PLAN ' + query))
+                self.assertNotIn('MATERIALIZE', plan)
+                self.assertNotIn('SCAN image', plan)
+                self.assertIn('SEARCH packet USING INDEX ', plan)
+                self.assertIn('SEARCH image USING INDEX ', plan)
+                expected = 'archive_image_packet' if 'main.archive_images' in query else 'image_packet'
+                self.assertIn(expected, plan)
+
     def test_search_export_daily_report_and_detail_preserve_capture_and_first_receipt(self):
         self.directory('Yes')
         first = self.capture('OLDGUESS', track='same', received=NOW - 1000,
