@@ -2,9 +2,11 @@
 
 **Measured 1 December 2026.** These results describe application revision [`d26d2c1612579ce0aa49e6a64efb51a1d190f119`](https://github.com/l19mxb/platelog/commit/d26d2c1612579ce0aa49e6a64efb51a1d190f119). [IT pilot brief](IT-PILOT-BRIEF.md) · [Machine-readable results](benchmarks/2026-12-01.json)
 
+**Archive release scope — 10 December 2026:** [Functional acceptance](validation/windows-server-archives-2026-12-10.json) covers archive correctness, not an archive backfill or archive-inclusive search/export performance benchmark. The timings below predate archive-inclusive reads. Assess the actual production dataset, storage and concurrent workload before relying on them for archived searches.
+
 ## Workload and recommended VM
 
-At **7,000 passages/week**, traffic averages **1,000/day**: roughly **364,000 per 52 weeks**, or **360,000 within the default 360-day passage retention**. Default photo retention is 90 days. Cleanup must remain enabled for retained data to stabilise around these estimates. Camera corrections and state updates can create several event packets for one passage.
+At **7,000 passages/week**, traffic averages **1,000/day**, or roughly **364,000 per 52 weeks**. The current default keeps **90 days live** and moves older passages to quarterly archives with **no automatic expiry**. Live rows can stabilise around 90,000, while total live-plus-archive data continues to grow. Photo retention defaults to **90 days** independently. Camera corrections and state updates can create several event packets for one passage.
 
 | Component | Recommended starting allocation |
 | --- | --- |

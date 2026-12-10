@@ -37,7 +37,7 @@ The default settings file is `C:\ProgramData\PlateLog\config\installation.json`.
 
 After configuring a camera, use `Start-PlateLog.ps1 -EnableCamera` to enable dedicated camera HTTPS **8766**. Both listeners use the selected certificate. Staff and camera ports must differ.
 
-For staff access by an additional DNS name or IP address, use `Start-PlateLog.ps1 -StaffAlias '192.168.86.70'` (replace with the server's address). The certificate must include every name/IP used in its SAN; clients must trust its issuer. This keeps the primary DNS name and camera hostname unchanged. The Python equivalent is the repeatable `--staff-alias HOST` option. Firewall rules still determine which client addresses can connect.
+For staff access by an additional DNS name or IP address, use `Start-PlateLog.ps1 -StaffAlias '192.0.2.10'` (replace this documentation example with the server's address). The certificate must include every name/IP used in its SAN; clients must trust its issuer. This keeps the primary DNS name and camera hostname unchanged. The Python equivalent is the repeatable `--staff-alias HOST` option. Firewall rules still determine which client addresses can connect.
 
 IT should register its approved supervisor/startup task with the selected runtime identity and the package as working directory. Setup does not install a service wrapper, register a startup task or start the application automatically. Verify reboot startup and file/share access under the actual identity.
 

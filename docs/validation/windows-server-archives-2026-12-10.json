@@ -1,0 +1,107 @@
+{
+  "result": "Passed",
+  "checked_utc": "2026-12-10T11:31:10.661106+00:00",
+  "application_commit": "92eb4c12e63f5595a02579d14e1d39691aa6ed99",
+  "application_tree": "11c43c8d8ba27a644d82847aa0c807ae4b9dd2ac",
+  "tested_archive_sha256": "39359b4a5803344fd9b65f83017dc026a0729fed4454e7894daf6c4248ba3256",
+  "tested_archive_bytes": 18166273,
+  "packaged_windows_tests": 356,
+  "packaged_windows_test_seconds": 214.663,
+  "runtime": {
+    "operating_system": "Windows Server 2025",
+    "python": "3.15.2",
+    "sqlite": "3.53.4",
+    "runtime_and_dependencies_changed": false
+  },
+  "changes": [
+    "Nightly quarterly archives with 90 days live and an Admin folder test/status screen",
+    "Indexed archive-inclusive Search, vehicle history, Excel and scheduled CSV",
+    "Indexed per-passage photo summaries and an empty-archive direct-read fast path",
+    "Verified copy before live-row removal, restart recovery and global duplicate suppression",
+    "Independent photo expiry and no automatic archive expiry or fallback passage deletion",
+    "Required archive failures are explicit; unrelated live intake and recent vehicle details remain available"
+  ],
+  "local_validation": {
+    "full_suite_tests": 356,
+    "full_suite_seconds": 201.206,
+    "node_audio_cases": 28
+  },
+  "windows_local_service_smoke": {
+    "result": "Passed",
+    "synthetic_only": true,
+    "passages": 3,
+    "archived_passages": 2,
+    "remaining_live_passages": 1,
+    "verified": [
+      "Copy and archive-inclusive reads",
+      "Original receipt ordering and exact replay suppression",
+      "Reconciliation preserves retained archived photos",
+      "Required missing archive fails closed",
+      "Live rows remain available while required archive is missing",
+      "Independent photo expiry preserves live and archived event evidence",
+      "SQLite quick check and foreign-key check"
+    ],
+    "listeners_started": 0,
+    "device_commands_sent": 0,
+    "emails_sent": 0
+  },
+  "browser_validation": {
+    "synthetic_interactions_passed": 14,
+    "desktop_css_width": 1067,
+    "narrow_css_width": 325,
+    "unexpected_console_errors_or_warnings": 0,
+    "actual_windows_site_checked": true,
+    "actual_site_checks": [
+      "Live50Rows",
+      "SearchDefault10Minutes",
+      "SearchArchiveScopeVisible",
+      "AdminArchiveDefaultsOn90Days0200",
+      "VehicleHistoryAccessible",
+      "ReturnedToLiveAdminSignedOut"
+    ],
+    "synthetic_ui_source_identical_to_original_archive_release": true,
+    "actual_site_screenshots_published": false,
+    "screenshots_sha256": {
+      "archive-admin.jpg": "52bd78dd580e59ebc634bc73e43dcbedb31b368931bb04348b4dda3672318b66"
+    },
+    "downloaded_workbooks": [
+      {
+        "rows": 12,
+        "embedded_images": 0,
+        "live_and_archived": true,
+        "synthetic_only": true
+      },
+      {
+        "rows": 12,
+        "embedded_images": 12,
+        "live_and_archived": true,
+        "synthetic_only": true
+      }
+    ]
+  },
+  "deployment": {
+    "existing_data_schema_and_rowids_preserved": true,
+    "saved_configuration_preserved": true,
+    "only_archive_schema_and_settings_added": true,
+    "zero_real_passages_archived_at_update": true,
+    "final_update_source_only_no_schema_or_settings_change": true,
+    "original_archive_adoption_commit": "604ca14b2c8c5cee862f7b121b297726058aef08",
+    "runtime_binary_hashes_preserved": true,
+    "guest_default_routes": 0,
+    "real_camera_relay_or_email_actions": 0,
+    "existing_log_only_rule_preserved": true,
+    "three_state_tester_resumed": true,
+    "staff_and_camera_tls": "TLSv1.3",
+    "certificates_unchanged": true,
+    "cloud_tunnel_or_access_policy_changed": false
+  },
+  "limits": {
+    "archive_capacity": "No automatic archive expiry. Agree capacity, disposal and coordinated backup/restore with IT.",
+    "live_data_boundary": "Live monitoring uses live rows; Search, history and reports can include matching archive records.",
+    "archive_availability": "A required missing or invalid quarter fails the affected read explicitly; do not treat it as an empty result.",
+    "photo_retention": "Photo retention remains independent. An archive does not preserve an already expired JPEG.",
+    "deployment_scope": "The initial archive adoption added only archive schema/settings; the final update changed source only. No real retained passage was eligible for movement at either update; archive moves used isolated synthetic data.",
+    "security_scope": "Functional acceptance, not a new SOC 2 assessment, native runtime patch, workplace sign-off or physical relay acceptance.",
+    "benchmark_scope": "Earlier search and export measurements predate archive-inclusive reads; no new archive backfill or archive search performance benchmark is claimed."
+  }
+}

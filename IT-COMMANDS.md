@@ -2,7 +2,7 @@
 
 Tested on **Windows Server 2025** with **CPython 3.15.2 x64** and **SQLite 3.53.4**.
 
-**Current functional validation:** `535a540` passed 310 packaged Windows tests. [Live/Search, history and export receipt](docs/validation/windows-server-live-search-2026-12-07.json). Earlier benchmark and security results retain their stated scope.
+**Current functional validation:** `92eb4c1` passed 356 packaged Windows tests. [Archive, Search/history and export receipt](docs/validation/windows-server-archives-2026-12-10.json). Earlier benchmark and security results retain their stated scope.
 
 **Meeting/approval:** [Pilot brief](docs/IT-PILOT-BRIEF.md) · [System architecture](docs/ARCHITECTURE.md). **Starting VM:** 4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data storage, SSD-backed, 1 Gbps LAN. [Sizing assumptions and measured ten-desk performance](docs/PERFORMANCE.md).
 

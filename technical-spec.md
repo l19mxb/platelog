@@ -129,6 +129,8 @@ The nightly archive policy defaults to enabled, 90 live days and 02:00 in the di
 
 Live/activity/sounds use live data. Search, history and reports can include archived records with normal current directory, Blacklist and Ignore semantics. Original recorded classification and first-inserted server receipt order are retained. Duplicate archived packets remain deduplicated on intake, and watermark allocation prevents arrival row IDs being reused after archive moves. Missing or invalid archive evidence fails the affected search/export explicitly; live intake remains available.
 
+Packet and photo summaries use indexed lookups in the selected passage's live or archive tables. Reads with no relevant archive quarter use the live tables directly, avoiding repeated materialisation of a combined photo catalogue.
+
 Admin configures enable/pause, live days, nightly time and a local folder, with a service-identity folder test and job status. Old quarters retain their recorded paths after a destination change. Pausing or failure never enables automatic deletion of unarchived records. Archives have no automatic expiry. Photo retention defaults to 90 days independently; archive image references protect retained global JPEGs from orphan reconciliation, and expired images remain labelled. [Operator and recovery instructions](docs/ARCHIVING.md).
 
 Use SQLite’s backup API for a consistent database copy. Pin the images referenced by that snapshot against retention until they have been copied and verified. Keep backups on approved separate storage and perform a restore test that checks records and JPEG hashes. Log and alert on failed maintenance or low disk space; never report a successful ingest after a write fails.
