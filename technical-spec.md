@@ -145,6 +145,8 @@ The offline restore requires an independently trusted whole-backup SHA-256 and a
 
 Recovery ZIPs contain private keys, paired Tester credentials, notification passwords and personal data in plaintext. Windows ACLs restrict the application-owned destination subfolder; PlateLog does not provide encryption or an external immutable backup service. Diagnostics expose only safe job summaries and never include backup contents. Existing generated reports and external registration source files are excluded; the imported directory is in the database.
 
+Standalone Windows SMB storage can use an IT-provisioned authenticated global mapping restricted to the runtime identity, SYSTEM and Administrators. The protected recovery registration optionally binds one exact UNC root to a dedicated non-administrator storage account SID. Only that root and its descendants use the remote SID for private ACL checks; local staging and restore permissions are unchanged. The web UI cannot set a SID or SMB password. Restore clears the binding and records it for IT to re-provision; Windows mapping credentials are an external dependency, not a backup asset.
+
 ## Build and pilot gates
 
 ### Implemented offline diagnostics

@@ -12,7 +12,7 @@ from types import MappingProxyType
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from platelog.backups import backup_schedule, recovery_available
+from platelog.backups import backup_schedule, check_backup_folder, recovery_available
 from platelog.credentials import password_verifier
 from platelog.diagnostics import build_support_bundle, record_event
 from platelog.preview import make_preview
@@ -140,7 +140,8 @@ class BackupAdminTests(unittest.IsolatedAsyncioTestCase):
     async def test_changed_descriptor_blocks_enable_and_queue_without_saving(self):
         self.assertTrue(recovery_available(self.store, self.profile)['available'])
         self.profile.path.write_text('{"changed":"synthetic registration"}', encoding='utf-8')
-        for path, fields in (('/admin/backups', {'enabled': 'yes'}), ('/admin/backups/run', {})):
+        for path, fields in (('/admin/backups', {'enabled': 'yes'}),
+                             ('/admin/backups', {'test_folder': 'yes'}), ('/admin/backups/run', {})):
             with self.subTest(path=path):
                 status, _, page = await self.post(path, fields)
                 self.assertEqual(status, 400)
@@ -159,9 +160,13 @@ class BackupAdminTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_folder_probe_does_not_save_or_start_backup(self):
         before = set(self.folder.iterdir())
-        with patch('platelog.preview.request_backup') as queued:
-            status, _, page = await self.post(fields={'test_folder': 'yes', 'run_time': 'not-a-time', 'keep_count': 'bad'})
+        with patch('platelog.preview.request_backup') as queued, \
+                patch('platelog.preview.check_backup_folder', wraps=check_backup_folder) as checked:
+            status, _, page = await self.post(fields={'test_folder': 'yes', 'run_time': 'not-a-time', 'keep_count': 'bad',
+                'backup_storage_sid': 'S-1-1-0', 'backup_storage_root': r'\\unapproved\share'})
         self.assertEqual(status, 200)
+        self.assertEqual(checked.call_args.args[2], self.profile, 'Only the existing trusted profile reaches the engine')
+        self.assertIsNone(self.profile.backup_storage, 'Web fields must never create a storage identity')
         self.assertIn(b'wrote, read and removed a test file', page)
         self.assertIsNone(self.store.setting('backup_schedule'))
         self.assertEqual(set(self.folder.iterdir()), before)

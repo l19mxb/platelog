@@ -5,10 +5,10 @@ Use **Admin → Backups** for a recoverable PlateLog installation. Quarterly arc
 ## Configure the schedule
 
 1. Register the matching offline installation ZIP and approved Python installer during setup. Keep both files at durable, protected paths readable by the runtime account. Existing installations need the [recovery registration command](../IT-COMMANDS.md#schedule-full-recovery-backups). Re-register and restart after changing the release, certificate or launch options.
-2. Give the runtime account access to an existing destination folder on separate protected storage. A server-local folder does not protect against loss of that server. A UNC share needs an approved service identity with share and NTFS permissions, and support for private Windows file permissions. Local Service normally cannot authenticate remotely.
+2. Give the runtime account access to an existing destination folder on separate protected storage. A server-local folder does not protect against loss of that server. A UNC share needs authenticated SMB access, share/NTFS permissions and support for private Windows file permissions. For standalone servers using Local Service, follow the storage registration below.
 3. Open **Admin → Backups**, enter the destination and select **Test folder**. This uses the application's actual runtime permissions.
 4. Choose the nightly time and how many successful full backups to retain, then enable and save. Defaults are **03:00**, **7 successful backups**, and **schedule disabled until configured**. Times use the site's display timezone.
-5. Select **Back up now** and confirm a successful verified result. This uses the saved destination. Check the latest successful backup regularly and monitor free space separately.
+5. Confirm a successful verified result. If today's scheduled time has already passed, enabling the schedule starts one catch-up backup. Otherwise select **Back up now** to test the saved destination. Wait for the current job to finish before requesting another. Check the latest successful backup regularly and monitor free space separately.
 
 Every backup is a full copy. Allow space for the retained copies plus the next backup and temporary snapshot files. Retained photos usually dominate size; changing photo retention does not remove photos from older backups. Set backup retention and disposal according to site policy.
 
@@ -29,6 +29,14 @@ Camera intake can continue during backup. Photo-file deletion is deferred while 
 Only referenced notification password variables are copied. A password never configured for an inactive rule remains absent and is labelled accordingly; a missing password required by a Live rule fails the backup. A successful folder test checks private permissions as well as writing, reading and removing a test file.
 
 Backups contain personal data and secrets. They are **not encrypted by PlateLog**. Use protected storage, restricted permissions and IT-approved encryption at rest and in transit. Keep a trusted copy of the backup checksum separately: a checksum detects changed bytes, but does not authenticate an attacker-controlled replacement.
+
+## Standalone Windows backup share
+
+Local Service normally cannot authenticate to another computer. IT can provide a persistent authenticated SMB global mapping restricted to the runtime account, SYSTEM and Administrators. Use a dedicated **non-administrator storage account**, SMB signing/encryption, a private firewall scope and an encrypted storage volume. Do not use a storage-server Administrator account or grant access to Everyone.
+
+Register the exact UNC root and the storage account's full SID with the [recovery registration command](../IT-COMMANDS.md#schedule-full-recovery-backups). This is a protected server configuration, not an Admin web setting. PlateLog then checks private permissions against that remote account only within the registered root. Local staging and restored files keep the runtime account's normal private permissions. A different UNC destination needs IT to register its matching root and identity.
+
+Windows manages the SMB credential; it is not stored in the PlateLog registration or recovery ZIP. Record how to recreate the account/mapping in IT's protected credential system. Restore clears the original remote permission binding and leaves its metadata in `recovery-notes.json`. Recreate the mapping and re-register the approved storage root/SID before resuming scheduled jobs on a rebuilt server.
 
 ## Rebuild after server failure
 

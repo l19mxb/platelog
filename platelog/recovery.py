@@ -16,7 +16,7 @@ import ssl
 import stat
 from contextlib import closing
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import MappingProxyType
 from typing import Mapping
 from zipfile import BadZipFile, ZipFile
@@ -42,6 +42,65 @@ class RecoveryAsset:
     sha256: str
 
 
+def _unc_path(value: str) -> PureWindowsPath:
+    """Validate UNC syntax before Windows can normalise ambiguous components."""
+    _require(isinstance(value, str) and 1 <= len(value) <= 1024 and value == value.strip()
+             and not any(ord(char) < 32 for char in value), 'Use a dedicated absolute UNC backup folder.')
+    value = value.replace('/', '\\')
+    _require(value.startswith('\\\\') and not value.startswith(('\\\\?\\', '\\\\.\\')),
+             'Use a dedicated absolute UNC backup folder.')
+    # A single final separator is harmless; repeated/interior separators, dot
+    # traversal, ADS, wildcard and Win32 trailing-dot/space aliases are not.
+    if value.endswith('\\'):
+        value = value[:-1]
+    parts = value[2:].split('\\')
+    _require(len(parts) >= 2 and all(part and part not in ('.', '..')
+             and not part.endswith((' ', '.')) and not any(char in '<>:"|?*' for char in part)
+             for part in parts), 'Use an unambiguous dedicated UNC backup folder.')
+    _host(parts[0].lower())
+    path = PureWindowsPath(value)
+    _require(bool(path.drive) and path.is_absolute(), 'Use a dedicated absolute UNC backup folder.')
+    return path
+
+
+@dataclass(frozen=True)
+class RecoveryStorage:
+    """Administrator-registered remote filesystem identity, never a web field."""
+    root: str
+    sid: str
+
+    def __post_init__(self):
+        canonical = str(_unc_path(self.root))
+        # Only account-domain SIDs in the ordinary allocated RID range are
+        # eligible. IT must still verify this is a dedicated non-admin user;
+        # SID syntax cannot establish remote group membership.
+        _require(isinstance(self.sid, str) and
+                 re.fullmatch(r'S-1-5-21-(?:[1-9][0-9]{0,9}-){3}[1-9][0-9]{0,9}', self.sid) is not None,
+                 'Use the full SID of a dedicated non-administrator storage account.')
+        values = [int(value) for value in self.sid.split('-')[4:]]
+        _require(all(value <= 0xffffffff for value in values) and values[-1] >= 1000,
+                 'Use the full SID of a dedicated non-administrator storage account.')
+        object.__setattr__(self, 'root', canonical)
+
+    def sid_for(self, value) -> str | None:
+        """Return the remote SID only inside this explicit UNC root."""
+        raw = str(value).replace('/', '\\')
+        if not raw.startswith('\\\\'):
+            return None
+        path = _unc_path(raw)
+        _require(path.is_relative_to(PureWindowsPath(self.root)),
+                 'This UNC backup folder does not match its registered storage identity.')
+        return self.sid
+
+
+def validate_backup_storage(value) -> RecoveryStorage | None:
+    if value is None:
+        return None
+    _require(isinstance(value, dict) and set(value) == {'root', 'sid'},
+             'The registered backup storage identity is invalid.')
+    return RecoveryStorage(value['root'], value['sid'])
+
+
 @dataclass(frozen=True)
 class RecoveryProfile:
     path: Path
@@ -51,6 +110,7 @@ class RecoveryProfile:
     assets: tuple[RecoveryAsset, ...]
     launch: Mapping
     descriptor_sha256: str = ''
+    backup_storage: RecoveryStorage | None = None
 
 
 def _require(condition, message):
@@ -182,8 +242,10 @@ def verify_package(path: Path, package_dir: Path) -> str:
 def load_profile(path: Path, *, data_dir: Path | None = None, launch: dict | None = None) -> RecoveryProfile:
     path = plain_path(path, file=True)
     config = _json_file(path)
-    _require(config.get('format') == 1 and set(config) == {'format', 'data_dir', 'package_dir', 'configuration_dir', 'launch', 'assets'},
+    keys = {'format', 'data_dir', 'package_dir', 'configuration_dir', 'launch', 'assets'}
+    _require(config.get('format') == 1 and set(config) in (keys, keys | {'backup_storage'}),
              'Recovery registration has an unsupported format.')
+    backup_storage = validate_backup_storage(config.get('backup_storage'))
     data = plain_path(config['data_dir'])
     package = plain_path(config['package_dir'])
     configuration = plain_path(config['configuration_dir'])
@@ -223,11 +285,17 @@ def load_profile(path: Path, *, data_dir: Path | None = None, launch: dict | Non
              and plain_path(certificate.get('PrivateKeyPath', ''), file=True) == by_role['tls_private_key'].path,
              'The registered TLS configuration disagrees.')
     verify_package(by_role['package_zip'].path, package)
-    return RecoveryProfile(path, data, package, configuration, tuple(assets), MappingProxyType(registered_launch), file_sha256(path))
+    return RecoveryProfile(path, data, package, configuration, tuple(assets), MappingProxyType(registered_launch),
+                           file_sha256(path), backup_storage)
 
 
 def register_settings(settings_path: Path, package_zip: Path, python_installer: Path, *,
-                      camera_transport='off', staff_aliases=(), timezone='Australia/Sydney', replace=False) -> Path:
+                      camera_transport='off', staff_aliases=(), timezone='Australia/Sydney', replace=False,
+                      backup_storage_root=None, backup_storage_sid=None) -> Path:
+    _require((backup_storage_root is None) == (backup_storage_sid is None),
+             'Register both the UNC backup folder and its dedicated storage account SID.')
+    storage = validate_backup_storage({'root': backup_storage_root, 'sid': backup_storage_sid}
+                                      if backup_storage_root is not None else None)
     settings_path = plain_path(settings_path, file=True)
     settings = _json_file(settings_path)
     configuration = plain_path(settings.get('ConfigurationDirectory', ''))
@@ -247,6 +315,8 @@ def register_settings(settings_path: Path, package_zip: Path, python_installer: 
         'staff_port': settings.get('StaffPort'), 'camera_transport': camera_transport, 'camera_port': settings.get('CameraPort')},
         'assets': [{'role': role, 'path': str(plain_path(value, file=True)),
                     'sha256': file_sha256(plain_path(value, file=True))} for role, value in sorted(roles.items())]}
+    if storage is not None:
+        profile['backup_storage'] = {'root': storage.root, 'sid': storage.sid}
     # Validate the complete candidate before replacing an existing registration.
     temporary = configuration / ('.recovery-' + os.urandom(12).hex() + '.json')
     try:
@@ -336,6 +406,7 @@ def restore_backup(backup: Path, target: Path, *, expected_sha256: str,
             _copy_asset(payload / asset['member'], destination, asset['sha256'])
     profile = _json_file(payload / components['profile'])
     launch = validate_launch(profile['launch'])
+    original_storage = validate_backup_storage(profile.get('backup_storage'))
     original_install = _json_file(payload / assets['installation']['member'])
     original_certificate = _json_file(payload / assets['certificate_config']['member'])
     source_data = payload / 'data'
@@ -392,7 +463,13 @@ def restore_backup(backup: Path, target: Path, *, expected_sha256: str,
     notes = {'format': 1, 'backup_id': manifest['backup_id'], 'source_commit': manifest['source_commit'],
         'recovery_hold': True, 'tasks_registered': False, 'trust_store_or_firewall_changed': False,
         'original_archive_schedule': json.loads(old_archive_settings[0]) if old_archive_settings else None,
+        # A Windows SMB mapping/credential belongs to its original machine. Keep
+        # this metadata for IT, but do not authorise a remote SID automatically
+        # in the new server's recovery profile or grant it any local-file ACE.
+        'original_backup_storage': ({'root': original_storage.root, 'sid': original_storage.sid}
+                                    if original_storage is not None else None),
         'required_before_resume': ['Validate external scheduled-import source and CSV/report destinations and their permissions.',
+            'Recreate any authenticated SMB backup mapping and re-register its UNC root and dedicated storage account SID.',
             'Check certificates, internal DNS, camera routing and listener ports.',
             'Review saved rules and destination credentials before allowing outbound actions.',
             'Configure the approved runtime identity, startup supervisor and coordinated backups.',

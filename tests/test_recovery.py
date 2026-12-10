@@ -219,6 +219,9 @@ class RecoveryTests(unittest.TestCase):
         backup_folder = self.root / 'backup-output'
         backup_folder.mkdir()
         backups.save_backup_schedule(store, enabled=False, run_time='03:00', folder=str(backup_folder), keep_count=2)
+        storage = recovery.RecoveryStorage(r'\\synthetic-server\backups$', 'S-1-5-21-123-234-345-1017')
+        recovery.register_settings(self.settings, self.zip, self.installer, replace=True,
+            backup_storage_root=storage.root, backup_storage_sid=storage.sid)
         profile = recovery.load_profile(self.profile_path)
         status = backups.backup_now(store, profile)
         self.assertEqual(status['result'], 'written', status['message'])
@@ -251,6 +254,9 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(Path(schedule['folder']), target / 'data/archives')
         restored = recovery.load_profile(target / 'config/recovery.json', data_dir=target / 'data')
         self.assertEqual(restored.package_dir, target / 'package')
+        self.assertIsNone(restored.backup_storage, 'Restore must not grant a previous machine storage SID access')
+        notes = json.loads((target / 'config/recovery-notes.json').read_text())
+        self.assertEqual(notes['original_backup_storage'], {'root': storage.root, 'sid': storage.sid})
         marker = target / 'config/certificate-setup.json'
         self.assertEqual(json.loads(marker.read_text()), {'Owner': 'PlateLog certificate setup', 'SchemaVersion': 1})
         sidecar = json.loads((target / 'config/certificate.json').read_text())

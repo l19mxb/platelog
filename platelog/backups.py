@@ -201,13 +201,21 @@ def _windows_private_acl(path: Path, sid: str, *, replace: bool):
         kernel.LocalFree(descriptor)
 
 
-def _private_directory(path: Path, *, fresh=False):
+def _private_directory(path: Path, *, fresh=False, storage=None):
     """Create/secure only an application-owned child, never the user's parent."""
     _path(path, exists=False, directory=True)
     existed = path.exists()
     path.mkdir(mode=0o700, exist_ok=True)
     if os.name == 'nt':
         sid = _current_sid()
+        if storage is not None:
+            from .recovery import RecoveryStorage, RecoveryError
+            if not isinstance(storage, RecoveryStorage):
+                raise BackupUnavailable('The registered backup storage identity is invalid.')
+            try:
+                sid = storage.sid_for(path) or sid
+            except RecoveryError as error:
+                raise BackupUnavailable(str(error)) from error
         _windows_private_acl(path, sid, replace=not existed or fresh)
         _protected_sids[str(path)] = sid
     else:
@@ -282,12 +290,31 @@ def _no_overlap(store, folder: Path, profile=None, archive_paths=()):
             raise BackupUnavailable("Choose a backup destination separate from the data, configuration, package and archive folders.")
 
 
-def check_backup_folder(store, value):
+def _destination_storage(profile, folder):
+    """A web destination may select a folder, never its filesystem identity."""
+    storage = getattr(profile, 'backup_storage', None)
+    if storage is not None:
+        from .recovery import RecoveryStorage, RecoveryError
+        if not isinstance(storage, RecoveryStorage):
+            raise BackupUnavailable('The registered backup storage identity is invalid.')
+        try:
+            storage.sid_for(folder)
+        except RecoveryError as error:
+            raise BackupUnavailable(str(error)) from error
+    return storage
+
+
+def check_backup_folder(store, value, recovery_config=None):
+    if recovery_config is not None:
+        available = recovery_available(store, recovery_config)
+        if not available['available']:
+            raise BackupUnavailable(available['message'])
     folder = backup_folder(value)
-    _no_overlap(store, folder)
+    _no_overlap(store, folder, recovery_config)
+    storage = _destination_storage(recovery_config, folder)
     probe = folder / ('.platelog-backup-check-' + uuid4().hex)
     try:
-        _private_directory(probe)
+        _private_directory(probe, storage=storage)
         target = probe / 'probe.txt'
         with target.open('xb') as output:
             output.write(b'PlateLog private recovery backup check\n')
@@ -305,14 +332,15 @@ def check_backup_folder(store, value):
     record_event(store.database.parent, 'backup.folder_test', 'backup', outcome='passed')
 
 
-def save_backup_schedule(store, *, enabled, run_time, folder, keep_count):
+def save_backup_schedule(store, *, enabled, run_time, folder, keep_count, recovery_config=None):
     if type(enabled) is not bool or type(keep_count) is not int or not 1 <= keep_count <= 365:
         raise BackupUnavailable("Keep between 1 and 365 completed backups.")
     if not isinstance(run_time, str) or not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]', run_time):
         raise BackupUnavailable("Enter a full-backup time in HH:MM format.")
     if enabled or folder:
         destination = backup_folder(folder)
-        _no_overlap(store, destination)
+        _no_overlap(store, destination, recovery_config)
+        _destination_storage(recovery_config, destination)
     config = dict(enabled=enabled, run_time=run_time, folder=folder, keep_count=keep_count, revision=uuid4().hex)
     store.set_setting('backup_schedule', json.dumps(config), 'Full recovery backup schedule saved.')
     return config
@@ -348,7 +376,7 @@ def request_backup(store, recovery_config):
     if not available['available']:
         raise BackupUnavailable(available['message'])
     config = backup_schedule(store)
-    backup_folder(config['folder'])
+    _destination_storage(recovery_config, backup_folder(config['folder']))
     with _file_lock(store.database.parent, job=True) as available_job:
         if not available_job:
             raise BackupUnavailable('A full backup is already running.')
@@ -783,6 +811,7 @@ def _perform_backup(store, recovery_config, *, now_ms=None):
     config = backup_schedule(store)
     destination = backup_folder(config['folder'])
     _no_overlap(store, destination, recovery_config)
+    storage = _destination_storage(recovery_config, destination)
     job = uuid4().hex
     previous = backup_status(store)
     status = {'result': 'running', 'message': 'Creating a complete recovery snapshot.', 'job_id': job,
@@ -801,7 +830,7 @@ def _perform_backup(store, recovery_config, *, now_ms=None):
             source_id, components, inventory, counters, secrets = _snapshot(store, recovery_config, stage)
             source_commit = _append_sources(recovery_config, stage, components, inventory, secrets)
             folder = destination / ('platelog-full-' + source_id)
-            _private_directory(folder)
+            _private_directory(folder, storage=storage)
             stamp = datetime.fromisoformat(status['started_at']).strftime('%Y%m%dT%H%M%SZ')
             backup_name = f'platelog-full-{stamp}-{job}.zip'
             target = folder / backup_name

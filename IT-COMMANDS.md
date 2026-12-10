@@ -148,9 +148,18 @@ Open **Admin → Ignored registrations** to add an exact registration and reason
 
 1. Keep the approved installation ZIP and Python installer at their registered paths. Setup's `-OfflinePackagePath` and `-PythonInstallerPath` options register them for recovery; the application must match that ZIP.
 2. Open **Admin → Backups**. Enter an approved destination, select **Test folder**, choose the nightly time and retained-copy count, then enable and save. Defaults: **03:00**, **7 successful full copies**, **Off until configured**.
-3. Select **Back up now** and confirm **verified and saved**. Keep a trusted copy of the displayed/saved SHA-256 separately. Protect backups: they include personal data, notification credentials and TLS private keys; PlateLog does not encrypt them.
+3. Confirm **verified and saved**. Enabling after today's run time starts one catch-up backup; otherwise select **Back up now** for a test. Wait for an active job to finish. Keep a trusted copy of its SHA-256 separately. Protect backups: they include personal data, notification credentials and TLS private keys; PlateLog does not encrypt them.
 
 Use a separate protected volume or backup server. For UNC shares the runtime identity needs share/NTFS access; Local Service normally cannot authenticate remotely. CSV reports and quarterly archives are not complete recovery backups.
+
+**Standalone Windows share:** IT first provisions a dedicated non-administrator storage account and a persistent, signed/encrypted SMB global mapping restricted to the runtime account, SYSTEM and Administrators. Add these two options to the registration command below, using the exact approved share root and the storage account's full SID:
+
+```powershell
+        --backup-storage-root '\\backup-server\PlateLogBackups$' `
+        --backup-storage-sid 'S-1-5-21-<storage-server-account-domain>-<account-RID>' `
+```
+
+The SID is an identity, not a password; obtain the actual value from IT. Store the SMB credential in Windows, never in this command or application configuration. Recreate the mapping and re-register this binding after restore. [Storage permissions and recovery notes](docs/BACKUP-RESTORE.md#standalone-windows-backup-share).
 
 **Existing installation / after upgrade or certificate change:** re-register the reviewed assets in Administrator PowerShell, using the active paths and launch options. The example enables camera HTTPS; use `off` if it is disabled. Include every configured `--staff-alias`.
 

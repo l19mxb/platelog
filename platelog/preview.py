@@ -2135,7 +2135,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             return dashboard(csrf, "Choose whether scheduled full backups are enabled.", 400, backup_draft=draft)
         if fields.get("test_folder") == "yes":
             try:
-                await run_in_threadpool(check_backup_folder, store, draft["folder"])
+                await run_in_threadpool(check_backup_folder, store, draft["folder"], recovery_config)
             except (ValueError, OSError) as error:
                 record_event(store.database.parent, "admin.folder_test", "admin", level="warning", error=error, outcome="failed")
                 return dashboard(csrf, status=400, backup_draft=draft, backup_folder_result=str(error))
@@ -2145,7 +2145,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         try:
             keep_count = int(draft["keep_count"])
             await run_in_threadpool(save_backup_schedule, store, enabled=draft["enabled"], run_time=draft["run_time"],
-                                    folder=draft["folder"], keep_count=keep_count)
+                                    folder=draft["folder"], keep_count=keep_count, recovery_config=recovery_config)
         except (ValueError, OSError) as error:
             return dashboard(csrf, str(error), 400, backup_draft=draft)
         return RedirectResponse("/admin?section=backups&backups_saved=true#backup-settings", status_code=303)

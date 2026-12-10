@@ -260,6 +260,8 @@ def main() -> None:
     registration.add_argument("--camera-transport", choices=("off", "https", "http"), default="off")
     registration.add_argument("--staff-alias", action="append", default=[])
     registration.add_argument("--timezone", default="Australia/Sydney")
+    registration.add_argument("--backup-storage-root", help="IT-approved UNC backup root for a standalone storage account")
+    registration.add_argument("--backup-storage-sid", help="Full SID of the dedicated non-administrator account on that storage server")
     registration.add_argument("--replace", action="store_true")
     restore = commands.add_parser("recovery-restore", help="Restore fully verified backup content into a fresh bootstrap target")
     restore.add_argument("--backup", type=Path, required=True)
@@ -287,7 +289,8 @@ def main() -> None:
             from .recovery import register_settings
             register_settings(args.settings, args.package_zip, args.python_installer,
                               camera_transport=args.camera_transport, staff_aliases=args.staff_alias,
-                              timezone=args.timezone, replace=args.replace)
+                              timezone=args.timezone, replace=args.replace,
+                              backup_storage_root=args.backup_storage_root, backup_storage_sid=args.backup_storage_sid)
             print(json.dumps({"result": "Registered", "full_backup_assets_verified": True}))
             return
         if args.command == "recovery-restore":
