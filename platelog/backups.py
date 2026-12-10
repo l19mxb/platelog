@@ -94,8 +94,22 @@ def _current_sid():
     return sid
 
 
+def _validate_private_acl(control, entries, allowed):
+    """Check binary ACL facts; Windows' SDDL display aliases are not identities."""
+    if (not control & 0x1000 or len(entries) != len(allowed) or
+        any(kind != 0 or flags != 0x03 or mask != 0x1f01ff or sid not in allowed
+            for kind, flags, mask, sid in entries) or
+        {entry[3] for entry in entries} != allowed):
+        raise BackupUnavailable('The backup folder has unexpected access permissions. IT must secure it before use.')
+
+
 def _windows_private_acl(path: Path, sid: str, *, replace: bool):
-    """Touch DACL only: never request SACL access/SeSecurityPrivilege."""
+    """Touch/read DACL only, then compare full SIDs and exact binary ACEs.
+
+    SDDL may display the current Administrator as LA, a domain identity as DA,
+    or another well-known alias. Those labels are not stable identity values.
+    Reading the binary SID also avoids depending on localized account names.
+    """
     import ctypes
     from ctypes import wintypes
     api = ctypes.WinDLL('advapi32', use_last_error=True)
@@ -113,14 +127,21 @@ def _windows_private_acl(path: Path, sid: str, *, replace: bool):
     api.GetSecurityDescriptorDacl.argtypes = [pointer, ctypes.POINTER(wintypes.BOOL),
                                              ctypes.POINTER(pointer), ctypes.POINTER(wintypes.BOOL)]
     api.GetSecurityDescriptorDacl.restype = wintypes.BOOL
-    api.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [pointer, wintypes.DWORD, wintypes.DWORD,
-                                                                         ctypes.POINTER(wintypes.LPWSTR), ctypes.POINTER(wintypes.ULONG)]
-    api.ConvertSecurityDescriptorToStringSecurityDescriptorW.restype = wintypes.BOOL
+    api.GetSecurityDescriptorControl.argtypes = [pointer, ctypes.POINTER(wintypes.WORD), ctypes.POINTER(wintypes.DWORD)]
+    api.GetSecurityDescriptorControl.restype = wintypes.BOOL
+    api.GetAclInformation.argtypes = [pointer, pointer, wintypes.DWORD, wintypes.DWORD]
+    api.GetAclInformation.restype = wintypes.BOOL
+    api.GetAce.argtypes = [pointer, wintypes.DWORD, ctypes.POINTER(pointer)]
+    api.GetAce.restype = wintypes.BOOL
+    api.IsValidSid.argtypes = [pointer]
+    api.IsValidSid.restype = wintypes.BOOL
+    api.GetLengthSid.argtypes = [pointer]
+    api.GetLengthSid.restype = wintypes.DWORD
+    api.ConvertSidToStringSidW.argtypes = [pointer, ctypes.POINTER(wintypes.LPWSTR)]
+    api.ConvertSidToStringSidW.restype = wintypes.BOOL
     kernel.LocalFree.argtypes = [pointer]
     kernel.LocalFree.restype = pointer
     allowed = {'S-1-5-18', 'S-1-5-32-544', sid}
-    aliases = {'S-1-5-18': 'SY', 'S-1-5-32-544': 'BA', 'S-1-5-19': 'LS', 'S-1-5-20': 'NS'}
-    allowed_names = {aliases.get(value, value) for value in allowed}
     if replace:
         descriptor = pointer()
         encoded = 'D:P' + ''.join('(A;OICI;FA;;;' + value + ')' for value in sorted(allowed))
@@ -134,22 +155,49 @@ def _windows_private_acl(path: Path, sid: str, *, replace: bool):
                 raise BackupUnavailable('The backup destination cannot enforce private Windows permissions.')
         finally:
             kernel.LocalFree(descriptor)
-    descriptor, encoded = pointer(), wintypes.LPWSTR()
+    descriptor = pointer()
     if api.GetNamedSecurityInfoW(str(path), 1, 4, None, None, None, None, ctypes.byref(descriptor)):
         raise BackupUnavailable('Private Windows backup permissions could not be read back.')
     try:
-        if not api.ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, 1, 4, ctypes.byref(encoded), None):
+        control, revision = wintypes.WORD(), wintypes.DWORD()
+        present, defaulted, dacl = wintypes.BOOL(), wintypes.BOOL(), pointer()
+        if (not api.GetSecurityDescriptorControl(descriptor, ctypes.byref(control), ctypes.byref(revision)) or
+            not api.GetSecurityDescriptorDacl(descriptor, ctypes.byref(present), ctypes.byref(dacl), ctypes.byref(defaulted)) or
+            not present.value or not dacl.value):
             raise BackupUnavailable('Private Windows backup permissions could not be verified.')
-        text = encoded.value
-        rules = [rule.split(';') for rule in re.findall(r'\(([^()]*)\)', text)]
-        if (not text.startswith('D:P') or len(rules) != len(allowed_names) or
-            any(len(rule) != 6 or rule[0] != 'A' or rule[1] not in {'OICI', 'CIOI'} or
-                rule[2] not in {'FA', '0x1f01ff'} or rule[3] or rule[4] or rule[5] not in allowed_names for rule in rules) or
-            {rule[5] for rule in rules} != allowed_names):
+
+        class AclSizeInformation(ctypes.Structure):
+            _fields_ = [('ace_count', wintypes.DWORD), ('bytes_used', wintypes.DWORD), ('bytes_free', wintypes.DWORD)]
+
+        class AceHeader(ctypes.Structure):
+            _fields_ = [('kind', wintypes.BYTE), ('flags', wintypes.BYTE), ('size', wintypes.WORD)]
+
+        information = AclSizeInformation()
+        if (not api.GetAclInformation(dacl, ctypes.byref(information), ctypes.sizeof(information), 2) or
+            information.ace_count != len(allowed)):
             raise BackupUnavailable('The backup folder has unexpected access permissions. IT must secure it before use.')
+        entries = []
+        for index in range(information.ace_count):
+            ace = pointer()
+            if not api.GetAce(dacl, index, ctypes.byref(ace)) or not ace.value:
+                raise BackupUnavailable('Private Windows backup permissions could not be verified.')
+            header = ctypes.cast(ace, ctypes.POINTER(AceHeader)).contents
+            # ACCESS_ALLOWED_ACE = 4-byte header, 4-byte mask, then SID bytes.
+            # Reject other ACE layouts before interpreting their SID location.
+            if header.kind != 0 or header.size < 16:
+                raise BackupUnavailable('The backup folder has unexpected access permissions. IT must secure it before use.')
+            sid_pointer = pointer(ace.value + 8)
+            if not api.IsValidSid(sid_pointer) or api.GetLengthSid(sid_pointer) + 8 > header.size:
+                raise BackupUnavailable('Private Windows backup permissions could not be verified.')
+            encoded_sid = wintypes.LPWSTR()
+            if not api.ConvertSidToStringSidW(sid_pointer, ctypes.byref(encoded_sid)):
+                raise BackupUnavailable('Private Windows backup permissions could not be verified.')
+            try:
+                entries.append((header.kind, header.flags, wintypes.DWORD.from_address(ace.value + 4).value, encoded_sid.value))
+            finally:
+                kernel.LocalFree(ctypes.cast(encoded_sid, pointer))
+        _validate_private_acl(control.value, entries, allowed)
     finally:
-        if encoded:
-            kernel.LocalFree(ctypes.cast(encoded, pointer))
         kernel.LocalFree(descriptor)
 
 

@@ -343,6 +343,42 @@ class BackupTests(unittest.TestCase):
         with self.assertRaisesRegex(backups.BackupUnavailable, 'unexpected access'):
             backups._private_directory(private)
 
+    @unittest.skipUnless(os.name == 'nt', 'Windows binary SID regression')
+    def test_private_acl_accepts_full_sids_when_windows_displays_account_aliases(self):
+        current = backups._current_sid()
+        identities = [current, 'S-1-5-19', 'S-1-5-20']
+        if current.startswith('S-1-5-21-'):
+            # The local Administrator RID is often rendered as LA in SDDL.
+            # Its full SID must work even when this test runs as another user.
+            identities.append(current.rsplit('-', 1)[0] + '-500')
+        for index, sid in enumerate(identities):
+            with self.subTest(sid=sid):
+                private = self.root / ('sid-acl-' + str(index))
+                private.mkdir()
+                try:
+                    backups._windows_private_acl(private, sid, replace=True)
+                    backups._windows_private_acl(private, sid, replace=False)
+                finally:
+                    # Restore this test owner's full access for normal cleanup.
+                    backups._windows_private_acl(private, current, replace=True)
+
+    def test_private_acl_binary_validation_rejects_weakened_or_added_entries(self):
+        current = 'S-1-5-21-123-456-789-500'
+        allowed = {'S-1-5-18', 'S-1-5-32-544', current}
+        good = [(0, 3, 0x1f01ff, sid) for sid in sorted(allowed)]
+        backups._validate_private_acl(0x1004, good, allowed)
+        cases = [good + [(0, 3, 0x1f01ff, 'S-1-1-0')],
+                 [(1, *good[0][1:]), *good[1:]],
+                 [(0, 1, *good[0][2:]), *good[1:]],
+                 [(0, 3, 0x1200a9, good[0][3]), *good[1:]],
+                 [good[0], good[0], good[2]],
+                 [(0, 0x13, *good[0][2:]), *good[1:]]]
+        for entries in cases:
+            with self.subTest(entries=entries), self.assertRaisesRegex(backups.BackupUnavailable, 'unexpected access'):
+                backups._validate_private_acl(0x1004, entries, allowed)
+        with self.assertRaisesRegex(backups.BackupUnavailable, 'unexpected access'):
+            backups._validate_private_acl(0x0004, good, allowed)
+
     def test_cleanup_body_errors_propagate_once_and_release_the_file_lock(self):
         with self.assertRaisesRegex(OSError, 'Synthetic unlink failure'):
             with backups.photo_cleanup_permission(self.store.database.parent) as permitted:
