@@ -2,7 +2,7 @@
 
 Tested on **Windows Server 2025** with **CPython 3.15.2 x64** and **SQLite 3.53.4**.
 
-**Current functional validation:** `92eb4c1` passed 356 packaged Windows tests. [Archive, Search/history and export receipt](docs/validation/windows-server-archives-2026-12-10.json). Earlier benchmark and security results retain their stated scope.
+**Current functional validation:** revision 9c9109ee passed 403 packaged Windows tests, a real Local Service scheduled backup and fresh offline restore with held HTTPS/restart checks. [Receipt](docs/validation/windows-server-full-backups-2026-12-11.json). Full-backup scheduling defaults Off; configure and test the destination before enabling it. Earlier benchmark/security results retain their stated scope.
 
 **Meeting/approval:** [Pilot brief](docs/IT-PILOT-BRIEF.md) · [System architecture](docs/ARCHITECTURE.md). **Starting VM:** 4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data storage, SSD-backed, 1 Gbps LAN. [Sizing assumptions and measured ten-desk performance](docs/PERFORMANCE.md).
 
@@ -172,7 +172,7 @@ Restart through IT's normal supervisor so the application loads the registration
 
 ## Restore on a fresh server
 
-From the approved offline handover folder in **Administrator PowerShell**, use a new, empty target path and the independently retained backup SHA-256:
+From the approved offline handover folder in **Administrator PowerShell**, use a target path that **does not exist** and the independently retained backup SHA-256. Do not create the target folder first:
 
 ```powershell
 .\Restore-PlateLog.ps1 -BackupPath 'D:\Recovery\platelog-full-<timestamp>-<id>.zip' `

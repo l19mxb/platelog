@@ -49,7 +49,7 @@ Click a registration or photo to see **Vehicle history**: the latest 100 matchin
 
 | Check | Result and boundary |
 | --- | --- |
-| Offline Windows Server package | **356 packaged tests passed**, revision `92eb4c1`, plus an isolated Local Service archive smoke test and browser checks. [Receipt](validation/windows-server-archives-2026-12-10.json). Existing data/configuration preserved; real retained passages were not moved during update. |
+| Offline Windows Server package | **403 packaged tests passed**, revision 9c9109ee. Local Service scheduled backup and fresh offline restore checked data, archives, photos, protected configuration, media, HTTPS, exports and native restart. [Receipt](validation/windows-server-full-backups-2026-12-11.json). Existing demo data/settings preserved; full-backup schedule remains Off. |
 | Prior compact-controls package | **247 packaged tests passed**, revision `b037d65`, including compact controls, five 24-hour passage counters and separate export. [Receipt](validation/windows-server-compact-controls-2026-12-07.json) |
 | Internal security review | **53 synthetic assertions passed** on 3 December; open site/runtime gates remain. [Receipt](validation/windows-server-security-review-2026-12-03.json) |
 | Ten monitoring desks | **0.37 s** median live-row response. |

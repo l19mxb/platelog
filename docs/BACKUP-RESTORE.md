@@ -4,8 +4,8 @@ Use **Admin → Backups** for a recoverable PlateLog installation. Quarterly arc
 
 ## Configure the schedule
 
-1. Register the approved offline installation ZIP and Python installer during setup. The installed source and registered release must match. Existing installations need the recovery registration step before full backups are available.
-2. Give the runtime account access to an existing destination folder on separate protected storage. A server-local folder works, but does not protect against loss of that server. For a UNC share, use an approved service identity with both share and NTFS permissions; Local Service normally cannot authenticate to a remote share.
+1. Register the matching offline installation ZIP and approved Python installer during setup. Keep both files at durable, protected paths readable by the runtime account. Existing installations need the [recovery registration command](../IT-COMMANDS.md#schedule-full-recovery-backups). Re-register and restart after changing the release, certificate or launch options.
+2. Give the runtime account access to an existing destination folder on separate protected storage. A server-local folder does not protect against loss of that server. A UNC share needs an approved service identity with share and NTFS permissions, and support for private Windows file permissions. Local Service normally cannot authenticate remotely.
 3. Open **Admin → Backups**, enter the destination and select **Test folder**. This uses the application's actual runtime permissions.
 4. Choose the nightly time and how many successful full backups to retain, then enable and save. Defaults are **03:00**, **7 successful backups**, and **schedule disabled until configured**. Times use the site's display timezone.
 5. Select **Back up now** and confirm a successful verified result. This uses the saved destination. Check the latest successful backup regularly and monitor free space separately.
@@ -20,21 +20,25 @@ One verified recovery ZIP contains:
 
 - A consistent main SQLite database, including the directory, import review, settings, credential verifiers, rules, audit records and archive catalogue.
 - Every required quarterly archive and every retained referenced vehicle JPEG.
-- The installation's paired Tester credential, launch configuration, HTTPS certificate/private key and referenced runtime notification secrets.
+- The installation's paired Tester credential, launch configuration, HTTPS certificate/private key, registered public trust bundle when supplied, and referenced runtime notification secrets.
 - The matching readable application/offline dependency package and approved Python installer.
 - A manifest of component identities, sizes and SHA-256 checksums.
 
 Camera intake can continue during backup. Photo-file deletion is deferred while the snapshot's evidence is copied; archive moves coordinate with the database snapshot. A missing required archive or retained photo fails the job. Incomplete files are not published as successful backups. Retention removes only this installation's completed backup sets after a new verified backup succeeds.
+
+Only referenced notification password variables are copied. A password never configured for an inactive rule remains absent and is labelled accordingly; a missing password required by a Live rule fails the backup. A successful folder test checks private permissions as well as writing, reading and removing a test file.
 
 Backups contain personal data and secrets. They are **not encrypted by PlateLog**. Use protected storage, restricted permissions and IT-approved encryption at rest and in transit. Keep a trusted copy of the backup checksum separately: a checksum detects changed bytes, but does not authenticate an attacker-controlled replacement.
 
 ## Rebuild after server failure
 
 1. Prepare a fresh supported Windows Server VM and the trusted handover files. Keep it isolated during recovery.
-2. Copy the selected backup to local recovery staging and verify it against its independently retained SHA-256 checksum. Run the restore command from the approved handover package into a **new, empty installation root**. Existing installations are never overwritten.
+2. Copy the selected backup to local recovery staging and verify it against its independently retained SHA-256 checksum. Run the [restore command](../IT-COMMANDS.md#restore-on-a-fresh-server) from the approved handover package. Choose a **new target path that does not exist**; do not create the folder first. Existing installations are never overwritten.
 3. Restore recreates the Python environment offline, verifies the dataset and relocates quarter files into the new data folder. It restores the original IDs, capture/receipt times and recorded classification. It reconstructs protected configuration and runtime permissions; it does not clone machine identity, DNS, firewall rules or a startup task.
-4. Start in **Recovery hold**. Staff can inspect the restored log, while camera intake, scheduled jobs and notification workers remain stopped. Check sign-in, counts, photos, an old-date Search, vehicle history and Excel output.
-5. IT updates DNS, certificate trust/renewal if necessary, share permissions, source/report/backup paths and its approved startup supervisor. Verify NTP and firewall rules. Resume normal operation explicitly only after the restore checks pass.
+4. For isolated browser checks, point the test client's hostname/DNS to the restored server and establish certificate trust. Leave production DNS unchanged. Start in **Recovery hold**: staff can inspect the log, while camera intake, scheduled jobs and notification workers remain stopped. Check sign-in, counts, photos, an old-date Search, vehicle history and Excel output.
+5. IT validates certificate renewal if needed, service-account/share permissions, source/report/backup paths, NTP, firewall rules and its startup supervisor. After acceptance, update production DNS and add **-ResumeAfterRecovery** to the approved start command, including future supervised starts.
+
+Restore defaults to **Local Service** and rebuilds its file permissions. Use the restore command's **-RuntimeAccount** only for an approved account already provisioned on the new server. Windows/domain credentials are not restored. Recovery hold preserves saved rules and schedules; it does not reset them.
 
 The recovery point is the last successful backup: later reads are not recoverable from that set. Photos already expired before backup are not recreated. External CSV publishers, previously generated reports, Windows, domain/service-account credentials and an issuing CA's signing key are not included. The imported directory itself is preserved in SQLite. Arrange those external dependencies separately with IT.
 

@@ -1,0 +1,161 @@
+{
+  "result": "Passed",
+  "checked_utc": "2026-12-10T22:36:12.609756+00:00",
+  "application_commit": "9c9109ee6468fe3ad17ef468d51e6efb3bd97186",
+  "application_tree": "404fbb969fcac5c0ffb54d5e7718bc5697418ddf",
+  "tested_archive_sha256": "d360c39e53ae72205b1aef1035279904eb673dcb01969a1f446dbf3ab0927b7d",
+  "tested_archive_bytes": 18223189,
+  "manifest_entries": 183,
+  "packaged_windows_tests": 403,
+  "packaged_windows_test_seconds": 276.891,
+  "runtime": {
+    "operating_system": "Windows Server 2025",
+    "python": "3.15.2",
+    "sqlite": "3.53.4",
+    "runtime_and_dependencies_changed": false
+  },
+  "local_validation": {
+    "full_suite_tests": 403,
+    "full_suite_seconds": 250.595
+  },
+  "changes": [
+    "Admin full recovery backups with destination test, verified status and queued manual run",
+    "Schedule defaults Off, 03:00 site time, seven successful full copies",
+    "Verified database, quarter archives, photos, protected configuration and installation media",
+    "Fresh-target offline restore with remapped archive paths and explicit recovery hold"
+  ],
+  "windows_local_service_backup": {
+    "result": "Passed",
+    "synthetic_only": true,
+    "identity": "Local Service",
+    "real_future_schedule": true,
+    "once_per_day_no_repeat": true,
+    "manual_queue": true,
+    "fixture_retention_keep": 2,
+    "retained_successful_backups": 2,
+    "passages": 8,
+    "quarter_files": 3,
+    "retained_photos": 5,
+    "runtime_secret_values": 2,
+    "backup_bytes": 56452509,
+    "backup_sha256": "ecf991e4887f4ee281224186d2d1b7c4197e8073206c6bd911b300eec6a34ed7",
+    "listeners_started": 0,
+    "device_commands_sent": 0,
+    "emails_sent": 0
+  },
+  "fresh_offline_restore": {
+    "result": "Passed",
+    "synthetic_only": true,
+    "operating_system": "Fresh Windows Server 2025 installation from official media",
+    "new_virtual_disk": true,
+    "network_adapters": 0,
+    "default_routes": 0,
+    "shipped_restore_script_used": true,
+    "composite_acceptance": [
+      "R3: offline restore, 403 packaged tests and Local Service deep-data verification",
+      "R4: corrected HTTPS Excel-checker continuation and repeated native-restart checks"
+    ],
+    "initial_http_checker_failure": "The checker incorrectly expected Passage ID in XLSX. It was corrected to compare the actual visible XLSX fields with the ID-bound CSV; application code did not change.",
+    "original_failed_attempt_preserved": true,
+    "application_changed_between_phases": false,
+    "restore_repeated_for_continuation": false,
+    "packaged_tests_repeated_for_continuation": false,
+    "packaged_tests": 403,
+    "packaged_test_seconds": 302.019,
+    "all_original_tables_rows_and_rowids_preserved": true,
+    "only_archive_paths_rebased": true,
+    "quarter_hashes_verified": 3,
+    "photo_hashes_verified": 5,
+    "tester_tls_keys_and_runtime_secrets_verified": true,
+    "leading_zero_psf_shared_vehicle_and_three_site_states": "Passed",
+    "ignore_blacklist_priority_history_and_archive_search": "Passed",
+    "csv_and_both_excel_modes": "Passed",
+    "recovery_hold": true,
+    "camera_listener_unbound": true,
+    "native_app_identity": "Local Service",
+    "staff_https_443": {
+      "tls": "TLSv1.3",
+      "registered_ca_and_hostname_verified": true,
+      "fresh_windows_root_store_changed": false
+    },
+    "staff_admin_separation": "Passed",
+    "jpeg_and_thumbnail": "Passed",
+    "actual_https_excel_downloads": [
+      {
+        "rows": 8,
+        "embedded_images": 0,
+        "ignored_included": true
+      },
+      {
+        "rows": 8,
+        "embedded_images": 5,
+        "ignored_included": true
+      }
+    ],
+    "excel_csv_visible_fields_and_duplicate_counts": "Passed",
+    "backup_assets_readable_by_local_service": true,
+    "backup_now_refused_during_hold": true,
+    "native_task_restart": "Passed",
+    "repeated_https_checks_after_restart": "Passed",
+    "owned_tasks_cleaned_up": true,
+    "firewall_changed": false,
+    "external_requests": 0,
+    "device_or_email_actions": 0
+  },
+  "browser_validation": {
+    "synthetic_only": true,
+    "desktop_viewport": [
+      1280,
+      900
+    ],
+    "narrow_viewport": [
+      390,
+      844
+    ],
+    "unexpected_console_errors_or_warnings": 0,
+    "frontend_byte_identical_to_final_candidate": {
+      "app/platelog/preview.py": "69be05df65819510421d6ccd95f5d3882f4482380e311643b952eb2f268fd8d9",
+      "app/platelog/admin_ui.py": "11aada6a6aa8e2a563779ec4da3cf5855bcf2575206105ab22fdaaa102dc021d"
+    },
+    "engine_byte_identity_to_earlier_preview_claimed": false,
+    "checks": [
+      "Admin sign-in",
+      "Backups navigation",
+      "schedule defaults Off / 03:00 / 7",
+      "service-permission folder test and settings-not-saved notice",
+      "visible destination tooltip",
+      "enable/time/keep-count/custom-folder save and persisted redirect",
+      "Back up now enabled only after save",
+      "manual backup completed and SHA/name/size/verification displayed",
+      "desktop and narrow no horizontal overflow",
+      "no blank/framework error page",
+      "Admin sign-out",
+      "temporary viewport reset"
+    ],
+    "real_data_screenshots_published": false,
+    "completion_polling_without_page_reopen_observed": false,
+    "public_signed_in_rendering_verified": false
+  },
+  "existing_demo_update": {
+    "result": "Passed",
+    "all_existing_data_configuration_and_rowids_preserved": true,
+    "source_only_no_schema_or_settings_change": true,
+    "runtime_and_tls_unchanged": true,
+    "tester_unchanged": true,
+    "test_stream_was_already_stale": true,
+    "tester_paused_by_this_update": false,
+    "recovery_registered": true,
+    "full_backup_schedule_configured": false,
+    "guest_default_routes": 0,
+    "health": "ready",
+    "device_commands_sent": 0,
+    "emails_sent": 0
+  },
+  "limitations": [
+    "Functional acceptance, not a SOC 2 audit, production approval or runtime patch assessment",
+    "No new capacity or production dataset benchmark, physical relay or email delivery test",
+    "Registered CA and hostname verified; fresh workstation default root-store trust not tested",
+    "Recovery ZIPs contain sensitive data and keys; Windows ACLs are supplied, encryption is not",
+    "IT supplies Windows licensing, DNS/trust, external share permissions and startup supervision"
+  ]
+}
