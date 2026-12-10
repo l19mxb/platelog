@@ -2,7 +2,7 @@
 #Requires -RunAsAdministrator
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][string]$PythonPath,
+    [string]$PythonPath,
     [string]$SiteName,
     [string]$DataDirectory = (Join-Path $env:ProgramData 'PlateLog\pilot-data'),
     [string]$ConfigurationDirectory = (Join-Path $env:ProgramData 'PlateLog\config'),
@@ -42,6 +42,7 @@ foreach ($required in 'Setup.ps1','Start-PlateLog.ps1','Set-PlateLogCertificate.
 }
 Write-Host "Verified $($seen.Count) package files."
 if ($VerifyOnly) { return }
+if (!$PythonPath) { throw 'Supply -PythonPath for installation. Package verification with -VerifyOnly does not require Python.' }
 if ([bool]$OfflinePackagePath -ne [bool]$PythonInstallerPath) { throw 'Supply both -OfflinePackagePath and -PythonInstallerPath to register full backups.' }
 
 . (Join-Path $package 'setup\CertificateSetup.ps1')

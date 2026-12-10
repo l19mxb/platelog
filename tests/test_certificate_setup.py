@@ -1,4 +1,5 @@
 import importlib.util
+import hashlib
 import json
 import os
 import subprocess
@@ -99,6 +100,53 @@ class CertificateSetupTests(unittest.TestCase):
         self.assertNotEqual(second.returncode, 0)
         self.assertEqual(Store(data).setting("admin_password"), original)
         self.assertNotIn(password.encode(), first.stdout + first.stderr + second.stdout + second.stderr)
+
+    def test_manifest_verification_needs_no_python_and_installation_rejects_missing_python_before_writes(self):
+        setup = SOURCE / 'Setup.ps1'
+        if not setup.is_file():
+            setup = APP.parent / 'Setup.ps1'
+        production = setup.read_text(encoding='utf-8-sig')
+        elevation = '#Requires -RunAsAdministrator\n'
+        self.assertEqual(production.count(elevation), 1)
+        # Exercise the unmodified installer body without a host UAC prompt.
+        # Production retains its elevation requirement; the exact packaged
+        # script is exercised by the elevated offline Windows acceptance run.
+        body = production.replace(elevation, '', 1)
+        package = self.root / 'verify-without-runtime'
+        package.mkdir()
+        members = {'Setup.ps1': body.encode(), 'Start-PlateLog.ps1': b'# synthetic placeholder\n',
+            'Set-PlateLogCertificate.ps1': b'# synthetic placeholder\n',
+            'setup/CertificateSetup.ps1': b'# synthetic placeholder\n',
+            'setup/check_certificate.py': b'# synthetic placeholder\n',
+            'setup/bootstrap_admin.py': b'# synthetic placeholder\n',
+            'app/platelog/__main__.py': b'# synthetic placeholder\n', 'requirements.offline.txt': b'# no runtime installed\n'}
+        for name, value in members.items():
+            destination = package / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(value)
+        manifest = ''.join(f'{hashlib.sha256(value).hexdigest()}  {name}\n' for name, value in sorted(members.items()))
+        (package / 'SHA256SUMS.txt').write_text(manifest, encoding='ascii')
+        environment = {key: value for key, value in os.environ.items() if key.casefold() != 'psmodulepath'}
+        command = [str(PS51), '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', str(package / 'Setup.ps1')]
+        before = {str(path.relative_to(package)): hashlib.sha256(path.read_bytes()).hexdigest()
+                  for path in package.rglob('*') if path.is_file()}
+        for suffix in (['-VerifyOnly'], ['-VerifyOnly', '-PythonPath', str(self.root / 'not-installed/python.exe')]):
+            with self.subTest(suffix=suffix):
+                result = subprocess.run(command + suffix, capture_output=True, text=True, timeout=20, env=environment)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('Verified 8 package files.', result.stdout)
+        data, config = self.root / 'must-not-create-data', self.root / 'must-not-create-config'
+        result = subprocess.run(command + ['-NonInteractive', '-SiteName', 'synthetic.example.internal',
+            '-DataDirectory', str(data), '-ConfigurationDirectory', str(config)],
+            capture_output=True, text=True, timeout=20, env=environment)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Supply -PythonPath for installation', result.stdout + result.stderr)
+        self.assertNotIn('mandatory parameters', result.stdout + result.stderr)
+        self.assertFalse(data.exists())
+        self.assertFalse(config.exists())
+        after = {str(path.relative_to(package)): hashlib.sha256(path.read_bytes()).hexdigest()
+                 for path in package.rglob('*') if path.is_file()}
+        self.assertEqual(after, before)
 
 
 if __name__ == "__main__":
