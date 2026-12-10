@@ -10,6 +10,7 @@ SECTIONS = {
     "alarms": ("Alarm rules", "Choose what happens when a vehicle is read."),
     "audible-alerts": ("Audible alerts", "Choose the sounds staff hear for new vehicle reads."),
     "csv-reports": ("Daily reports", "Schedule a CSV report for the previous calendar day."),
+    "archives": ("Archives", "Keep recent passages live and preserve older passages in quarterly archives."),
     "retention": ("Data & retention", "Manage stored passages, photos and automatic cleanup."),
     "access": ("Access & security", "Control staff sign-in and the administrator password."),
     "system": ("System", "Manage display time, listener ports and service operation."),

@@ -22,6 +22,7 @@ from .vehicle_import import PlateImport
 from .directory import (SCHEMA as DIRECTORY_SCHEMA, STATUS_LABELS, RegistrationChanged,
                         changes as directory_changes, details as directory_details, status_sql)
 from .tester import TESTER_CAMERA, tester_credentials
+from . import archives
 
 TRACK_WINDOW_MS = 60_000
 DEFAULT_RETENTION = {"enabled": True, "passage_days": 360, "photo_days": 90}
@@ -314,6 +315,7 @@ class Store:
                               WHEN 1 THEN 'registered' WHEN 0 THEN 'unregistered' ELSE NULL END""")
             db.execute("""CREATE INDEX IF NOT EXISTS passage_site_history
                           ON passages(history_plate_key,site_status_at_read,first_ms)""")
+            archives.init_schema(db)
             if db.execute("PRAGMA foreign_key_check").fetchone():
                 raise sqlite3.IntegrityError("Foreign key validation failed during schema migration.")
 
@@ -382,7 +384,12 @@ class Store:
 
     def last_received_ms(self) -> int | None:
         with closing(self.connect()) as db:
-            row = db.execute("SELECT received_ms FROM packets ORDER BY rowid DESC LIMIT 1").fetchone()
+            # Preserve the last stored read when the final hot passage moves.
+            # Catalogue access does not open historical quarter files.
+            row = db.execute("""SELECT received_ms FROM (
+                                SELECT rowid AS arrival,received_ms FROM packets
+                                UNION ALL SELECT source_rowid,received_ms FROM archive_packets)
+                                ORDER BY arrival DESC LIMIT 1""").fetchone()
             return row[0] if row else None
 
     def cameras(self) -> list[sqlite3.Row | dict[str, str]]:
@@ -414,9 +421,16 @@ class Store:
                           verifier=excluded.verifier""", (camera_id, mode, username, verifier))
             self._audit(db, f"Camera {camera_id} configured ({mode})")
 
-    def passage_cameras(self) -> set[str]:
+    def passage_cameras(self, *, include_archives: bool = False) -> set[str]:
+        if type(include_archives) is not bool:
+            raise ValueError("Choose whether to search archives.")
         with closing(self.connect()) as db:
-            return {row[0] for row in db.execute("SELECT DISTINCT camera FROM passages")}
+            # Filter choices are catalogue metadata, not a search result. A
+            # missing old quarter must not prevent a recent-only search.
+            query = "SELECT DISTINCT camera FROM passages"
+            if include_archives:
+                query += " UNION SELECT DISTINCT camera FROM archive_passages"
+            return {row[0] for row in db.execute(query)}
 
     def alarm_overview(self) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
         with closing(self.connect()) as db:
@@ -943,21 +957,30 @@ class Store:
                 return 0, 0
             passage_before = now - config["passage_days"] * 86_400_000
             photo_before = now - config["photo_days"] * 86_400_000
+            adopted = archives.archive_adopted(db)
             db.execute("""INSERT OR IGNORE INTO expired_photos
                           SELECT DISTINCT packets.passage_id FROM images JOIN packets ON packets.id=images.packet_id
-                          JOIN passages ON passages.id=packets.passage_id WHERE packets.capture_ms<? AND passages.last_ms>=?""",
-                       (photo_before, passage_before))
+                          JOIN passages ON passages.id=packets.passage_id WHERE packets.capture_ms<? AND (? OR passages.last_ms>=?)""",
+                       (photo_before, adopted, passage_before))
             photos = db.execute("""DELETE FROM images WHERE packet_id IN (
                                 SELECT packets.id FROM packets JOIN passages ON passages.id=packets.passage_id
-                                WHERE packets.capture_ms<? OR passages.last_ms<?)""", (photo_before, passage_before)).rowcount
-            db.execute("DELETE FROM expired_photos WHERE passage_id IN (SELECT id FROM passages WHERE last_ms<?)", (passage_before,))
-            db.execute("DELETE FROM packets WHERE passage_id IN (SELECT id FROM passages WHERE last_ms<?)", (passage_before,))
-            passages = db.execute("DELETE FROM passages WHERE last_ms<?", (passage_before,)).rowcount
-            # Keep the list intervals needed for corrections to retained passages.
-            generation = int(db.execute("SELECT value FROM settings WHERE name='registration_generation'").fetchone()[0])
-            oldest = db.execute("SELECT min(registration_generation) FROM passages").fetchone()[0]
-            db.execute("DELETE FROM registration_membership WHERE removed_generation<=?", (oldest if oldest is not None else generation,))
-            db.execute("DELETE FROM offboarded_membership WHERE removed_generation<=?", (oldest if oldest is not None else generation,))
+                                WHERE packets.capture_ms<? OR (NOT ? AND passages.last_ms<?))""",
+                                (photo_before, adopted, passage_before)).rowcount
+            db.execute("""INSERT OR IGNORE INTO archive_expired_photos(passage_id,source_rowid,quarter)
+                          SELECT p.id,p.source_rowid,p.quarter FROM archive_passages p WHERE EXISTS(
+                              SELECT 1 FROM archive_images i WHERE i.passage_id=p.id AND i.capture_ms<?)""", (photo_before,))
+            photos += db.execute("DELETE FROM archive_images WHERE capture_ms<?", (photo_before,)).rowcount
+            passages = 0
+            if not adopted:
+                # Legacy deletion applies only before adoption. Pausing or losing
+                # an archive never turns preservation back into destructive purge.
+                db.execute("DELETE FROM expired_photos WHERE passage_id IN (SELECT id FROM passages WHERE last_ms<?)", (passage_before,))
+                db.execute("DELETE FROM packets WHERE passage_id IN (SELECT id FROM passages WHERE last_ms<?)", (passage_before,))
+                passages = db.execute("DELETE FROM passages WHERE last_ms<?", (passage_before,)).rowcount
+                generation = int(db.execute("SELECT value FROM settings WHERE name='registration_generation'").fetchone()[0])
+                oldest = db.execute("SELECT min(registration_generation) FROM passages").fetchone()[0]
+                db.execute("DELETE FROM registration_membership WHERE removed_generation<=?", (oldest if oldest is not None else generation,))
+                db.execute("DELETE FROM offboarded_membership WHERE removed_generation<=?", (oldest if oldest is not None else generation,))
             db.execute("INSERT INTO settings VALUES ('retention_last_run',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", (str(now),))
             if manual or photos or passages:
                 action = "Manual purge" if manual else "Retention"
@@ -968,6 +991,7 @@ class Store:
 
     def _passage(self, db: sqlite3.Connection, camera: str, event: Event) -> tuple[str, bool]:
         matches = []
+        archived_match = False
         if event.runtime_id:
             candidates = db.execute(
                 """SELECT * FROM passages WHERE camera=? AND profile=? AND area=? AND runtime_id=?
@@ -996,15 +1020,25 @@ class Store:
                     fits = not row["has_new"] or row["first_ms"] <= event.capture_ms
                 if fits:
                     matches.append(row["id"])
+            # Verified cold evidence is immutable. A distinct, very late packet
+            # near an archived track remains separate and explicitly uncertain;
+            # it cannot invent a historical directory status or replay an action.
+            archived_match = db.execute("""SELECT 1 FROM archive_passages a
+                                           WHERE camera=? AND profile=? AND area=? AND runtime_id=?
+                                             AND first_ms BETWEEN ? AND ? AND NOT EXISTS(
+                                                 SELECT 1 FROM main.passages h WHERE h.id=a.id) LIMIT 1""",
+                                        (camera, event.profile, event.area, event.runtime_id,
+                                         event.capture_ms - TRACK_WINDOW_MS,
+                                         event.capture_ms + TRACK_WINDOW_MS)).fetchone() is not None
 
-        if len(matches) == 1:
+        if len(matches) == 1 and not archived_match:
             return matches[0], False
         passage = uuid4().hex
         db.execute(
-            """INSERT INTO passages(id,camera,profile,area,runtime_id,first_ms,last_ms,review)
-               VALUES (?,?,?,?,?,?,?,?)""",
-            (passage, camera, event.profile, event.area, event.runtime_id, event.capture_ms,
-             event.capture_ms, int(len(matches) > 1)),
+            """INSERT INTO passages(rowid,id,camera,profile,area,runtime_id,first_ms,last_ms,review)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
+            (archives.next_rowid(db, 'passages'), passage, camera, event.profile, event.area, event.runtime_id, event.capture_ms,
+             event.capture_ms, int(len(matches) > 1 or archived_match)),
         )
         return passage, True
 
@@ -1018,6 +1052,9 @@ class Store:
                 ).fetchone()
                 if found:
                     return {"packet_id": found["id"], "passage_id": found["passage_id"], "duplicate": True}
+                found = archives.archived_packet(db, camera, event.fingerprint)
+                if found:
+                    return {"packet_id": found["id"], "passage_id": found["passage_id"], "duplicate": True}
                 passage, new_passage = self._passage(db, camera, event)
                 prior = db.execute(f"""SELECT p.ignore_notification_held,
                                            (SELECT plate_key FROM packets WHERE passage_id=p.id
@@ -1026,8 +1063,10 @@ class Store:
                 packet = uuid4().hex
                 received_ms = time.time_ns() // 1_000_000
                 db.execute(
-                    """INSERT INTO packets VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
-                    (packet, passage, camera, event.fingerprint, event.capture_ms, received_ms,
+                    """INSERT INTO packets(rowid,id,passage_id,camera,fingerprint,capture_ms,received_ms,
+                                            counter,plate,plate_key,direction,state,metadata)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (archives.next_rowid(db, 'packets'), packet, passage, camera, event.fingerprint, event.capture_ms, received_ms,
                      event.counter, event.plate, plate_key(event.plate),
                      event.direction, event.state, event.metadata),
                 )
@@ -1092,7 +1131,7 @@ class Store:
             # If storage is still unavailable, the original error takes precedence.
             try:
                 self.reconcile()
-            except (OSError, sqlite3.Error):
+            except (OSError, sqlite3.Error, archives.ArchiveUnavailable):
                 pass
             raise
 
@@ -1121,10 +1160,16 @@ class Store:
     def reconcile(self) -> None:
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
+            # Published catalogue references commit with hot deletion; pending
+            # archive copies still have their original hot references. Therefore
+            # unavailable raw quarters cannot make a referenced JPG an orphan.
+            # Build the complete ID set before deleting any file, and never hash
+            # raw archives while holding the live writer lock.
+            references = archives.referenced_images(db)
             for path in self.images.glob("*.jpg"):
                 if len(path.stem) != 32 or any(char not in "0123456789abcdef" for char in path.stem):
                     continue
-                if not db.execute("SELECT 1 FROM images WHERE id=?", (path.stem,)).fetchone():
+                if path.stem not in references:
                     path.unlink()
 
     def _summary(self, db: sqlite3.Connection, row: sqlite3.Row) -> dict:
@@ -1143,7 +1188,10 @@ class Store:
         ignored = None if blacklist else db.execute(
             "SELECT reason FROM ignored_plates WHERE plate_key=? AND enabled=1", (plate_key(packets[0]["plate"]),)).fetchone()
         received = db.execute("SELECT received_ms FROM packets WHERE passage_id=? ORDER BY rowid LIMIT 1", (row["id"],)).fetchone()[0]
+        archived = db.execute("SELECT quarter FROM main.archive_passages WHERE id=? AND NOT EXISTS "
+                              "(SELECT 1 FROM main.passages WHERE id=?)", (row["id"], row["id"])).fetchone()
         return {"id": row["id"], "camera": row["camera"], "capture_ms": row["first_ms"],
+                "archived": archived is not None, "archive_quarter": archived["quarter"] if archived else None,
                 "server_received_ms": received,
                 "plate": packets[0]["plate"], "direction": direction,
                 "blacklisted": blacklist is not None, "blacklist_reason": blacklist["reason"] if blacklist else "",
@@ -1157,29 +1205,31 @@ class Store:
 
     def passages(self, plate: str, camera: str, limit: int, *, partial_plate: bool = False,
                  start_ms: int | None = None, end_ms: int | None = None,
-                 registration: str = "", include_ignored: bool = False) -> list[dict]:
+                 registration: str = "", include_ignored: bool = False,
+                 include_archives: bool = False) -> list[dict]:
         args = passage_match_args(plate, camera, partial_plate, start_ms, end_ms, registration, include_ignored)
         if args is None:
             return []
-        with closing(self.connect()) as db:
-            db.execute("BEGIN")
+        with archives.read_connection(self, include_archives=include_archives,
+                                      start_ms=start_ms, end_ms=end_ms) as db:
             return self._matching_passages(db, args, limit)
 
     def passage_page(self, plate: str, camera: str, page: int, size: int, *,
                      start_ms: int | None = None, end_ms: int | None = None,
-                     registration: str = "", include_ignored: bool = False) -> tuple[list[dict], int, int]:
+                     registration: str = "", include_ignored: bool = False,
+                     include_archives: bool = False) -> tuple[list[dict], int, int]:
         args = passage_match_args(plate, camera, True, start_ms, end_ms, registration, include_ignored)
         if args is None:
             return [], 0, 1
-        with closing(self.connect()) as db:
-            db.execute("BEGIN")
+        days = self.unregistered_history_days()
+        history_start = max(0, start_ms - days * 86_400_000) if start_ms is not None else None
+        with archives.read_connection(self, include_archives=include_archives,
+                                      start_ms=history_start, end_ms=end_ms) as db:
             total = db.execute(f"SELECT COUNT(*) {PASSAGE_MATCH}", args).fetchone()[0]
             last = max(1, (total + size - 1) // size)
             page = min(page, last)
             rows = self._matching_passages(db, args, size, (page - 1) * size)
             if rows:
-                saved_days = db.execute("SELECT value FROM settings WHERE name='unregistered_history_days'").fetchone()
-                days = int(saved_days[0]) if saved_days else DEFAULT_HISTORY_DAYS
                 keys = [plate_key(row["plate"]) for row in rows]
                 placeholders = ",".join("?" for _ in keys)
                 registered = {row[0] for row in db.execute(
@@ -1187,12 +1237,24 @@ class Store:
                 for row, key in zip(rows, keys):
                     row["registered"] = key in registered
                     lower, upper = row["capture_ms"] - days * 86_400_000, row["capture_ms"]
-                    # Two covering-index range counts, independent of the visible filters.
-                    counts = db.execute(f"""SELECT
-                        (SELECT count(*) FROM passages h WHERE history_plate_key=? AND site_status_at_read='unregistered'
-                         AND first_ms>=? AND first_ms<=? AND NOT {ignored_sql('h.history_plate_key')}) AS unregistered,
-                        (SELECT count(*) FROM passages h WHERE history_plate_key=? AND registered_at_read IS NULL
-                         AND first_ms>=? AND first_ms<=? AND NOT {ignored_sql('h.history_plate_key')}) AS unknown""", (key, lower, upper, key, lower, upper)).fetchone()
+                    # Live remains hot-only, but its configured previous-visit
+                    # window may extend beyond the hot cutoff. Published compact
+                    # catalogue counts need no raw-quarter I/O and use this same
+                    # directory/Ignore snapshot. Archive reads already have a
+                    # deduplicated view and have verified their lookback quarters.
+                    sources = ('passages',) if include_archives else ('main.passages', 'main.archive_passages')
+                    expressions = []
+                    parameters = []
+                    for status in ("site_status_at_read='unregistered'", 'registered_at_read IS NULL'):
+                        pieces = []
+                        for source in sources:
+                            dedup = (' AND NOT EXISTS(SELECT 1 FROM main.passages current WHERE current.id=h.id)'
+                                     if source == 'main.archive_passages' else '')
+                            pieces.append(f"(SELECT count(*) FROM {source} h WHERE history_plate_key=? AND {status} "
+                                          f"AND first_ms>=? AND first_ms<=? AND NOT {ignored_sql('h.history_plate_key')}{dedup})")
+                            parameters.extend((key, lower, upper))
+                        expressions.append('+'.join(pieces))
+                    counts = db.execute(f'SELECT {expressions[0]} AS unregistered,{expressions[1]} AS unknown', parameters).fetchone()
                     # The column shows earlier visits, so remove this passage's own contribution.
                     row.update(history_days=days,
                                unregistered_passes=counts["unregistered"] - int(not row["ignored"] and row["site_status_at_read"] == "unregistered"),
@@ -1201,13 +1263,14 @@ class Store:
 
     def export_passages(self, plate: str, camera: str, limit: int, *,
                         start_ms: int | None = None, end_ms: int | None = None,
-                        registration: str = "", include_ignored: bool = False) -> list[dict] | None:
+                        registration: str = "", include_ignored: bool = False,
+                        include_archives: bool = False) -> list[dict] | None:
         """Return a complete report snapshot, or None if it would exceed the limit."""
         args = passage_match_args(plate, camera, True, start_ms, end_ms, registration, include_ignored)
         if args is None:
             return []
-        with closing(self.connect()) as db:
-            db.execute("BEGIN")
+        with archives.read_connection(self, include_archives=include_archives,
+                                      start_ms=start_ms, end_ms=end_ms) as db:
             rows = self._passage_rows(db, args, limit + 1)
             if len(rows) > limit:
                 return None
@@ -1220,24 +1283,53 @@ class Store:
         return db.execute(f"SELECT p.* {PASSAGE_MATCH} ORDER BY p.first_ms DESC, p.id DESC LIMIT ? OFFSET ?",
                           (*args, limit, offset)).fetchall()
 
-    def report_passages(self, start_ms: int, end_ms: int, *, include_ignored: bool = False):
+    def report_passages(self, start_ms: int, end_ms: int, *, include_ignored: bool = False,
+                        include_archives: bool = True):
         if type(include_ignored) is not bool:
             raise ValueError("Choose whether to include ignored reads.")
-        with closing(self.connect()) as db:
-            db.execute("BEGIN")
+        with archives.read_connection(self, include_archives=include_archives,
+                                      start_ms=start_ms, end_ms=end_ms) as db:
             rows = db.execute(f"""SELECT p.* FROM passages p WHERE first_ms>=? AND first_ms<?
                                   AND (? OR NOT {ignored_sql('p.history_plate_key')}) ORDER BY first_ms, id""",
                               (start_ms, end_ms, include_ignored))
             for row in rows:
                 yield self._summary(db, row)
 
-    def detail(self, passage: str) -> dict | None:
-        with closing(self.connect()) as db:
-            db.execute("BEGIN")
+    def detail(self, passage: str, *, include_archives: bool = True) -> dict | None:
+        with archives.read_connection(self, include_archives=include_archives,
+                                      quarter_selector=lambda db: self._vehicle_quarters(db, passage)) as db:
             row = db.execute("SELECT * FROM passages WHERE id=?", (passage,)).fetchone()
             if row is None:
                 return None
             return self._detail(db, row)
+
+    @staticmethod
+    def _vehicle_quarters(db: sqlite3.Connection, passage: str, *, history: bool = False) -> set[str]:
+        """Select required evidence files inside the read context's snapshot.
+
+        Current canonical identity is cached on each passage. Reading that hot
+        catalogue does not require unrelated raw evidence to be available.
+        """
+        selected = db.execute("SELECT history_plate_key FROM main.passages WHERE id=?", (passage,)).fetchone()
+        quarters = set()
+        if selected is None:
+            selected = db.execute("SELECT history_plate_key,quarter FROM main.archive_passages WHERE id=?", (passage,)).fetchone()
+            if selected is None:
+                return quarters
+            quarters.add(selected['quarter'])
+        if history:
+            quarters.update(row[0] for row in db.execute(
+                "SELECT DISTINCT quarter FROM main.archive_passages a WHERE history_plate_key=? "
+                "AND NOT EXISTS(SELECT 1 FROM main.passages h WHERE h.id=a.id)", (selected['history_plate_key'],)))
+        return quarters
+
+    @staticmethod
+    def _arrival_rows_sql() -> str:
+        # Arrival anchors are global catalogue metadata, independent of which
+        # vehicle's raw quarters this operation needs to verify.
+        return """SELECT rowid AS arrival,id FROM main.passages UNION ALL
+                  SELECT source_rowid AS arrival,id FROM main.archive_passages a
+                  WHERE NOT EXISTS(SELECT 1 FROM main.passages h WHERE h.id=a.id)"""
 
     def _detail(self, db: sqlite3.Connection, row: sqlite3.Row) -> dict:
         history = []
@@ -1254,7 +1346,7 @@ class Store:
         return {**self._summary(db, row), "history": history}
 
     def vehicle_history(self, passage_id: str, page: int = 1, *, all_history: bool = False,
-                        anchor: str | None = None) -> dict | None:
+                        anchor: str | None = None, include_archives: bool = True) -> dict | None:
         """Exact effective-registration history, bounded to 25 rows per page.
 
         The latest 100 visible passages are the default. The arrival high-water
@@ -1265,8 +1357,8 @@ class Store:
         if type(page) is not int or type(all_history) is not bool:
             raise ValueError("Choose a valid vehicle history page and view.")
         supplied_anchor = anchor not in (None, "")
-        with closing(self.connect()) as db:
-            db.execute("BEGIN")
+        with archives.read_connection(self, include_archives=include_archives,
+                                      quarter_selector=lambda db: self._vehicle_quarters(db, passage_id, history=True)) as db:
             selected = db.execute(f"""SELECT p.*,p.rowid AS arrival_rowid,
                                             latest.plate,latest.plate_key,
                                             {ignored_sql('latest.plate_key')} AS ignored
@@ -1283,12 +1375,12 @@ class Store:
             anchor_reset = False
             if supplied_anchor:
                 anchor_rowid = int(parsed_anchor[1])
-                sentinel = db.execute("SELECT id FROM passages WHERE rowid=?", (anchor_rowid,)).fetchone()
+                sentinel = db.execute("SELECT id FROM (" + self._arrival_rows_sql() + ") WHERE arrival=?", (anchor_rowid,)).fetchone()
                 if sentinel is None or sentinel["id"] != parsed_anchor[2]:
                     anchor_reset = True
             if not supplied_anchor or anchor_reset:
-                newest = db.execute("SELECT rowid,id FROM passages ORDER BY rowid DESC LIMIT 1").fetchone()
-                anchor_rowid = newest["rowid"]
+                newest = db.execute("SELECT arrival,id FROM (" + self._arrival_rows_sql() + ") ORDER BY arrival DESC LIMIT 1").fetchone()
+                anchor_rowid = newest["arrival"]
                 anchor = f"{anchor_rowid}:{newest['id']}"
                 if anchor_reset:
                     page = 1
@@ -1319,18 +1411,36 @@ class Store:
                     "selected_in_history": selected_page is not None, "selected_page": selected_page}
 
     def image_path(self, image_id: str) -> Path | None:
+        cold_time = None
         with closing(self.connect()) as db:
             if not db.execute("SELECT 1 FROM images WHERE id=?", (image_id,)).fetchone():
-                return None
+                archived = db.execute("SELECT p.first_ms FROM archive_images i JOIN archive_passages p "
+                                      "ON p.id=i.passage_id WHERE i.id=?", (image_id,)).fetchone()
+                if archived is None:
+                    return None
+                cold_time = archived[0]
+        if cold_time is not None:
+            with archives.read_connection(self, start_ms=cold_time, end_ms=cold_time + 1) as db:
+                if not db.execute("SELECT 1 FROM images WHERE id=?", (image_id,)).fetchone():
+                    return None
         path = self.images / f"{image_id}.jpg"
         return path if path.is_file() else None
 
     def image_is_ignored(self, image_id: str) -> bool:
         """Allow the caller to apply its Admin-only gate to ignored evidence."""
+        query = f"""SELECT {ignored_sql('p.history_plate_key')} AS ignored
+                       FROM images i JOIN packets packet ON packet.id=i.packet_id
+                       JOIN passages p ON p.id=packet.passage_id WHERE i.id=?"""
         with closing(self.connect()) as db:
-            row = db.execute(f"""SELECT {ignored_sql('p.history_plate_key')} AS ignored
-                                  FROM images i JOIN packets packet ON packet.id=i.packet_id
-                                  JOIN passages p ON p.id=packet.passage_id WHERE i.id=?""", (image_id,)).fetchone()
+            row = db.execute(query, (image_id,)).fetchone()
+            if row is not None:
+                return bool(row['ignored'])
+            cold = db.execute("SELECT p.first_ms FROM archive_images i JOIN archive_passages p "
+                              "ON p.id=i.passage_id WHERE i.id=?", (image_id,)).fetchone()
+        if cold is None:
+            return False
+        with archives.read_connection(self, start_ms=cold[0], end_ms=cold[0] + 1) as db:
+            row = db.execute(query, (image_id,)).fetchone()
             return bool(row and row["ignored"])
 
     def image_paths(self, image_ids) -> dict[str, Path]:
@@ -1351,12 +1461,25 @@ class Store:
             return {}
         known = []
         ordered = sorted(ids)
+        cold_ids = []
+        cold_times = []
         with closing(self.connect()) as db:
             db.execute("BEGIN")
             for offset in range(0, len(ordered), 900):
                 chunk = ordered[offset:offset + 900]
                 known.extend(row[0] for row in db.execute(
                     "SELECT id FROM images WHERE id IN (" + ",".join("?" for _ in chunk) + ")", chunk))
+                cold = db.execute("SELECT i.id,p.first_ms FROM archive_images i JOIN archive_passages p "
+                                  "ON p.id=i.passage_id WHERE i.id IN ("
+                                  + ",".join("?" for _ in chunk) + ")", chunk).fetchall()
+                cold_ids.extend(row['id'] for row in cold)
+                cold_times.extend(row['first_ms'] for row in cold)
+        if cold_times:
+            with archives.read_connection(self, start_ms=min(cold_times), end_ms=max(cold_times) + 1) as db:
+                for offset in range(0, len(cold_ids), 900):
+                    chunk = cold_ids[offset:offset + 900]
+                    known.extend(row[0] for row in db.execute(
+                        "SELECT id FROM images WHERE id IN (" + ",".join("?" for _ in chunk) + ")", chunk))
         result = {}
         for image_id in known:
             path = self.images / f"{image_id}.jpg"

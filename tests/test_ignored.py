@@ -311,9 +311,11 @@ class IgnoredStoreTests(unittest.TestCase):
         self.assertEqual(self.store.ignored_entries(), [entry])
         self.assertTrue(self.store.detail(saved['passage_id'])['ignored'])
         passages, photos = self.store.apply_retention(NOW)
-        self.assertEqual((passages, photos), (1, 1))
+        self.assertEqual((passages, photos), (0, 1))
         self.assertEqual(self.store.ignored_entries(), [entry])
-        self.assertIsNone(self.store.detail(saved['passage_id']))
+        kept = self.store.detail(saved['passage_id'])
+        self.assertTrue(kept['ignored'])
+        self.assertTrue(kept['photo_expired'])
 
     def test_legacy_database_adds_ignore_schema_without_changing_retained_evidence(self):
         self.register('OTHER1')
@@ -323,6 +325,13 @@ class IgnoredStoreTests(unittest.TestCase):
             packets = [tuple(row) for row in db.execute('SELECT * FROM packets')]
             images = [tuple(row) for row in db.execute('SELECT * FROM images')]
             rules = [tuple(row) for row in db.execute('SELECT * FROM alarm_rules')]
+            # A pre-Ignore database also predates archiving. Remove only empty
+            # archive evidence/catalogues and their arrival-counter metadata.
+            archive_tables = [row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table' AND name GLOB 'archive_*'")]
+            for table in archive_tables:
+                if table != 'archive_watermarks':
+                    self.assertEqual(db.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0], 0)
+                db.execute(f'DROP TABLE "{table}"')
             db.execute('DROP TABLE ignored_plates')
             db.execute('ALTER TABLE passages DROP COLUMN ignore_notification_held')
         reopened = Store(self.data)

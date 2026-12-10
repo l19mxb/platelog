@@ -32,6 +32,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .admin_ui import CSS as ADMIN_CSS, JS as ADMIN_JS, SECTIONS, admin_shell, field, help_tip
 from .alarm_admin import alarm_activity, alarm_table, smtp_form
 from .alarms import SECRET_PREFIX, parse_rule, run_due_alarms
+from .archives import (ArchiveUnavailable, archive_due, archive_schedule, archive_status,
+                       check_archive_folder, save_archive_schedule)
 from .audible import JS as AUDIBLE_JS, REGISTER_CONTROL, settings_form as audible_settings_form
 from .blacklist import ADMIN_URL as BLACKLIST_URL, CSS as BLACKLIST_CSS, BlacklistChanged, admin_panel as blacklist_panel
 from .ignored import ADMIN_URL as IGNORED_URL, CSS as IGNORED_CSS, IgnoredChanged, admin_panel as ignored_panel
@@ -322,6 +324,8 @@ tr[data-site-status="offboarded"] { --registration-color: #915800; background: #
 tr[data-registered] .photo { box-sizing: border-box; border: 2px solid var(--registration-color); }
 tr[data-registered] .registration a, .registration-status { color: var(--registration-color); }
 .registration-status { display: block; font-size: .75rem; }
+.archive-badge { display:inline-block; margin-left:6px; padding:1px 5px; border:1px solid #7e91a5;
+    border-radius:4px; color:#40576d; background:#edf3f9; font-size:.75rem; font-weight:600; }
 .history-heading { white-space: normal; min-width: 7.5rem; }
 .history-heading .history-label { display: inline-block; vertical-align: middle; line-height: 1.3; }
 .history-heading .history-window { display: block; font-weight: 400; font-size: .75rem; }
@@ -518,6 +522,7 @@ if (form) {
                 return;
             }
             if (response.status === 400) throw new Error((await response.json()).detail);
+            if (response.status === 503) throw new Error('Required archived data is unavailable. Search was not updated; ask an administrator to check Archives.');
             if (!response.ok) throw new Error('Could not update results. Try Search again.');
             const html = await response.text();
             if (request !== pending || request.signal.aborted || (automatic && !canRefresh())) return;
@@ -984,6 +989,7 @@ def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | Zo
                ("Camera", CAMERA_NAMES.get(filters.camera, filters.camera) or "All cameras"),
                ("Passages", len(rows)), ("Embedded photos", "Included" if include_photos else "Omitted"),
                ("Ignored reads", "Included" if include_ignored else "Excluded"),
+               ("Archive scope", "Live and matching quarterly archives"),
                ("Device capture time", "Earliest device capture in this passage; search uses this time."),
                ("Server received time", "First packet stored by PlateLog for this passage; not network arrival time."),
                (), ("Camera", "Passages"),
@@ -1213,6 +1219,47 @@ def csv_schedule_form(store: Store, csrf: str, zone: str, *, draft: dict | None 
         <div class="form-actions"><button type="submit">Save CSV schedule</button>
         <button class="secondary" type="submit" name="test_folder" value="yes" formaction="/admin/csv-schedule#csv-reports" formnovalidate>Test folder</button></div>
         </form>{folder_notice}{result}</section>'''
+
+
+def archive_schedule_form(store: Store, csrf: str, zone: str, *, draft: dict | None = None,
+                          folder_result: str = "") -> str:
+    schedule = draft if draft is not None else archive_schedule(store)
+    status = archive_status(store)
+    default_folder = str(store.database.parent / "archives")
+    folder_value = schedule.get("folder") or default_folder
+    live_days = field("archive-live-days", "Keep live passages (days)",
+        f'<input type="number" name="live_days" min="1" max="3650" value="{escape(str(schedule["live_days"]))}" required>',
+        "Default: 90 days. Older passages move to quarterly archives instead of being deleted. Live shows recent data; Search and reports include matching archived passages. Photo retention is configured separately.")
+    run_time = field("archive-run", "Nightly run time",
+        f'<input type="time" name="run_time" value="{escape(schedule["run_time"])}" required>',
+        f"Default: 02:00 in {zone}. The background worker checks every 30 seconds and can catch up after startup. Moving a passage does not create another vehicle read, sound or alarm.")
+    folder = field("archive-folder", "Archive folder",
+        f'<input name="folder" value="{escape(folder_value)}" maxlength="1024" spellcheck="false">',
+        f"Use a local server folder; UNC/network shares are not supported. Default: {default_folder}. The service account needs read/write access. Changing this destination affects NEW quarters only. Existing quarters, including the current quarter, stay and are appended at their original locations; files are not moved.", wide=True)
+    counters = []
+    for key, label in (("passages", "Passages"), ("packets", "Packets"), ("photos", "Photo references"),
+                       ("files", "Quarter files")):
+        value = status.get(key, 0)
+        text = f"{value:,}" if type(value) is int and value >= 0 else "Unavailable"
+        counters.append(f'<div><dt>{label}</dt><dd>{text}</dd></div>')
+    last_success = status.get("last_success")
+    if isinstance(last_success, dict):
+        last_success = last_success.get("completed_at") or last_success.get("attempted_at")
+    success = escape(str(last_success)) if last_success else "None yet"
+    attempted = status.get("attempted_at")
+    attempt = f'<p>Last attempt: {escape(str(attempted))}</p>' if attempted else ""
+    notice = f'<p class="folder-result" role="status">{escape(folder_result)}</p>' if folder_result else ""
+    message = escape(str(status.get("message", "No archive has run yet.")))
+    failure = status.get("result") == "error"
+    return f'''<section id="archive-settings"><h3>Nightly quarterly archives</h3>
+        <p>Move older passages out of the live database while keeping them searchable. Archives are retained indefinitely; there is no automatic archive deletion.</p>
+        <form class="form-grid" method="post" action="/admin/archives"><input type="hidden" name="csrf" value="{escape(csrf)}">
+        <label class="enable field-wide"><input type="checkbox" name="enabled" value="yes" {'checked' if schedule['enabled'] else ''}>Enable nightly archiving</label>
+        {live_days}{run_time}{folder}<p class="form-note">Quarter files use UTC calendar quarters. Disabling archiving pauses moves; it does not delete passages or hide existing archives. Photo expiry remains independent.</p>
+        <div class="form-actions"><button type="submit">Save archive settings</button>
+        <button class="secondary" type="submit" name="test_folder" value="yes" formnovalidate>Test folder</button></div></form>{notice}</section>
+        <section><h3>Archive status</h3><p class="notice{' error' if failure else ''}" role="{'alert' if failure else 'status'}">{message}</p>{attempt}<p>Last successful archive: {success}</p>
+        <h4>Last run</h4><dl class="storage-summary">{''.join(counters)}</dl></section>'''
 
 
 def register_destination(value: str) -> str:
@@ -1471,8 +1518,11 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                   csv_draft: dict | None = None, folder_result: str = "",
                   refresh_draft: dict | None = None, refresh_notice: str = "",
                   blacklist_selection: str = "", blacklist_draft: dict | None = None, blacklist_remove: bool = False,
-                  ignored_selection: str = "", ignored_draft: dict | None = None, ignored_remove: bool = False) -> HTMLResponse:
-        if csv_draft is not None or folder_result:
+                  ignored_selection: str = "", ignored_draft: dict | None = None, ignored_remove: bool = False,
+                  archive_draft: dict | None = None, archive_folder_result: str = "") -> HTMLResponse:
+        if archive_draft is not None or archive_folder_result:
+            section = "archives"
+        elif csv_draft is not None or folder_result:
             section = "csv-reports"
         elif refresh_draft is not None or refresh_notice:
             section = "registered-vehicles"
@@ -1532,6 +1582,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                 <label class="enable field-wide"><input type="checkbox" name="required" value="yes" {'checked' if access['required'] else ''}>
                 Require staff sign-in to view the plate log</label>{staff}<p class="form-note">{note}</p>
                 <div class="form-actions"><button type="submit">Save plate log access</button></div></form></section>{password_form(csrf)}'''
+        elif section == "archives":
+            content = archive_schedule_form(store, csrf, zone, draft=archive_draft, folder_result=archive_folder_result)
         elif section == "retention":
             retention = store.retention()
             counts, _ = store.admin_overview()
@@ -1539,21 +1591,21 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             storage = ''.join(f'<div><dt>{name}</dt><dd>{value}</dd></div>' for name, value in (
                 ("Passages", f'{counts["passages"]:,}'), ("Photos", f'{counts["photos"]:,}'),
                 ("Events", f'{counts["packets"]:,}'), ("Photo storage", f'{counts["photo_bytes"] / 1_048_576:.2f} MiB')))
-            days = field("passage-days", "Keep passages (days)", f'<input type="number" name="passage_days" min="1" max="3650" value="{retention["passage_days"]}" required>',
-                         "Passages include the plate, time and event metadata. Default: 360 days. Cleanup permanently removes older passages.")
             photos = field("photo-days", "Keep photos (days)", f'<input type="number" name="photo_days" min="1" max="3650" value="{retention["photo_days"]}" required>',
-                           "Default: 90 days. Photos may be removed before their passages. This cannot be longer than passage retention.")
-            content = f'''<section><h3>Storage</h3><dl class="storage-summary">{storage}</dl>
+                           "Default: 90 days; choose 1–3650 days independently of the live passage window. Expired images are permanently removed; their passage metadata remains searchable, including in archives.")
+            content = f'''<section><h3>Live database storage</h3><dl class="storage-summary">{storage}</dl>
                 <p class="muted">Last cleanup (UTC): {timestamp(int(last)) if last else 'None yet'}</p></section>
-                <section><h3>Automatic cleanup</h3><p>Runs at startup and hourly. Expired passages and photos are permanently removed.</p>
+                <section><h3>Automatic photo cleanup</h3><p>Runs at startup and hourly. Passages are preserved; <a href="/admin?section=archives">Archives</a> controls the live window and nightly moves.</p>
+                <p>The legacy {retention['passage_days']}-day passage setting is inactive. Pausing archives does not reactivate automatic passage deletion.</p>
                 <form class="form-grid" method="post" action="/admin/settings"><input type="hidden" name="csrf" value="{csrf}">
-                <label class="enable field-wide"><input type="checkbox" name="enabled" value="yes" {'checked' if retention['enabled'] else ''}>Enable automatic cleanup</label>
-                {days}{photos}<div class="form-actions"><button type="submit">Save retention settings</button></div></form></section>
-                <section class="danger-zone"><h3>Purge expired data now</h3><p>Uses the saved retention limits. This cannot be undone in PlateLog.</p>
+                <input type="hidden" name="passage_days" value="{retention['passage_days']}">
+                <label class="enable field-wide"><input type="checkbox" name="enabled" value="yes" {'checked' if retention['enabled'] else ''}>Enable automatic photo cleanup</label>
+                {photos}<div class="form-actions"><button type="submit">Save retention settings</button></div></form></section>
+                <section class="danger-zone"><h3>Purge expired photos now</h3><p>Permanently removes photos using the saved age limit. Passages and quarterly archives are retained.</p>
                 <form method="post" action="/admin/purge"><input type="hidden" name="csrf" value="{csrf}">
                 <input type="hidden" name="passage_days" value="{retention['passage_days']}"><input type="hidden" name="photo_days" value="{retention['photo_days']}">
                 <label class="enable"><input type="checkbox" name="confirm" value="yes" required>
-                Permanently delete passages older than {retention['passage_days']} days and photos older than {retention['photo_days']} days</label>
+                Permanently delete photos older than {retention['photo_days']} days; keep passage records and archives</label>
                 <button class="danger" type="submit">Purge now</button></form></section>'''
         elif section == "diagnostics":
             choices = ''.join(f'<option value="{key}">{label}</option>' for key, label in DIAGNOSTIC_RANGES.items())
@@ -1608,7 +1660,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
               access_saved: bool = False, camera: str | None = None, camera_saved: str = "",
               refresh_saved: bool = False, sounds_saved: bool = False, section: str = "",
               blacklist_entry: str = "", blacklist_remove: bool = False, blacklist_saved: bool = False,
-              ignored_entry: str = "", ignored_remove: bool = False, ignored_saved: bool = False):
+              ignored_entry: str = "", ignored_remove: bool = False, ignored_saved: bool = False,
+              archives_saved: bool = False):
         if not persistent:
             return show("<p>Admin needs a persistent data directory and a password set on the server.</p>")
         if not transport_ok(request):
@@ -1622,9 +1675,10 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                 return initial_password_page(csrf)
             message = ("Plate log access saved." if access_saved else "CSV schedule saved." if csv_saved else
                        "Retention settings saved." if saved else "Sound settings saved." if sounds_saved else
-                       "Blacklist updated." if blacklist_saved else "Ignored registrations updated." if ignored_saved else "")
+                       "Blacklist updated." if blacklist_saved else "Ignored registrations updated." if ignored_saved else
+                       "Archive settings saved." if archives_saved else "")
             refresh_notice = "Refresh schedule saved." if refresh_saved else ""
-            active = section or ("access" if access_saved else "csv-reports" if csv_saved else
+            active = section or ("archives" if archives_saved else "access" if access_saved else "csv-reports" if csv_saved else
                                  "retention" if saved else "audible-alerts" if sounds_saved else
                                  "registered-vehicles" if refresh_saved else "axis-cameras")
             return dashboard(csrf, message, section=active, camera_selection=camera, camera_saved=camera_saved,
@@ -1919,15 +1973,44 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         csrf, fields = await authorized_form(request)
         try:
             days = {name: int(fields[name]) for name in ("passage_days", "photo_days")}
-            if not 1 <= days["photo_days"] <= days["passage_days"] <= 3650:
+            if not all(1 <= value <= 3650 for value in days.values()):
                 raise ValueError
         except (KeyError, ValueError):
-            return dashboard(csrf, "Enter 1–3650 days. Photo retention must be no longer than passage retention.", 400, section="retention")
+            return dashboard(csrf, "Enter photo retention from 1 to 3650 days.", 400, section="retention")
         enabled = fields.get("enabled") == "yes"
         settings = json.dumps({"enabled": enabled, **days})
-        activity = f"Retention saved: {days['passage_days']} days for passages, {days['photo_days']} for photos, cleanup {'on' if enabled else 'off'}"
+        activity = f"Retention saved: {days['photo_days']} days for photos, photo cleanup {'on' if enabled else 'off'}; passages preserved"
         await run_in_threadpool(store.set_setting, "retention", settings, activity)
         return RedirectResponse("/admin?saved=true", status_code=303)
+
+
+    @app.post("/admin/archives")
+    async def save_archives(request: Request):
+        csrf, fields = await authorized_form(request, limit=16_384)
+        enabled = fields.get("enabled") == "yes"
+        folder = fields.get("folder", "").strip()
+        if folder == str(store.database.parent / "archives"):
+            folder = ""  # The displayed default keeps the backend's safe create-on-use behaviour.
+        draft = {"enabled": enabled, "live_days": fields.get("live_days", "90"),
+                 "run_time": fields.get("run_time", ""), "folder": folder}
+        if fields.get("enabled", "") not in {"", "yes"}:
+            return dashboard(csrf, "Choose whether nightly archiving is enabled.", 400, archive_draft=draft)
+        if fields.get("test_folder") == "yes":
+            try:
+                await run_in_threadpool(check_archive_folder, store, folder)
+            except (ValueError, OSError) as error:
+                record_event(store.database.parent, "admin.folder_test", "admin", level="warning", error=error, outcome="failed")
+                return dashboard(csrf, status=400, archive_draft=draft, archive_folder_result=str(error))
+            record_event(store.database.parent, "admin.folder_test", "admin", outcome="success")
+            return dashboard(csrf, archive_draft=draft,
+                             archive_folder_result="Archive folder test passed. PlateLog wrote, read and removed a test file; settings were not saved.")
+        try:
+            live_days = int(draft["live_days"])
+            await run_in_threadpool(save_archive_schedule, store, enabled=enabled, live_days=live_days,
+                                    run_time=draft["run_time"], folder=folder)
+        except (ValueError, OSError) as error:
+            return dashboard(csrf, str(error), 400, archive_draft=draft)
+        return RedirectResponse("/admin?section=archives&archives_saved=true#archive-settings", status_code=303)
 
     @app.post("/admin/csv-schedule")
     async def save_csv_schedule(request: Request):
@@ -1986,7 +2069,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             passages, photos = await run_in_threadpool(store.apply_retention, confirmed_limits=limits)
         except ValueError as exc:
             return dashboard(csrf, str(exc), 409, section="retention")
-        return dashboard(csrf, f"Purged {passages} passages and {photos} photos.", section="retention")
+        return dashboard(csrf, f"Purged {photos} expired photos. Passage records and archives were retained.", section="retention")
 
     @app.post("/admin/tester/download")
     async def download_tester(request: Request):
@@ -2188,6 +2271,16 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                 LOG.exception("PlateLog daily CSV export failed")
             await asyncio.sleep(30)
 
+
+    async def supervise_archives():
+        while True:
+            try:
+                await run_in_threadpool(archive_due, store, display_zone)
+            except Exception as exc:
+                record_event(data_dir, "archive.failed", "archive", level="error", error=exc)
+                LOG.exception("PlateLog nightly archive failed")
+            await asyncio.sleep(30)
+
     async def supervise_registered_refresh():
         while True:
             try:
@@ -2210,7 +2303,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
     async def lifespan(_app):
         record_event(data_dir, "service.ready", "service", staff_port=web_port, camera_port=camera_port,
                      camera_online=camera_online, mode="pilot" if pilot_camera_transport is not None else "preview")
-        jobs = (supervise_retention, supervise_csv, supervise_registered_refresh, supervise_alarms) if persistent else ()
+        jobs = (supervise_archives, supervise_retention, supervise_csv, supervise_registered_refresh, supervise_alarms) if persistent else ()
         tasks = [asyncio.create_task(job()) for job in jobs]
         try:
             yield
@@ -2230,6 +2323,19 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         tester_host=allowed_host if allowed_host != "*" else None,
     )
     signed_in = [Depends(require_register)]
+
+
+    def archive_unavailable_response(request: Request) -> HTMLResponse:
+        content = ('<section><h2>Archived data unavailable</h2>'
+                   '<p role="alert">A required quarterly archive could not be read. No complete result or report was returned.</p>'
+                   '<p>Ask an administrator to check Archives, then retry. Live monitoring remains available.</p>'
+                   '<p><a href="/search">Search</a> · <a href="/">Live</a></p></section>')
+        return HTMLResponse(register_page(request, "Archived data unavailable", content), status_code=503,
+                            headers={"Retry-After": "30"})
+
+    @app.exception_handler(ArchiveUnavailable)
+    async def archive_unavailable(request: Request, error: ArchiveUnavailable):
+        return archive_unavailable_response(request)
 
     @app.middleware("http")
     async def preview_headers(request: Request, call_next):
@@ -2343,7 +2449,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         searching = request.url.path == "/search"
         page_path = "/search" if searching else "/"
         options = ['<option value="">All cameras</option>']
-        for key in sorted(set(CAMERAS) | store.passage_cameras()):
+        for key in sorted(set(CAMERAS) | store.passage_cameras(include_archives=searching)):
             selected = " selected" if filters.camera == key else ""
             options.append(f'<option value="{escape(key)}"{selected}>{escape(CAMERA_NAMES.get(key, key))}</option>')
         registration_options = "".join(f'<option value="{key}"{" selected" if filters.registration == key else ""}>{label}</option>'
@@ -2358,9 +2464,9 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         toggles = "".join(f'<label><input type="checkbox" id="show-{key}" data-column-toggle="{key}" checked> {"PSF #" if key == "psf" else key.title()}</label>'
                           for key in ("name", "psf", "history", "camera", *VEHICLE_COLUMNS))
         export_help = help_tip('export-limits', 'Excel export limits',
-            'Exports every matching page using the current search. Maximum 10,000 passages for the whole export. Photo workbooks split at 5,000 images or 32 MiB of thumbnails; normally two workbooks for 10,000 photos. Multiple workbooks download in one ZIP. Missing photos keep their passage rows.')
+            'Exports matching live and archived passages using the applied search, including ignored reads. Maximum 10,000 passages for the whole export. Photo workbooks split at 5,000 images or 32 MiB of thumbnails; normally two workbooks for 10,000 photos. Multiple workbooks download in one ZIP. Missing photos keep their passage rows. A required unavailable archive stops the whole export.')
         export = f'''<details id="register-export" class="export-menu"><summary>Export Excel</summary>
-            <div class="export-panel"><h3>Export matching results</h3><p class="export-scope">All matching pages · current search filters</p>
+            <div class="export-panel"><h3>Export matching results</h3><p class="export-scope">Matching live and archived passages · applied search filters</p>
             <label><input type="checkbox" name="photos" value="true" form="register-search" aria-describedby="export-help">Include vehicle photos</label>
             <small class="export-help" id="ignored-export-help">Ignored reads are always included in Excel and labelled. They stay hidden in Live and Search.</small>
             <small class="export-help" id="export-help">Photos take longer. Split workbooks download together in one ZIP.</small>
@@ -2421,7 +2527,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
 
     def render_results(filters: RegisterFilters, page: int) -> str:
         anchor = filters.as_of if filters.as_of is not None else ""
-        description = filters.time_label
+        description = filters.time_label if filters.view == "search" else "Live passages · archived history available in Search"
         if filters.start_ms is not None or filters.end_ms is not None:
             def local_time(value):
                 return datetime.fromtimestamp(value / 1000, filters.zone).strftime("%d/%m/%Y %H:%M:%S %z") if value is not None else "Any time"
@@ -2430,7 +2536,11 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         result_data = f'data-register-page="{{page}}" data-time-anchor="{anchor}" data-time-label="{escape(filters.time_label)}"'
         rows, total, page = store.passage_page(filters.plate, filters.camera, page, REGISTER_PAGE_SIZE,
                                               start_ms=filters.start_ms, end_ms=filters.end_ms,
-                                              registration=filters.registration)
+                                              registration=filters.registration, include_archives=filters.view == "search")
+        if filters.view == "search":
+            window_note += ('<p class="time-window-summary" data-archive-scope>'
+                            'Search scope: live passages and matching quarterly archives. Ignored reads stay hidden. '
+                            'A required unavailable archive stops the search instead of returning incomplete results.</p>')
         if not rows:
             empty_mode = "Search results · fixed until you search again" if filters.view == "search" else "Live updates"
             return f'<div {result_data.format(page=1)}>{window_note}<p class="register-live muted">{empty_mode}</p><p role="status">No matching passages.</p></div>'
@@ -2465,6 +2575,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             people_cells = person_cell("name", "name") + person_cell("psf", "psf")
             blacklisted = "true" if row["blacklisted"] else "false"
             blacklist_badge = '<span class="blacklist-badge">⚠ Blacklisted</span>' if row["blacklisted"] else ""
+            archive_badge = '<span class="archive-badge" title="Stored in a quarterly archive. Photo availability follows the separate photo retention setting.">Archive</span>' if row.get("archived") else ""
             photo_label = "Image expired" if row["photo_expired"] else "No image"
             photo = f'<span class="photo no-photo muted">{photo_label}</span>'
             if row["photo_id"]:
@@ -2487,7 +2598,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                                 f'<strong>{count if count or not unknown else "—"}</strong>'
                                 f'{f"<span class=history-unknown>{unknown} unknown</span>" if unknown else ""}</td>')
             result.append(f'''<tr data-registered="{registered}" data-blacklisted="{blacklisted}" data-site-status="{row['site_status']}"><td>{photo}</td>
-                <td class="registration"><a href="{link}">{plate_text}</a>{blacklist_badge}<span class="registration-status" title="Current site registration. At first receipt: {recorded}.">{registration}</span>{conflict_badge}</td>
+                <td class="registration"><a href="{link}">{plate_text}</a>{blacklist_badge}{archive_badge}<span class="registration-status" title="Current site registration. At first receipt: {recorded}.">{registration}</span>{conflict_badge}</td>
                 {people_cells}{history_cell}<td data-column="camera">{camera_name}</td>
                 <td>{date}</td><td><time datetime="{capture.isoformat(timespec='seconds')}" title="Device capture time · {capture.strftime('%Z %z')}">{time}</time></td>{cells}</tr>''')
         headings = "".join(f'<th scope="col" data-column="{key}">{key.title()}</th>' for key in VEHICLE_COLUMNS)
@@ -2570,7 +2681,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             try:
                 rows = store.export_passages(filters.plate, filters.camera, REPORT_LIMIT,
                                              start_ms=filters.start_ms, end_ms=filters.end_ms,
-                                             registration=filters.registration, include_ignored=include_ignored)
+                                             registration=filters.registration, include_ignored=include_ignored, include_archives=True)
                 if rows is None:
                     return reject(f"More than {REPORT_LIMIT:,} passages match. Choose a shorter time range and try again.")
                 check_cancelled()
@@ -2593,6 +2704,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                 record_event(store.database.parent, "excel.completed", "web", passages=len(rows), bytes=len(download.data))
                 return Response(download.data, media_type=download.media_type,
                                 headers={"Content-Disposition": f'attachment; filename="{download.filename}"'})
+            except ArchiveUnavailable:
+                return archive_unavailable_response(request)
             except (ReportTooLarge, ExportLimitError) as error:
                 return reject(f"{error} Export without photos or choose a shorter time range.", photo_fallback=True)
             except PhotoPreparationCancelled:
@@ -2623,6 +2736,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             raise HTTPException(404, "Passage not found")
         try:
             vehicle_history = store.vehicle_history(passage_id, history_page, all_history=all_history, anchor=history_anchor)
+        except ArchiveUnavailable:
+            return archive_unavailable_response(request)
         except ValueError as exc:
             if not request.state.admin_authenticated:
                 selected = store.detail(passage_id)
@@ -2637,6 +2752,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         plate = escape(detail["plate"])
         camera = escape(CAMERA_NAMES.get(detail["camera"], detail["camera"]))
         heading = f'<p><a href="/">Back to passages</a></p><section><h2>{plate}</h2><p class="muted">{camera} · {escape(detail["direction"].title())}</p></section>'
+        if detail.get("archived"):
+            heading += '<p class="notice">Archived passage. This record is retained in a quarterly archive; photo retention is independent.</p>'
         if detail.get("ignored"):
             heading += f'<section class="notice"><h2>Ignored read</h2><p>{escape(detail["ignored_reason"]) or "No reason provided."}</p><p>Hidden from the operator plate log. Evidence is retained under the normal retention policy.</p></section>'
         if detail["blacklisted"]:

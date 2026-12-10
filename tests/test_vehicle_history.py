@@ -141,10 +141,19 @@ class VehicleHistoryTests(unittest.TestCase):
 
     def test_anchor_sentinel_detects_retention_and_rowid_reuse_then_resets_page(self):
         selected = self.event(at=NOW)
-        self.event('OLD1', at=NOW - 400 * DAY)
+        old = self.event('OLD1', at=NOW - 400 * DAY)
         start = self.store.vehicle_history(selected)
-        self.store.apply_retention(NOW)
+        self.assertEqual(self.store.apply_retention(NOW), (0, 0))
+        self.assertFalse(self.store.vehicle_history(selected, anchor=start['anchor'])['anchor_reset'])
+        # A restored/legacy database can lack the old sentinel. Simulate that
+        # external state explicitly; automatic retention must no longer do it.
+        with closing(self.store.connect()) as db, db:
+            old_rowid = db.execute('SELECT rowid FROM passages WHERE id=?', (old,)).fetchone()[0]
+            db.execute('DELETE FROM packets WHERE passage_id=?', (old,))
+            db.execute('DELETE FROM passages WHERE id=?', (old,))
         new = self.event(at=NOW + 1)
+        with closing(self.store.connect()) as db, db:
+            db.execute('UPDATE passages SET rowid=? WHERE id=?', (old_rowid, new))
         result = self.store.vehicle_history(selected, 999, anchor=start['anchor'])
         self.assertTrue(result['anchor_reset'])
         self.assertEqual(result['page'], 1)

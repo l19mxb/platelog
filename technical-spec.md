@@ -123,9 +123,13 @@ Use indexed SQLite tables for cameras, accounts and sessions, passages, packets,
 
 XLSX exports use the same filters as the register and write plate values as text. Evidence ZIPs include the records, JPEGs, and a manifest linking passage IDs, packet IDs, filenames and SHA-256 digests. Record the requesting account, time, filters, result count and outcome. Keep the audit log separate from the system log, which reports camera intake failures, storage issues and maintenance results without raw plates or credentials.
 
-## Retention, recovery and proposed archives
+## Implemented retention and searchable quarterly archives
 
-Allow administrators to set separate image and record retention. If an image expires first, leave an explicit “Image expired” status on the record. Deleting an expired record removes its linked live images. Manual and scheduled archives preserve IDs, original packet metadata, photos and a checksum manifest; verify an archive before treating it as eligible to satisfy any archive-before-delete setting. Configure and confirm archive retention separately so a live purge does not imply deletion from archives or backups.
+The nightly archive policy defaults to enabled, 90 live days and 02:00 in the display timezone. Quarter names use the earliest passage capture in UTC. Separate local SQLite files preserve raw passage/packet evidence and original arrival row IDs. A compact indexed catalogue in the main database supports combined searches without attaching every quarter file; this avoids SQLite's attached-database limit. Copy, commit and logical/hash verification precede catalogue publication and live-row deletion. Resumable batch receipts protect interrupted writes; no cross-database WAL commit is assumed atomic.
+
+Live/activity/sounds use live data. Search, history and reports can include archived records with normal current directory, Blacklist and Ignore semantics. Original recorded classification and first-inserted server receipt order are retained. Duplicate archived packets remain deduplicated on intake, and watermark allocation prevents arrival row IDs being reused after archive moves. Missing or invalid archive evidence fails the affected search/export explicitly; live intake remains available.
+
+Admin configures enable/pause, live days, nightly time and a local folder, with a service-identity folder test and job status. Old quarters retain their recorded paths after a destination change. Pausing or failure never enables automatic deletion of unarchived records. Archives have no automatic expiry. Photo retention defaults to 90 days independently; archive image references protect retained global JPEGs from orphan reconciliation, and expired images remain labelled. [Operator and recovery instructions](docs/ARCHIVING.md).
 
 Use SQLite’s backup API for a consistent database copy. Pin the images referenced by that snapshot against retention until they have been copied and verified. Keep backups on approved separate storage and perform a restore test that checks records and JPEG hashes. Log and alert on failed maintenance or low disk space; never report a successful ingest after a write fails.
 

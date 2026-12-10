@@ -30,12 +30,13 @@ MAX_EVENT_BYTES = 4096
 MAX_ACTIVITY = 5000
 MAX_BUNDLE_INPUT = 12 * 1024 * 1024
 RANGES = {"1": "Last 24 hours", "2": "Last 2 days", "3": "Last 3 days", "all": "All available history"}
-COMPONENTS = {"service", "web", "camera", "admin", "retention", "csv", "registered_list", "alarms"}
+COMPONENTS = {"service", "web", "camera", "admin", "retention", "csv", "registered_list", "alarms", "archive"}
 EVENTS = {"service.launch", "service.ready", "service.stopped", "service.failed", "listener.unavailable", "listener.restored",
           "request.failed", "request.rejected", "camera.accepted", "camera.rejected", "camera.storage_failed", "camera.auth_failed",
           "retention.completed", "retention.failed", "csv.completed", "csv.failed", "registration.refresh_completed",
           "registration.refresh_failed", "registration.import_completed", "registration.import_failed", "alarm.delivery",
-          "alarm.failed", "smtp.test", "admin.folder_test", "support.download", "excel.completed"}
+          "alarm.failed", "smtp.test", "admin.folder_test", "support.download", "excel.completed",
+          "archive.completed", "archive.failed", "archive.folder_test"}
 OUTCOMES = {"accepted", "partial", "failed", "unconfirmed", "logged", "held", "pending", "dispatching",
             "registered", "unregistered", "offboarded", "ignored", "off", "written", "exists", "error", "success"}
 ENUM_FIELDS = {"outcome": OUTCOMES, "channel": {"vapix", "smtp", "both"},
@@ -43,7 +44,7 @@ ENUM_FIELDS = {"outcome": OUTCOMES, "channel": {"vapix", "smtp", "both"},
                "route": {"admin", "camera", "photo", "excel", "plate_log", "health", "other"},
                "method": {"GET", "POST", "HEAD", "PUT", "DELETE", "OPTIONS"}}
 NUMBER_FIELDS = {"status", "bytes", "photos", "passages", "packets", "added", "removed", "total",
-                 "skipped", "staff_port", "camera_port", "device_error_code", "days", "exit_code"}
+                 "skipped", "staff_port", "camera_port", "device_error_code", "days", "exit_code", "files", "quarter_count"}
 BOOL_FIELDS = {"duplicate", "https", "enabled", "camera_online"}
 _sinks: dict[Path, DiagnosticSink] = {}
 _sinks_lock = threading.Lock()
@@ -322,7 +323,7 @@ def _activity_code(text: str) -> str:
                          ("Ignored registration ", "ignore.settings_changed"),
                          ("Scheduled registered", "registration.refresh"), ("Daily CSV", "csv.job"),
                          ("Administrator password", "admin.password_changed"), ("Manual purge", "retention.manual"),
-                         ("Retention", "retention.cleanup"), ("Alarm rule", "alarms.settings_changed"),
+                         ("Retention", "retention.cleanup"), ("Archive", "archive.job"), ("Alarm rule", "alarms.settings_changed"),
                          ("SMTP", "smtp.settings_changed"), ("Diagnostic", "diagnostics.download")):
         if text.startswith(prefix):
             return code
@@ -349,7 +350,8 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
             db.execute("BEGIN")
             names = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
             health["database"] = "readable"
-            for table in ("passages", "packets", "images", "registered_plates", "blacklisted_plates", "ignored_plates", "vehicle_directory"):
+            for table in ("passages", "packets", "images", "registered_plates", "blacklisted_plates", "ignored_plates", "vehicle_directory",
+                          "archive_files", "archive_passages", "archive_packets", "archive_images"):
                 if table in names:
                     health["counts"][table] = db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
             if "vehicle_directory" in names:
@@ -363,7 +365,7 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
             if "settings" in names:
                 keys = ("retention", "daily_csv_schedule", "daily_csv_status", "registered_refresh_schedule",
                         "registered_refresh_status", "smtp_settings", "display_timezone", "unregistered_history_days",
-                        "audible_alerts", "web_port", "camera_port", "retention_last_run")
+                        "audible_alerts", "web_port", "camera_port", "retention_last_run", "archive_schedule", "archive_status")
                 for name, value in db.execute(f"SELECT name,value FROM settings WHERE name IN ({','.join('?' for _ in keys)})", keys):
                     try:
                         saved[name] = json.loads(value)
@@ -377,6 +379,22 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
             retention = saved.get("retention", {})
             config["retention"] = {key: retention[key] for key in ("enabled", "photo_days", "passage_days")
                                    if isinstance(retention, dict) and type(retention.get(key)) in {bool, int}}
+            archive = saved.get("archive_schedule", {})
+            if isinstance(archive, dict):
+                config["archives"] = {"enabled": archive.get("enabled") is True,
+                                      "custom_folder_configured": bool(archive.get("folder")),
+                                      "automatic_archive_deletion": False}
+                live_days = archive.get("live_days")
+                if type(live_days) is int and 1 <= live_days <= 3650:
+                    config["archives"]["live_days"] = live_days
+                clock = archive.get("run_time")
+                if isinstance(clock, str) and re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", clock):
+                    config["archives"]["run_time"] = clock
+            archive_status = saved.get("archive_status", {})
+            if isinstance(archive_status, dict):
+                config["latest_archive_result"] = archive_status.get("result") if archive_status.get("result") in {"success", "written", "error", "partial", "skipped", "idle", "never"} else None
+                config["latest_archive_counts"] = {key: archive_status[key] for key in ("passages", "packets", "photos", "files", "quarter_count")
+                                                   if type(archive_status.get(key)) is int and archive_status[key] >= 0}
             zone = saved.get("display_timezone", "UTC")
             if isinstance(zone, str) and re.fullmatch(r"[A-Za-z_]+(?:/[A-Za-z0-9_+.-]+){0,3}", zone):
                 config["display_timezone"] = zone

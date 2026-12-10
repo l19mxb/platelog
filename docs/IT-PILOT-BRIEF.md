@@ -2,7 +2,7 @@
 
 [System architecture diagram](ARCHITECTURE.md) · [IT commands](../IT-COMMANDS.md)
 
-**Updated 7 December 2026. Decision requested:** approve a time-limited, offline Windows Server pilot with one Axis camera and up to ten staff browsers.
+**Updated 10 December 2026. Decision requested:** approve a time-limited, offline Windows Server pilot with one Axis camera and up to ten staff browsers.
 
 PlateLog receives camera events, displays a live vehicle log, checks an imported registration list, and exports Excel and daily CSV reports. The application is readable Python/PowerShell source; third-party wheels include compiled dependencies.
 
@@ -17,7 +17,7 @@ PlateLog receives camera events, displays a live vehicle log, checks an imported
 | Data disk | **200 GB**, SSD-backed, expandable, local volume inside the VM |
 | Network | **1 Gbps LAN**; required internal services only, no public internet access |
 | Expected traffic | **7,000 passages/week**, up to **ten desks**, mostly monitoring |
-| Default retention | **360 days** for passages; **90 days** for photos; automatic cleanup enabled |
+| Default storage policy | **90 days live**, nightly quarterly archives; photos **90 days** independently. Archives retained without automatic expiry. |
 
 This allocation needs acceptance testing on IT's VM. The benchmark host had eight logical processors. Photo sizing assumes one image per passage; extra images increase storage. [Benchmarks and sizing assumptions](PERFORMANCE.md)
 
@@ -39,7 +39,9 @@ The compact page groups clock, last read and Sign out in the header. Vehicle act
 
 Click a registration or photo to see **Vehicle history**: the latest 100 matching passages, 25 per page, with thumbnails, capture time, camera and status at read. **View all history** shows all retained exact-registration matches on the same detail page. New passages do not shift open history pages; OCR corrections and retention can change results.
 
-**Admin → Ignored registrations** hides exact normalised matches across all cameras and suppresses ordinary alerts; blacklist entries take priority. Evidence remains under normal retention, Last read received still advances, and CSV imports do not change the list. **Include ignored reads** is off by default in Excel and daily CSV; exported rows carry the ignored flag and reason. Reports distinguish earliest **Device capture time** from the first inserted packet's **Server received time**, to seconds with UTC offsets. Synchronise cameras and server to the approved NTP source.
+**Admin → Ignored registrations** hides exact normalised matches across all cameras and suppresses ordinary alerts; blacklist entries take priority. Evidence remains under normal retention, Last read received still advances, and CSV imports do not change the list. Manual Excel always includes matching ignored reads; the daily CSV option is independently off by default; exported rows carry the ignored flag and reason. Reports distinguish earliest **Device capture time** from the first inserted packet's **Server received time**, to seconds with UTC offsets. Synchronise cameras and server to the approved NTP source.
+
+**Searchable archives:** Admin controls the nightly time, live-data age and local archive folder. Older-date searches, vehicle history and exports include matching archive records. Back up the main database, all archive locations and photos together. Agree archive disposal with IT. [Configuration and recovery](ARCHIVING.md).
 
 ## Evidence available
 

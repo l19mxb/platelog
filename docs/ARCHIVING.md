@@ -1,0 +1,47 @@
+# Searchable archives
+
+PlateLog keeps recent passages in its live database and preserves older passages in quarterly archive files. Archives remain available to Search, vehicle history and exports. Archiving does not replay sounds, relay commands or email alerts.
+
+## Configure in Admin
+
+Open **Admin → Archives**.
+
+[View the Archives screen](images/archive-admin.jpg) (synthetic example).
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| Enable nightly archiving | On | Pause or resume new archive jobs. Pausing does not delete records or hide existing archives. |
+| Keep live passages | 90 days | Older eligible passages move out of live storage after their archive copy is verified. |
+| Run time | 02:00 | Daily, in the application's display time zone. |
+| Destination folder | Data folder's `archives` subfolder | A local server folder writable by the runtime account. |
+| Archive grouping | Calendar quarter | Separate UTC capture-calendar files for Q1, Q2, Q3 and Q4; searches still use the configured display timezone. |
+
+Use **Test folder** before saving a custom destination. The test runs with the application's service permissions. Keep SQLite archive files on a local disk; use an approved backup process to copy them to separate storage.
+
+Changing the destination affects new quarter files. Existing quarters stay at their recorded locations, including later additions to that quarter. Keep those folders available; this setting does not move existing archives.
+
+Archives have **no automatic expiry**. Agree their retention and disposal with IT. The old passage-deletion limit does not automatically delete unarchived records after archiving has been adopted, including when archiving is paused or a job fails.
+
+## Photos
+
+**Admin → Data & retention → Keep photos (days)** remains independent. The default is **90 days**. Archiving does not extend a photo's lifetime. Expired photos show **Image expired**; their passage, timestamps and recorded classification remain searchable.
+
+If photos are kept longer than the live-passage period, their retained references remain available to archived details and photo exports. The image files remain in the normal protected data folder. Include that folder in backups.
+
+## Search and reports
+
+- **Live** monitors live storage without scanning archive files every five seconds.
+- **Search** includes relevant archives automatically for the applied date range. Select **All retained** to search live and archived history together.
+- Vehicle details and **View all history** can include archived passages with the normal access, Ignore and Blacklist behaviour.
+- Excel and scheduled CSV reports include matching archived passages. The existing **10,000-passage Excel limit** applies to the combined selection; photo workbook splitting remains unchanged.
+- Archive access failures produce a clear error. A search or export must not report an incomplete archive selection as a successful empty or partial result.
+
+Original capture time, first server received time, passage/packet IDs and recorded site status are preserved. Current Site status, Name and PSF still come from the current imported directory; they are not proof of who owned or drove a vehicle at the time of an old read.
+
+## Failure and recovery
+
+An archive batch is copied, committed and verified before its live rows can be removed. An interrupted copy can be retried without duplicating passages. Failed or unavailable archive storage leaves unarchived passages in live storage. Admin shows job outcomes; **Diagnostics** includes safe archive configuration, counts and errors without archive paths or vehicle identities.
+
+An archive is part of the retained dataset, not a complete system backup. Back up **the main database, all catalogued archive folders, the photo/data folder and protected configuration** as one recovery set. Stop intake and the application for a coordinated file backup, or use an IT-approved consistent snapshot. An online backup of the main SQLite file alone does not capture external archive files or pin photos.
+
+Restore archive files to their recorded locations. For a recovery test, reproduce those locations inside an isolated VM with intake and scheduled actions disabled; do not point a test copy at live archive storage. Verify database integrity, counts, archived searches, timestamps and an export before accepting recovery.

@@ -12,6 +12,7 @@ from threading import Lock
 from zoneinfo import ZoneInfo
 
 from .store import Store
+from .archives import ArchiveUnavailable
 from .diagnostics import record_event
 from .directory import STATUS_LABELS
 
@@ -165,9 +166,9 @@ def _export_due_report(store: Store, display_zone: timezone | ZoneInfo, now: dat
             status.update(result="written", message=f"Wrote {count:,} {unit}.")
     except FileExistsError:
         status.update(result="exists", message="A report file already exists for this date.")
-    except OSError as exc:
+    except (OSError, ArchiveUnavailable) as exc:
         record_event(store.database.parent, "csv.failed", "csv", level="error", error=exc)
-        status.update(result="error", message=exc.strerror or str(exc))
+        status.update(result="error", message=(exc.strerror or str(exc)) if isinstance(exc, OSError) else str(exc))
     activity = f"Daily CSV for {day} · {status['message']}"
     if status["result"] == "error" and all(last.get(key) == status[key] for key in ("file", "result", "message")):
         return

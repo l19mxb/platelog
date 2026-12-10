@@ -162,8 +162,9 @@ class PassageHistoryTests(unittest.TestCase):
         self.assertEqual(rows[latest["passage_id"]]["unregistered_passes"], 1)
         self.assertTrue(rows[old["passage_id"]]["photo_expired"])
         self.store.set_setting("retention", json.dumps({"enabled": True, "passage_days": 90, "photo_days": 30}), "Synthetic limits")
-        self.store.apply_retention(NOW)
-        self.assertEqual(self.rows()[latest["passage_id"]]["unregistered_passes"], 0)
+        self.assertEqual(self.store.apply_retention(NOW), (0, 0))
+        self.assertIsNotNone(self.store.detail(old['passage_id']))
+        self.assertEqual(self.rows()[latest["passage_id"]]["unregistered_passes"], 1)
 
     def test_membership_intervals_needed_for_retained_corrections_survive_cleanup(self):
         self.register("L19MXB")
@@ -177,6 +178,13 @@ class PassageHistoryTests(unittest.TestCase):
         self.register("L19MXB")
         saved, _ = self.event()
         with closing(self.store.connect()) as db, db:
+            # Simulate the actual pre-history/pre-archive schema, not a new
+            # archive catalogue paired with deliberately downgraded hot tables.
+            archive_tables = [row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table' AND name GLOB 'archive_*'")]
+            for table in archive_tables:
+                if table != 'archive_watermarks':
+                    self.assertEqual(db.execute(f'SELECT count(*) FROM "{table}"').fetchone()[0], 0)
+                db.execute(f'DROP TABLE "{table}"')
             db.execute("DROP INDEX passage_registration_history")
             db.execute("DROP INDEX passage_site_history")
             for column in ("site_status_at_read", "history_plate_key", "registered_at_read", "registration_generation"):

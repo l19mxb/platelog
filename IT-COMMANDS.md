@@ -135,6 +135,13 @@ Open **Admin → Ignored registrations** to add an exact registration and reason
 
 **Excel always includes matching ignored reads**; the daily CSV schedule retains its separate **Include ignored reads** option, off by default. Reports identify **Ignored** and **Ignore reason** and include **Device capture time** and **Server received time**, to seconds with UTC offsets. These can describe different packets: earliest device capture versus the first inserted packet’s stored receipt. Synchronise cameras and server to the approved NTP source.
 
+## Configure archives and photo retention
+
+1. Open **Admin → Archives**. Keep nightly archiving enabled, **90 days live**, and choose the run time in the site timezone. The default is **02:00**.
+2. Keep the default local archive folder or enter an approved local data-volume path. Give the runtime identity Modify access and select **Test folder**. UNC shares are not supported for SQLite archive files.
+3. Set **Admin → Data & retention → Keep photos (days)** separately; default **90**. Pausing archiving preserves unarchived records. Archives have no automatic expiry.
+4. Test an older-date **Search**, vehicle history and Excel/CSV output. Back up the main database, all recorded quarter-file locations and photos together. A destination change affects new quarters; it does not move existing files. [Archive recovery and behaviour](docs/ARCHIVING.md).
+
 ## Download diagnostics
 
 **Admin → Diagnostics → choose a period → Download diagnostics ZIP.** Use 24 hours, 2 days, 3 days or all available retained history. Copy the ZIP through the approved transfer process. Nothing is uploaded automatically.

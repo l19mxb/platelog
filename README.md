@@ -1,6 +1,6 @@
 # PlateLog
 
-PlateLog is a prototype for a local Axis licence plate log. It receives camera POST events and provides live plate search, vehicle photos, three-way site registration classification, Excel exports and scheduled CSV reports. The [technical design notes](technical-spec.md) distinguish implemented features from future proposals.
+PlateLog is a prototype for a local Axis licence plate log. It receives camera POST events and provides live plate search, vehicle photos, three-way site registration classification, searchable quarterly archives, Excel exports and scheduled CSV reports. The [technical design notes](technical-spec.md) distinguish implemented features from future proposals.
 
 ## Offline Windows Server pilot
 
@@ -36,6 +36,12 @@ Use the site's managed certificate policy. Run the [staff PC check](IT-COMMANDS.
 Open **Admin → Diagnostics**, choose **Last 24 hours**, **Last 2 days**, **Last 3 days** or **All available history**, then select **Download diagnostics ZIP**. Copy the ZIP through the site's approved USB or file-transfer process for support. Nothing is uploaded automatically.
 
 The bundle includes runtime versions, safe configuration summaries, event counts, job outcomes and structured errors with code locations. It excludes passwords, number plates, photos, raw payloads, addresses and file paths. Detailed logs start with this version and retain up to **30 days or 8 MiB**, whichever is reached first. **All** includes available retained history; the bundle reports unreadable or limited input. If the web page cannot start, use the [offline diagnostics command](IT-COMMANDS.md#download-diagnostics).
+
+## Searchable quarterly archives
+
+**Admin → Archives** defaults to nightly archiving at **02:00**, with **90 days live** and older passages in quarterly SQLite files. Search, vehicle history, Excel and daily CSV can include matching archived passages automatically. Live monitoring stays on live storage. Archive failures preserve unarchived records and produce an explicit search/export error.
+
+Photo retention is independent and defaults to **90 days**. Archives have **no automatic expiry**; agree retention and backups with IT. Keep archive files on local storage and back up the main database, every catalogued archive folder and photos together. [Configuration, search and recovery instructions](docs/ARCHIVING.md).
 
 ## PowerShell GUI test sender
 
@@ -275,7 +281,7 @@ Blacklist sound stays controlled in **Admin → Audible alerts**; there is no op
 
 ### Alarm rules: VAPIX and SMTP
 
-Admin uses separate sections for cameras, registered vehicles, alarm rules, sounds, reports, retention, access and system settings. Select a section in the sidebar, or the **Settings section** menu on a narrow screen. Question-mark buttons explain fields on hover, keyboard focus or tap; press **Escape** to dismiss help. Save and validation messages remain in the section being edited.
+Admin uses separate sections for cameras, registered vehicles, alarm rules, sounds, reports, archives, photo retention, access and system settings. Select a section in the sidebar, or the **Settings section** menu on a narrow screen. Question-mark buttons explain fields on hover, keyboard focus or tap; press **Escape** to dismiss help. Save and validation messages remain in the section being edited.
 
 In **Admin → Alarm rules**, each camera rule can run **VAPIX**, **Email (SMTP)**, or **VAPIX + Email**. Choose **Site Registered**, **Offboarded User** or **Site Unregistered** as the trigger. Existing rules retain VAPIX as their action after an upgrade.
 
@@ -313,7 +319,7 @@ When no administrator password has been set, sign in with `admin`, enter a new p
 
 The preview plate log opens without sign-in by default. To require sign-in, open **Admin → Access & security**, set a separate staff password under **Plate log access**, and enable **Require staff sign-in to view the plate log**. Staff can use the plate log, search, passage details, photos and Excel exports. Only the administrator password opens both the plate log and **Admin**, including camera settings, retention, scheduled reports and service controls. Changing plate log access or rotating the staff password ends staff sessions. Upgrading removes any previously enabled staff access to Admin.
 
-Under **Retention**, new installations start with automatic cleanup enabled and keep passages for 360 days and photos for 90 days. Existing installations keep their current cleanup setting, including the previous off default if nobody saved a preference. Cleanup runs at startup and hourly while enabled. **Purge now** asks for confirmation and applies the saved limits immediately, even when automatic cleanup is off. Purging a passage removes all of its event packets and photos. A passage expires based on its last capture, and a photo expires based on its own capture. Shorter photo retention can leave a passage searchable with an **Image expired** label. **Storage** shows passage, event and photo counts, and **Recent admin activity** records purges and settings changes.
+Under **Data & retention**, automatic photo cleanup keeps its saved enabled state and defaults to **90 days**. Photo cleanup runs at startup and hourly while enabled; the explicit purge removes expired photos. Photo lifetime is based on each image capture time. Shorter photo retention leaves a searchable passage with **Image expired**. The archive policy replaces automatic passage deletion: pausing archiving or losing access to an archive never falls back to the old 360-day deletion limit. **Storage** and Admin activity show maintenance outcomes. See [searchable archives](docs/ARCHIVING.md).
 
 Under **Daily CSV report**, enable the schedule, choose a time such as `00:05`, and enter an existing destination folder. **Test folder** checks the entered path from the PlateLog service by writing, reading back, and removing a temporary file. Use **Save CSV schedule** to apply your changes. PlateLog writes `platelog-YYYY-MM-DD.csv` for the previous calendar day in the plate log's time zone. It includes headers even on empty days. The rows reflect retained passages when the report runs. **Include ignored reads** starts unticked and is saved with this schedule. If the folder is temporarily unavailable, PlateLog retries the previous day's export while it is still due and shows the result in Admin.
 
