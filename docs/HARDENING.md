@@ -88,7 +88,7 @@ Diagnostic logs are best effort, locally editable and rotating. ZIP checksums do
 
 ## 7. Prove recovery and sign off
 
-- In an agreed window, stop capture and the application cleanly. Back up the complete data directory, every catalogued archive folder and referenced photos to approved protected storage, along with the release, launch settings and certificate/secret recovery references. An online SQLite backup alone does not pin photos against cleanup.
+- Configure **Admin → Backups** with a tested protected destination after IT registers the matching offline installation assets. The full recovery set includes the main database, every catalogued archive, retained photos, paired Tester credential, TLS private key, referenced notification secrets and matching installation files. ZIPs are not encrypted by PlateLog: use approved encryption, access controls and disposal. Keep a trusted SHA-256 checksum separately. An online SQLite backup alone does not pin photos against cleanup. [Backup and rebuild procedure](BACKUP-RESTORE.md).
 - Restore to an isolated location with intake, scheduled shares and Live actions disabled. Check database integrity/foreign keys, record and photo counts/hashes, sign-in and retained settings. Measure recovery time and recovered data age.
 - Retain the previous approved package and matching backup for rollback. Preserve current evidence before reverting and reconcile passages and report dates since the backup.
 - Prove startup after a reboot using the actual supervisor and identity. Record Network/PKI, data-owner, camera-owner and operations approvals. Assign incident escalation and an end-of-trial disposal/ownership decision.

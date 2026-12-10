@@ -135,6 +135,16 @@ Admin configures enable/pause, live days, nightly time and a local folder, with 
 
 Use SQLite’s backup API for a consistent database copy. Pin the images referenced by that snapshot against retention until they have been copied and verified. Keep backups on approved separate storage and perform a restore test that checks records and JPEG hashes. Log and alert on failed maintenance or low disk space; never report a successful ingest after a write fails.
 
+## Implemented full recovery backups
+
+Admin has a separate full-backup schedule, custom destination and runtime-identity folder test, retained-copy count, queued manual run and status/checksum display. Scheduling defaults off until configured; defaults are 03:00 in the site display timezone and seven successful full copies. A trusted launch-time recovery profile binds the active data/configuration, effective listener settings, TLS files and exact offline package/approved Python installer. Missing, changed or mismatched installation assets fail closed rather than producing a partial backup labelled full.
+
+An online SQLite read snapshot captures the main database and archive catalogue. Archive writers coordinate while exact quarter files are copied; a cross-process lock defers physical JPEG deletion until the snapshot's photos have been read. Normal WAL intake can continue. Streaming ZIP64 output includes every required quarter/photo, credential/configuration asset and matching offline installation media, with per-member hashes and a verified recovery manifest. Only completed, verified recovery sets are published. Failed jobs retain the previous successful backup and do not trigger successful-copy retention.
+
+The offline restore requires an independently trusted whole-backup SHA-256 and a fresh target. It verifies the dataset, recreates the environment from local media, remaps archive catalogue paths and recreates protected configuration/runtime permissions. It preserves original event identities, capture/receipt times, directory/import review, credential verifiers and operational claims. Recovery hold suppresses camera intake and background work without overwriting the saved schedule/rule configuration. IT supplies Windows, DNS, certificate trust, external share access and its startup supervisor, then explicitly resumes after acceptance. [Backup/rebuild commands and limits](docs/BACKUP-RESTORE.md).
+
+Recovery ZIPs contain private keys, paired Tester credentials, notification passwords and personal data in plaintext. Windows ACLs restrict the application-owned destination subfolder; PlateLog does not provide encryption or an external immutable backup service. Diagnostics expose only safe job summaries and never include backup contents. Existing generated reports and external registration source files are excluded; the imported directory is in the database.
+
 ## Build and pilot gates
 
 ### Implemented offline diagnostics

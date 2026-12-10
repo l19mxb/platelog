@@ -16,6 +16,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 SOURCE = Path(__file__).resolve().parents[2]
 SETUP_FILES = {"Setup.ps1": "Setup.ps1", "Start-PlateLog.ps1": "Start-PlateLog.ps1",
+               "Restore-PlateLog.ps1": "Restore-PlateLog.ps1",
                "Set-PlateLogCertificate.ps1": "Set-PlateLogCertificate.ps1",
                "CertificateSetup.ps1": "setup/CertificateSetup.ps1",
                "check_certificate.py": "setup/check_certificate.py", "bootstrap_admin.py": "setup/bootstrap_admin.py"}

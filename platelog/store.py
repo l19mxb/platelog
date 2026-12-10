@@ -1157,6 +1157,15 @@ class Store:
                    (row["plate_key"], registered, generation, status, passage))
 
     def reconcile(self) -> None:
+        # Full backups pin physical snapshot photos with a cross-process lock.
+        # Database expiry may continue; defer unlink until the snapshot is read.
+        from .backups import photo_cleanup_permission
+        with photo_cleanup_permission(self.database.parent) as permitted:
+            if not permitted:
+                return
+            self._reconcile_unpinned()
+
+    def _reconcile_unpinned(self) -> None:
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             # Published catalogue references commit with hot deletion; pending

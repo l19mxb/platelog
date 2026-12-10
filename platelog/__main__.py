@@ -72,9 +72,28 @@ def run_preview(args, data_dir: Path, display_zone: ZoneInfo) -> None:
     from .store import Store
 
     pilot = args.command == "pilot"
+    recovery_hold = bool(getattr(args, "recovery_hold", False))
+    recovery_config = getattr(args, "recovery_config", None)
+    recovery_error = None
+    if recovery_config is not None:
+        from .recovery import RecoveryError, load_profile
+        try:
+            registered = load_profile(recovery_config, data_dir=data_dir, launch={
+                "host": args.host, "allowed_host": args.allowed_host, "staff_aliases": args.staff_alias,
+                "timezone": args.timezone, "staff_port": args.port,
+                "camera_transport": args.camera_transport, "camera_port": args.camera_port})
+            assets = {asset.role: asset.path for asset in registered.assets}
+            if (Path(args.tls_cert).resolve() != assets["tls_certificate"]
+                    or Path(args.tls_key).resolve() != assets["tls_private_key"]):
+                raise RecoveryError("Recovery registration does not match this launch's TLS files.")
+            recovery_config = registered
+        except RecoveryError as error:
+            recovery_config = None
+            recovery_error = str(error)
+            print("PlateLog full backup unavailable: " + recovery_error, file=sys.stderr)
     store = Store(data_dir) if args.manage_web_port else None
     web_port = args.port
-    camera_port = args.camera_port if args.data_dir and args.camera_transport != "off" else None
+    camera_port = args.camera_port if args.data_dir and args.camera_transport != "off" and not recovery_hold else None
     restarting = False
     web_socket = None
     camera_socket = None
@@ -178,7 +197,8 @@ def run_preview(args, data_dir: Path, display_zone: ZoneInfo) -> None:
                                camera_port=camera_port, camera_online=camera_socket is not None,
                                change_camera_port=change_camera_port if store else None,
                                pilot_camera_transport=args.camera_transport if pilot else None,
-                               staff_aliases=tuple(args.staff_alias))
+                               staff_aliases=tuple(args.staff_alias), recovery_config=recovery_config,
+                               recovery_hold=recovery_hold, recovery_error=recovery_error)
             server = uvicorn.Server(config(app, web_port, tls=bool(args.tls_cert)))
             with (web_socket or nullcontext()) as browser_socket, (camera_socket or nullcontext()) as intake_socket:
                 web_socket = camera_socket = None
@@ -216,6 +236,9 @@ def main() -> None:
     pilot.add_argument("--data-dir", type=Path, required=True, help="Persistent pilot data and admin settings")
     pilot.add_argument("--camera-transport", choices=("off", "https", "http"), default="off",
                        help="Transport for the separate Axis POST listener (default off)")
+    pilot.add_argument("--recovery-config", type=Path, help="Explicit read-only full-backup installation registration")
+    pilot.add_argument("--recovery-hold", action="store_true",
+                       help="Staff access only; disable camera intake and background jobs until recovery acceptance")
     pilot.set_defaults(allow_http_admin=False, manage_web_port=False)
     for server in (preview, pilot):
         server.add_argument("--staff-alias", action="append", default=[], metavar="HOST",
@@ -230,6 +253,20 @@ def main() -> None:
     diagnostics.add_argument("--data-dir", type=Path, required=True)
     diagnostics.add_argument("--days", choices=("1", "2", "3", "all"), default="1")
     diagnostics.add_argument("--output", type=Path, required=True)
+    registration = commands.add_parser("recovery-register", help="Register exact offline recovery assets without starting PlateLog")
+    registration.add_argument("--settings", type=Path, required=True)
+    registration.add_argument("--package-zip", type=Path, required=True)
+    registration.add_argument("--python-installer", type=Path, required=True)
+    registration.add_argument("--camera-transport", choices=("off", "https", "http"), default="off")
+    registration.add_argument("--staff-alias", action="append", default=[])
+    registration.add_argument("--timezone", default="Australia/Sydney")
+    registration.add_argument("--replace", action="store_true")
+    restore = commands.add_parser("recovery-restore", help="Restore fully verified backup content into a fresh bootstrap target")
+    restore.add_argument("--backup", type=Path, required=True)
+    restore.add_argument("--backup-sha256", required=True, help="Independently trusted whole-backup SHA-256")
+    restore.add_argument("--target-dir", type=Path, required=True)
+    restore.add_argument("--runtime-account", default="NT AUTHORITY\\LOCAL SERVICE")
+    restore.add_argument("--runtime-sid", default="S-1-5-19")
     serve = commands.add_parser("serve", help="Start a persistent local demo receiver")
     serve.add_argument("--data-dir", default=".platelog-data", type=Path)
     simulate = commands.add_parser("simulate", help="Send and verify synthetic events against the local receiver")
@@ -246,6 +283,18 @@ def main() -> None:
                      camera_port=getattr(args, "camera_port", None), https=bool(getattr(args, "tls_cert", None)))
 
     try:
+        if args.command == "recovery-register":
+            from .recovery import register_settings
+            register_settings(args.settings, args.package_zip, args.python_installer,
+                              camera_transport=args.camera_transport, staff_aliases=args.staff_alias,
+                              timezone=args.timezone, replace=args.replace)
+            print(json.dumps({"result": "Registered", "full_backup_assets_verified": True}))
+            return
+        if args.command == "recovery-restore":
+            from .recovery import restore_backup
+            print(json.dumps(restore_backup(args.backup, args.target_dir,
+                expected_sha256=args.backup_sha256, runtime_account=args.runtime_account, runtime_sid=args.runtime_sid)))
+            return
         if args.command == "diagnostics":
             diagnostics_main(["--data-dir", str(args.data_dir), "--days", args.days, "--output", str(args.output)])
             return

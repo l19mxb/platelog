@@ -23,6 +23,7 @@ For a fresh install, edit the paths and paste the block into **Administrator Pow
     $ErrorActionPreference = 'Stop'
     $Zip = 'C:\Staging\PlateLog-IT-Pilot.zip'
     $Python = 'C:\Path\To\Approved\Python315\python.exe'
+    $PythonInstaller = 'C:\Staging\python-3.15.2-amd64.exe'
     $Package = 'C:\Program Files\PlateLog\pilot'
     $Data = 'C:\ProgramData\PlateLog\pilot-data'
     $SiteName = 'platelog.example.internal'
@@ -38,7 +39,8 @@ For a fresh install, edit the paths and paste the block into **Administrator Pow
 
     Expand-Archive -LiteralPath $Zip -DestinationPath $Package
     & (Join-Path $Package 'Setup.ps1') -PythonPath $Python -SiteName $SiteName `
-        -DataDirectory $Data -ConfigurationDirectory $Configuration
+        -DataDirectory $Data -ConfigurationDirectory $Configuration `
+        -OfflinePackagePath $Zip -PythonInstallerPath $PythonInstaller
     & (Join-Path $Package 'Start-PlateLog.ps1') -SettingsPath (Join-Path $Configuration 'installation.json')
 }
 ```
@@ -141,6 +143,46 @@ Open **Admin → Ignored registrations** to add an exact registration and reason
 2. Keep the default local archive folder or enter an approved local data-volume path. Give the runtime identity Modify access and select **Test folder**. UNC shares are not supported for SQLite archive files.
 3. Set **Admin → Data & retention → Keep photos (days)** separately; default **90**. Pausing archiving preserves unarchived records. Archives have no automatic expiry.
 4. Test an older-date **Search**, vehicle history and Excel/CSV output. Back up the main database, all recorded quarter-file locations and photos together. A destination change affects new quarters; it does not move existing files. [Archive recovery and behaviour](docs/ARCHIVING.md).
+
+## Schedule full recovery backups
+
+1. Keep the approved installation ZIP and Python installer at their registered paths. Setup's `-OfflinePackagePath` and `-PythonInstallerPath` options register them for recovery; the application must match that ZIP.
+2. Open **Admin → Backups**. Enter an approved destination, select **Test folder**, choose the nightly time and retained-copy count, then enable and save. Defaults: **03:00**, **7 successful full copies**, **Off until configured**.
+3. Select **Back up now** and confirm **verified and saved**. Keep a trusted copy of the displayed/saved SHA-256 separately. Protect backups: they include personal data, notification credentials and TLS private keys; PlateLog does not encrypt them.
+
+Use a separate protected volume or backup server. For UNC shares the runtime identity needs share/NTFS access; Local Service normally cannot authenticate remotely. CSV reports and quarterly archives are not complete recovery backups.
+
+**Existing installation / after upgrade or certificate change:** re-register the reviewed assets in Administrator PowerShell, using the active paths and launch options. The example enables camera HTTPS; use `off` if it is disabled. Include every configured `--staff-alias`.
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $Package = 'C:\Program Files\PlateLog\pilot'
+    Set-Location -LiteralPath (Join-Path $Package 'app')
+    & (Join-Path $Package '.venv\Scripts\python.exe') -E -s -B -m platelog recovery-register `
+        --settings 'C:\ProgramData\PlateLog\config\installation.json' `
+        --package-zip 'C:\Staging\PlateLog-IT-Pilot.zip' `
+        --python-installer 'C:\Staging\python-3.15.2-amd64.exe' `
+        --camera-transport https --timezone Australia/Sydney --replace
+    if ($LASTEXITCODE) { throw 'Recovery registration failed; review the active paths and launch options.' }
+}
+```
+
+Restart through IT's normal supervisor so the application loads the registration. A changed or missing registered asset disables full backups until it is reviewed and registered again.
+
+## Restore on a fresh server
+
+From the approved offline handover folder in **Administrator PowerShell**, use a new, empty target path and the independently retained backup SHA-256:
+
+```powershell
+.\Restore-PlateLog.ps1 -BackupPath 'D:\Recovery\platelog-full-<timestamp>-<id>.zip' `
+    -BackupSHA256 '<trusted backup SHA-256>' -TargetDirectory 'C:\ProgramData\PlateLog-Restored'
+
+& 'C:\ProgramData\PlateLog-Restored\package\Start-PlateLog.ps1' `
+    -SettingsPath 'C:\ProgramData\PlateLog-Restored\config\installation.json'
+```
+
+This recreates the environment offline and starts in **Recovery hold**: staff access only, camera intake and automated jobs paused. Verify sign-in, counts/photos, an archived Search and an export. IT then checks DNS/certificate trust, NTP, source/report/backup paths, permissions, firewall and its startup supervisor. After acceptance, add **`-ResumeAfterRecovery`** to the approved start command. Nothing reconfigures DNS, firewall, trust or the supervisor automatically. [Full recovery checklist and exclusions](docs/BACKUP-RESTORE.md).
 
 ## Download diagnostics
 

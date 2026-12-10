@@ -15,6 +15,11 @@ param(
     [string]$TrustBundlePath,
     [ValidateRange(1,65535)][int]$StaffPort = 443,
     [ValidateRange(1,65535)][int]$CameraPort = 8766,
+    [string]$Timezone = 'Australia/Sydney',
+    [switch]$EnableCamera,
+    [string[]]$StaffAlias = @(),
+    [string]$OfflinePackagePath,
+    [string]$PythonInstallerPath,
     [SecureString]$AdminPassword,
     [switch]$NonInteractive,
     [switch]$VerifyOnly
@@ -37,6 +42,7 @@ foreach ($required in 'Setup.ps1','Start-PlateLog.ps1','Set-PlateLogCertificate.
 }
 Write-Host "Verified $($seen.Count) package files."
 if ($VerifyOnly) { return }
+if ([bool]$OfflinePackagePath -ne [bool]$PythonInstallerPath) { throw 'Supply both -OfflinePackagePath and -PythonInstallerPath to register full backups.' }
 
 . (Join-Path $package 'setup\CertificateSetup.ps1')
 $null = Get-PlateLogFullPath $package
@@ -149,10 +155,24 @@ try {
 Set-PlateLogRestrictedAcl $package $runtimeSid
 $settings = [ordered]@{SchemaVersion=1;PackageDirectory=$package;DataDirectory=$data;ConfigurationDirectory=$configuration;
     SiteName=$SiteName;ListenAddress='0.0.0.0';StaffPort=$StaffPort;CameraPort=$CameraPort;
+    Timezone=$Timezone;CameraTransport=$(if($EnableCamera){'https'}else{'off'});StaffAliases=@($StaffAlias);
     RuntimeAccount=$RuntimeAccount;RuntimeSid=$runtimeSid.Value;CreatedUtc=[DateTimeOffset]::UtcNow.ToString('o')}
+if ($OfflinePackagePath) { $settings.RecoveryProfilePath = Join-Path $configuration 'recovery.json' }
 $settingsPath = Join-Path $configuration 'installation.json'
 Write-PlateLogJson $settingsPath $settings
 Set-PlateLogRestrictedAcl $settingsPath $runtimeSid
+if ($OfflinePackagePath) {
+    $register = @('-E','-s','-B','-m','platelog','recovery-register','--settings',$settingsPath,
+        '--package-zip',(Get-PlateLogFullPath $OfflinePackagePath),'--python-installer',(Get-PlateLogFullPath $PythonInstallerPath),
+        '--timezone',$Timezone,'--camera-transport',$settings.CameraTransport)
+    foreach ($aliasName in $StaffAlias) { $register += @('--staff-alias',$aliasName) }
+    Push-Location -LiteralPath $app
+    try { & $appPython @register | Out-Host; if ($LASTEXITCODE) { throw 'Recovery registration failed. The installation is retained; check the registered offline assets before sharing it.' } }
+    finally { Pop-Location }
+    Set-PlateLogRestrictedAcl $settings.RecoveryProfilePath $runtimeSid
+} else {
+    Write-Host 'Full backup is unavailable until the exact offline package and approved Python installer are registered.'
+}
 Write-Host ''
 Write-Host 'PlateLog setup is ready. No firewall rule, Windows trust store or startup service was changed.'
 Write-Host "Start with: .\Start-PlateLog.ps1 -SettingsPath '$settingsPath'"

@@ -34,6 +34,8 @@ from .alarm_admin import alarm_activity, alarm_table, smtp_form
 from .alarms import SECRET_PREFIX, parse_rule, run_due_alarms
 from .archives import (ArchiveUnavailable, archive_due, archive_schedule, archive_status,
                        check_archive_folder, save_archive_schedule)
+from .backups import (backup_due, backup_schedule, backup_status, check_backup_folder,
+                      recovery_available, request_backup, save_backup_schedule)
 from .audible import JS as AUDIBLE_JS, REGISTER_CONTROL, settings_form as audible_settings_form
 from .blacklist import ADMIN_URL as BLACKLIST_URL, CSS as BLACKLIST_CSS, BlacklistChanged, admin_panel as blacklist_panel
 from .ignored import ADMIN_URL as IGNORED_URL, CSS as IGNORED_CSS, IgnoredChanged, admin_panel as ignored_panel
@@ -52,6 +54,7 @@ from .receiver import CAMERA_ID_PATTERN, CAMERAS, ID_PATTERN
 from .tester import TESTER_CAMERA, TESTER_NAME, build_tester_bundle, tester_uri
 from .register_stats import render_stats
 from .registered_refresh import refresh_due_registrations, refresh_schedule, refresh_status, save_refresh_schedule
+from .recovery import RecoveryProfile
 from .store import RegistrationChanged, Store
 from .time_ranges import form_controls as time_range_controls, resolve_window, time_bound
 from .vehicle_import import IMPORT_BYTES, parse_plate_import
@@ -64,6 +67,8 @@ CSS = """
 :root { font: 16px/1.5 system-ui, sans-serif; color: #172638; background: #f4f7fa; }
 body { margin: 0; }
 main { padding: 24px clamp(12px, 2vw, 32px) 40px; }
+.recovery-hold { margin:12px; padding:12px 16px; border:2px solid #9a5d00; background:#fff5d6; color:#553400; }
+.backup-file-reference { overflow-wrap:anywhere; word-break:break-word; white-space:normal; }
 h1, h2, p { margin: 0; } h1 { font-size: 2.2rem; letter-spacing: -.045em; }
 header { margin-bottom: 28px; } header p, .muted, caption { color: #4b5d70; }
 .header-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px 24px; }
@@ -1066,7 +1071,10 @@ def timestamp(value: int) -> str:
     return datetime.fromtimestamp(value / 1000, timezone.utc).isoformat(sep=" ", timespec="seconds")
 
 
-def page(title: str, content: str, *, show_admin: bool = True, header_extra: str = "") -> str:
+def page(title: str, content: str, *, show_admin: bool = True, header_extra: str = "", recovery_hold: bool = False) -> str:
+    if recovery_hold:
+        content = ('<section class="recovery-hold" role="alert"><strong>Recovery hold is active.</strong> '
+                   'Camera intake and automated actions are held for recovery checks. IT must explicitly resume normal operation.</section>' + content)
     tab = "admin" if title in {"Admin", "Alarm rules", "Skipped entries", "Duplicate registrations"} else "search" if title == "Search" else "register"
     register_current = ' aria-current="page"' if tab == "register" else ""
     search_current = ' aria-current="page"' if tab == "search" else ""
@@ -1084,7 +1092,7 @@ def page(title: str, content: str, *, show_admin: bool = True, header_extra: str
 
 def register_page(request: Request, title: str, content: str, *, header_extra: str = "") -> str:
     return page(title, content, show_admin=not getattr(request.state, "staff_register_csrf", None),
-                header_extra=header_extra)
+                header_extra=header_extra, recovery_hold=getattr(request.app.state, "recovery_hold", False))
 
 
 def set_admin_password(store: Store, password: str) -> None:
@@ -1262,6 +1270,89 @@ def archive_schedule_form(store: Store, csrf: str, zone: str, *, draft: dict | N
         <h4>Last run</h4><dl class="storage-summary">{''.join(counters)}</dl></section>'''
 
 
+def backup_status_view(status: dict) -> dict:
+    """A small status allowlist: no backup contents, source paths or secrets."""
+    result = status.get("result")
+    result = result if isinstance(result, str) and result in {"never", "queued", "running", "verifying", "written", "success", "error", "failed", "skipped"} else "unknown"
+    last_success = status.get("last_success")
+    if isinstance(last_success, dict):
+        last_success = last_success.get("completed_at") or last_success.get("attempted_at")
+    verified_name, verified_hash = "None yet", "None yet"
+    successful = status if result == "written" else status.get("last_success")
+    if isinstance(successful, dict):
+        name, digest = successful.get("backup_name"), successful.get("sha256")
+        if (isinstance(name, str) and re.fullmatch(r"platelog-full-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{32}\.zip", name)
+                and isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest)):
+            verified_name, verified_hash = name, digest
+    def count(*names):
+        return next((status[name] for name in names if type(status.get(name)) is int and status[name] >= 0), None)
+    size, files = count("backup_bytes", "completed_bytes", "bytes", "byte_count"), count("files_completed", "files", "file_count")
+    total_size, total_files = count("total_bytes"), count("total_files")
+    verified = result == "written"
+    size_label = f"{size / 1_048_576:,.2f} MiB" if size is not None else "Unavailable"
+    files_label = f"{files:,}" if files is not None else "Unavailable"
+    if result in {"queued", "running", "verifying"}:
+        if size is not None and total_size is not None and total_size > 0:
+            size_label += f" of {total_size / 1_048_576:,.2f} MiB"
+        if files is not None and total_files is not None and total_files > 0:
+            files_label += f" of {total_files:,}"
+    return {"result": result,
+            "message": str(status.get("message") or "No full backup has run yet."),
+            "attempted_at": str(status.get("started_at") or status.get("requested_at") or "None yet"),
+            "last_success": str(last_success or "None yet"),
+            "size_label": size_label, "files_label": files_label,
+            "backup_name": verified_name, "sha256": verified_hash,
+            "verification_label": "Passed" if verified else "Not completed"}
+
+
+def backup_schedule_form(store: Store, csrf: str, zone: str, recovery_config: RecoveryProfile | None,
+                         *, draft: dict | None = None, folder_result: str = "", recovery_hold: bool = False,
+                         recovery_error: str | None = None) -> str:
+    schedule = draft if draft is not None else backup_schedule(store)
+    status = backup_status_view(backup_status(store))
+    available = recovery_available(store, recovery_config)
+    if recovery_error:
+        available = {"available": False, "message": recovery_error}
+    run_time = field("backup-run", "Nightly run time",
+        f'<input type="time" name="run_time" value="{escape(str(schedule["run_time"]))}" required>',
+        f"Default: 03:00 in {zone}. PlateLog checks the schedule every 30 seconds while running. A full backup is separate from daily CSV reports and quarterly archives.")
+    keep = field("backup-keep", "Keep successful backups",
+        f'<input type="number" name="keep_count" min="1" max="365" value="{escape(str(schedule["keep_count"]))}" required>',
+        "Default: 7. Keep 1–365 successful full backups. Older backups created by this installation are removed only after a new backup is verified; unrelated files and failed attempts are retained.")
+    folder = field("backup-folder", "Destination folder",
+        f'<input name="folder" value="{escape(str(schedule.get("folder") or ""))}" maxlength="1024" spellcheck="false">',
+        "Enter an approved full server path or supported Windows UNC share. The PlateLog service identity needs permission to write, read and remove files. Test folder uses that identity and does not save settings. Store recovery copies separately from the live data and restrict access to administrators.", wide=True)
+    busy = status["result"] in {"queued", "running", "verifying"}
+    disabled = " disabled" if not available["available"] or busy or recovery_hold or not backup_schedule(store).get("folder") else ""
+    warning = (f'<p class="notice error" role="alert">Full backup unavailable. {escape(str(available["message"]))}</p>'
+               if not available["available"] else '')
+    hold = '<p class="notice" role="status">Recovery hold is active. Backup jobs and other background actions are paused.</p>' if recovery_hold else ''
+    notice = f'<p class="folder-result" role="status">{escape(folder_result)}</p>' if folder_result else ''
+    return f'''<section id="backup-settings"><h3>Full recovery backups</h3>
+        <p>Includes the database, retained photos, quarterly archives and protected recovery configuration. CSV reports and quarterly archives alone cannot restore the whole application.</p>
+        <p class="notice">Backups contain vehicle and person data, credentials and TLS private keys. ZIPs are not encrypted by PlateLog. Use approved restricted storage; do not send these files as diagnostics or publish them.</p>{warning}{hold}
+        <form class="form-grid" method="post" action="/admin/backups"><input type="hidden" name="csrf" value="{escape(csrf)}">
+        <label class="enable field-wide"><input type="checkbox" name="enabled" value="yes" {'checked' if schedule['enabled'] else ''}>Enable scheduled full backups</label>
+        {run_time}{keep}{folder}<p class="form-note">Scheduling starts off. Configure and test a destination before enabling it. Back up now uses the saved settings; save changes first.</p>
+        <div class="form-actions"><button type="submit">Save backup settings</button>
+        <button class="secondary" type="submit" name="test_folder" value="yes" formnovalidate>Test folder</button></div></form>{notice}
+        <form method="post" action="/admin/backups/run"><input type="hidden" name="csrf" value="{escape(csrf)}">
+        <button type="submit" data-backup-now{disabled}>Back up now</button>
+        {help_tip("backup-now", "Back up now", "Queues one full backup using the SAVED destination and retention settings. The application stays available. Leave the service running and watch the status below; this page does not download backup contents.")}</form></section>
+        <section data-backup-status data-result="{escape(status['result'])}"><h3>Backup status</h3>
+        <p class="notice{' error' if status['result'] in {'error', 'failed'} else ''}" role="{'alert' if status['result'] in {'error', 'failed'} else 'status'}" data-backup-message>{escape(status['message'])}</p>
+        <p data-backup-progress{' hidden' if not busy else ''}>Backup queued or running. Status updates automatically.</p>
+        <dl class="storage-summary"><div><dt>Last attempt</dt><dd data-backup-attempt>{escape(status['attempted_at'])}</dd></div>
+        <div><dt>Last successful backup</dt><dd data-backup-success>{escape(status['last_success'])}</dd></div>
+        <div><dt>Backup size</dt><dd data-backup-size>{escape(status['size_label'])}</dd></div>
+        <div><dt>Files</dt><dd data-backup-files>{escape(status['files_label'])}</dd></div>
+        <div><dt>Current job verification</dt><dd data-backup-verification>{escape(status['verification_label'])}</dd></div></dl>
+        <p>Last verified file: <code class="backup-file-reference" data-backup-name>{escape(status['backup_name'])}</code></p>
+        <p>SHA-256: <code class="backup-file-reference" data-backup-sha256>{escape(status['sha256'])}</code></p>
+        <p class="form-note">Find this file under the saved destination. Retain its SHA-256 separately for trusted offline recovery.</p>
+        <p>Restore is an IT operation into a fresh target with camera intake and automated actions held. Follow the offline recovery instructions supplied with the backup.</p></section>'''
+
+
 def register_destination(value: str) -> str:
     if len(value) > 2048 or not value.startswith("/") or "\\" in value or any(ord(char) < 32 for char in value):
         return "/"
@@ -1355,7 +1446,9 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                  restart: Callable[[], None] | None, web_port: int | None,
                  change_web_port: Callable[[int], None] | None, display_zone: timezone | ZoneInfo,
                  camera_port: int | None, camera_online: bool, change_camera_port: Callable[[int], None] | None,
-                 pilot_camera_transport: str | None, tester_host: str | None = None):
+                 pilot_camera_transport: str | None, tester_host: str | None = None,
+                 recovery_config: RecoveryProfile | None = None, recovery_hold: bool = False,
+                 recovery_error: str | None = None):
     sessions: dict[str, tuple[float, str, str]] = {}
     staff_sessions: dict[str, tuple[float, str, str]] = {}
     login_attempts: list[float] = []
@@ -1491,7 +1584,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         return sign_out(request, "/", STAFF_COOKIE, staff_sessions)
 
     def show(content: str, status: int = 200) -> HTMLResponse:
-        return HTMLResponse(page("Admin", f'<div class="admin admin-login"><h2>Admin</h2>{content}</div>'), status_code=status)
+        return HTMLResponse(page("Admin", f'<div class="admin admin-login"><h2>Admin</h2>{content}</div>', recovery_hold=recovery_hold), status_code=status)
 
     def login_page(message: str = "", status: int = 200) -> HTMLResponse:
         notice = f'<p role="alert">{escape(message)}</p>' if message else ""
@@ -1519,8 +1612,11 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                   refresh_draft: dict | None = None, refresh_notice: str = "",
                   blacklist_selection: str = "", blacklist_draft: dict | None = None, blacklist_remove: bool = False,
                   ignored_selection: str = "", ignored_draft: dict | None = None, ignored_remove: bool = False,
-                  archive_draft: dict | None = None, archive_folder_result: str = "") -> HTMLResponse:
-        if archive_draft is not None or archive_folder_result:
+                  archive_draft: dict | None = None, archive_folder_result: str = "",
+                  backup_draft: dict | None = None, backup_folder_result: str = "") -> HTMLResponse:
+        if backup_draft is not None or backup_folder_result:
+            section = "backups"
+        elif archive_draft is not None or archive_folder_result:
             section = "archives"
         elif csv_draft is not None or folder_result:
             section = "csv-reports"
@@ -1584,6 +1680,10 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                 <div class="form-actions"><button type="submit">Save plate log access</button></div></form></section>{password_form(csrf)}'''
         elif section == "archives":
             content = archive_schedule_form(store, csrf, zone, draft=archive_draft, folder_result=archive_folder_result)
+        elif section == "backups":
+            content = backup_schedule_form(store, csrf, zone, recovery_config, draft=backup_draft,
+                                           folder_result=backup_folder_result, recovery_hold=recovery_hold,
+                                           recovery_error=recovery_error)
         elif section == "retention":
             retention = store.retention()
             counts, _ = store.admin_overview()
@@ -1653,7 +1753,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             changes = ''.join(f'<li>{escape(entry["activity"])}<time>{timestamp(entry["at_ms"])}</time></li>' for entry in audit)
             content += f'<section><h3>Recent admin activity (UTC)</h3>{f"<ul class=activity-list>{changes}</ul>" if changes else "<p>No activity yet.</p>"}</section>'
         shell = admin_shell(section, content, csrf, message=message, error=status >= 400, actions=actions)
-        return HTMLResponse(page("Admin", shell), status_code=status)
+        return HTMLResponse(page("Admin", shell, recovery_hold=recovery_hold), status_code=status)
 
     @app.get("/admin", response_class=HTMLResponse)
     def admin(request: Request, saved: bool = False, password_changed: bool = False, csv_saved: bool = False,
@@ -1661,7 +1761,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
               refresh_saved: bool = False, sounds_saved: bool = False, section: str = "",
               blacklist_entry: str = "", blacklist_remove: bool = False, blacklist_saved: bool = False,
               ignored_entry: str = "", ignored_remove: bool = False, ignored_saved: bool = False,
-              archives_saved: bool = False):
+              archives_saved: bool = False, backups_saved: bool = False, backup_queued: bool = False):
         if not persistent:
             return show("<p>Admin needs a persistent data directory and a password set on the server.</p>")
         if not transport_ok(request):
@@ -1676,9 +1776,10 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             message = ("Plate log access saved." if access_saved else "CSV schedule saved." if csv_saved else
                        "Retention settings saved." if saved else "Sound settings saved." if sounds_saved else
                        "Blacklist updated." if blacklist_saved else "Ignored registrations updated." if ignored_saved else
-                       "Archive settings saved." if archives_saved else "")
+                       "Archive settings saved." if archives_saved else "Backup settings saved." if backups_saved else
+                       "Full backup queued. The status below updates automatically." if backup_queued else "")
             refresh_notice = "Refresh schedule saved." if refresh_saved else ""
-            active = section or ("archives" if archives_saved else "access" if access_saved else "csv-reports" if csv_saved else
+            active = section or ("backups" if backups_saved or backup_queued else "archives" if archives_saved else "access" if access_saved else "csv-reports" if csv_saved else
                                  "retention" if saved else "audible-alerts" if sounds_saved else
                                  "registered-vehicles" if refresh_saved else "axis-cameras")
             return dashboard(csrf, message, section=active, camera_selection=camera, camera_saved=camera_saved,
@@ -1725,7 +1826,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             return dashboard(csrf, "Another support bundle is being prepared. Try again shortly.", 429, section="diagnostics")
         try:
             runtime = {"staff_port": web_port, "camera_port": camera_port, "camera_online": camera_online,
-                       "mode": "pilot" if pilot_camera_transport is not None else "preview", "https": request.url.scheme == "https"}
+                       "mode": "pilot" if pilot_camera_transport is not None else "preview", "https": request.url.scheme == "https",
+                       "recovery_hold": recovery_hold, "recovery_registered": recovery_config is not None and not recovery_error}
             data = await run_in_threadpool(build_support_bundle, store.database.parent, days, runtime=runtime)
         except (OSError, ValueError) as exc:
             record_event(store.database.parent, "request.failed", "admin", level="error", error=exc, route="admin")
@@ -2012,6 +2114,58 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             return dashboard(csrf, str(error), 400, archive_draft=draft)
         return RedirectResponse("/admin?section=archives&archives_saved=true#archive-settings", status_code=303)
 
+    def backup_recovery() -> dict:
+        return ({"available": False, "message": recovery_error} if recovery_error
+                else recovery_available(store, recovery_config))
+
+    @app.get("/admin/backups/status")
+    async def get_backup_status(request: Request):
+        if not admin_csrf(request):
+            raise HTTPException(403, "Sign in as administrator.")
+        data = {"status": backup_status_view(backup_status(store)), "recovery": backup_recovery(),
+                "recovery_hold": recovery_hold, "configured": bool(backup_schedule(store).get("folder"))}
+        return Response(json.dumps(data), media_type="application/json")
+
+    @app.post("/admin/backups")
+    async def save_backups(request: Request):
+        csrf, fields = await authorized_form(request, limit=16_384)
+        draft = {"enabled": fields.get("enabled") == "yes", "run_time": fields.get("run_time", ""),
+                 "folder": fields.get("folder", "").strip(), "keep_count": fields.get("keep_count", "7")}
+        if fields.get("enabled", "") not in {"", "yes"}:
+            return dashboard(csrf, "Choose whether scheduled full backups are enabled.", 400, backup_draft=draft)
+        if fields.get("test_folder") == "yes":
+            try:
+                await run_in_threadpool(check_backup_folder, store, draft["folder"])
+            except (ValueError, OSError) as error:
+                record_event(store.database.parent, "admin.folder_test", "admin", level="warning", error=error, outcome="failed")
+                return dashboard(csrf, status=400, backup_draft=draft, backup_folder_result=str(error))
+            return dashboard(csrf, backup_draft=draft, backup_folder_result="Backup folder test passed. PlateLog wrote, read and removed a test file; settings were not saved.")
+        if draft["enabled"] and not backup_recovery()["available"]:
+            return dashboard(csrf, "Full backup unavailable. " + str(backup_recovery()["message"]), 400, backup_draft=draft)
+        try:
+            keep_count = int(draft["keep_count"])
+            await run_in_threadpool(save_backup_schedule, store, enabled=draft["enabled"], run_time=draft["run_time"],
+                                    folder=draft["folder"], keep_count=keep_count)
+        except (ValueError, OSError) as error:
+            return dashboard(csrf, str(error), 400, backup_draft=draft)
+        return RedirectResponse("/admin?section=backups&backups_saved=true#backup-settings", status_code=303)
+
+    @app.post("/admin/backups/run")
+    async def queue_backup(request: Request):
+        csrf, _ = await authorized_form(request)
+        if recovery_hold:
+            return dashboard(csrf, "Recovery hold is active. IT must resume normal operation before running backup jobs.", 409, section="backups")
+        available = backup_recovery()
+        if not available["available"]:
+            return dashboard(csrf, "Full backup unavailable. " + str(available["message"]), 400, section="backups")
+        if backup_status(store).get("result") in {"queued", "running", "verifying"}:
+            return dashboard(csrf, "A full backup is already queued or running. Watch its status below.", 409, section="backups")
+        try:
+            await run_in_threadpool(request_backup, store, recovery_config)
+        except (ValueError, OSError) as error:
+            return dashboard(csrf, str(error), 400, section="backups")
+        return RedirectResponse("/admin?section=backups&backup_queued=true#backup-settings", status_code=303)
+
     @app.post("/admin/csv-schedule")
     async def save_csv_schedule(request: Request):
         csrf, fields = await authorized_form(request, limit=16_384)
@@ -2244,7 +2398,9 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                  restart: Callable[[], None] | None = None, web_port: int | None = None,
                  change_web_port: Callable[[int], None] | None = None, camera_port: int | None = None,
                  camera_online: bool = False, change_camera_port: Callable[[int], None] | None = None,
-                 pilot_camera_transport: str | None = None, staff_aliases: tuple[str, ...] = ()) -> FastAPI:
+                 pilot_camera_transport: str | None = None, staff_aliases: tuple[str, ...] = (),
+                 recovery_config: RecoveryProfile | None = None, recovery_hold: bool = False,
+                 recovery_error: str | None = None) -> FastAPI:
     if allowed_host != "*" and not re.fullmatch(r"[a-zA-Z0-9.-]{1,253}", allowed_host):
         raise ValueError("Expected a hostname, IPv4 address, or '*' for --allowed-host")
     if any(not re.fullmatch(r"[a-zA-Z0-9.-]{1,253}", alias) for alias in staff_aliases):
@@ -2281,6 +2437,15 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                 LOG.exception("PlateLog nightly archive failed")
             await asyncio.sleep(30)
 
+    async def supervise_backups():
+        while True:
+            try:
+                await run_in_threadpool(backup_due, store, display_zone, recovery_config)
+            except Exception as exc:
+                record_event(data_dir, "backup.failed", "backup", level="error", error=exc)
+                LOG.exception("PlateLog full backup failed")
+            await asyncio.sleep(30)
+
     async def supervise_registered_refresh():
         while True:
             try:
@@ -2303,7 +2468,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
     async def lifespan(_app):
         record_event(data_dir, "service.ready", "service", staff_port=web_port, camera_port=camera_port,
                      camera_online=camera_online, mode="pilot" if pilot_camera_transport is not None else "preview")
-        jobs = (supervise_archives, supervise_retention, supervise_csv, supervise_registered_refresh, supervise_alarms) if persistent else ()
+        jobs = (supervise_backups, supervise_archives, supervise_retention, supervise_csv, supervise_registered_refresh, supervise_alarms) if persistent and not recovery_hold else ()
         tasks = [asyncio.create_task(job()) for job in jobs]
         try:
             yield
@@ -2316,11 +2481,13 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             record_event(data_dir, "service.stopped", "service")
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+    app.state.recovery_hold = recovery_hold
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", allowed_host, *staff_aliases], www_redirect=False)
     require_register, register_sign_out_form = admin_routes(
         app, store, persistent, allow_http_admin, restart, web_port, change_web_port, display_zone,
         camera_port, camera_online, change_camera_port, pilot_camera_transport,
         tester_host=allowed_host if allowed_host != "*" else None,
+        recovery_config=recovery_config, recovery_hold=recovery_hold, recovery_error=recovery_error,
     )
     signed_in = [Depends(require_register)]
 

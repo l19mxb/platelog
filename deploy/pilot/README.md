@@ -11,7 +11,9 @@ For approval, start with the [IT pilot brief](../../docs/IT-PILOT-BRIEF.md) and 
 3. Run setup with the approved Python path:
 
 ```powershell
-.\Setup.ps1 -PythonPath 'C:\Path\To\Approved\Python315\python.exe'
+.\Setup.ps1 -PythonPath 'C:\Path\To\Approved\Python315\python.exe' `
+    -OfflinePackagePath 'C:\Staging\PlateLog-IT-Pilot.zip' `
+    -PythonInstallerPath 'C:\Staging\python-3.15.2-amd64.exe'
 ```
 
 Setup asks for the server DNS name, certificate option and a new Admin passphrase of 14+ characters. It installs only from bundled wheels and configures read-only certificate/application access and writable data access for the selected runtime account. The default runtime identity is **Local Service**. For a domain service account, pass `-RuntimeAccount 'DOMAIN\PlateLogService'` and let IT configure its supervisor.

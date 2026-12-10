@@ -1,6 +1,6 @@
 # PlateLog
 
-PlateLog is a prototype for a local Axis licence plate log. It receives camera POST events and provides live plate search, vehicle photos, three-way site registration classification, searchable quarterly archives, Excel exports and scheduled CSV reports. The [technical design notes](technical-spec.md) distinguish implemented features from future proposals.
+PlateLog is a prototype for a local Axis licence plate log. It receives camera POST events and provides live plate search, vehicle photos, three-way site registration classification, searchable quarterly archives, Excel exports, scheduled CSV reports and full recovery backups. The [technical design notes](technical-spec.md) distinguish implemented features from future proposals.
 
 ## Offline Windows Server pilot
 
@@ -42,6 +42,12 @@ The bundle includes runtime versions, safe configuration summaries, event counts
 **Admin → Archives** defaults to nightly archiving at **02:00**, with **90 days live** and older passages in quarterly SQLite files. Search, vehicle history, Excel and daily CSV can include matching archived passages automatically. Live monitoring stays on live storage. Archive failures preserve unarchived records and produce an explicit search/export error.
 
 Photo retention is independent and defaults to **90 days**. Archives have **no automatic expiry**; agree retention and backups with IT. Keep archive files on local storage and back up the main database, every catalogued archive folder and photos together. [Configuration, search and recovery instructions](docs/ARCHIVING.md).
+
+### Full recovery backups
+
+**Admin → Backups** schedules a verified full recovery set to a custom local or supported UNC destination. Configure and test the folder, choose the run time and retained-copy count, then enable the schedule. Defaults are **03:00**, **7 successful backups**, and **Off until configured**. **Back up now** uses the saved destination.
+
+Recovery sets include the main database, quarterly archives, retained photos, protected configuration/certificates/secrets and matching offline installation files. IT must register the approved package and Python installer first. Restore into a fresh target starts in **Recovery hold**, with camera intake and automated actions paused. These sensitive ZIPs are not diagnostic downloads. [Backup and rebuild guide](docs/BACKUP-RESTORE.md).
 
 ## PowerShell GUI test sender
 

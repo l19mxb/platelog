@@ -11,6 +11,7 @@ SECTIONS = {
     "audible-alerts": ("Audible alerts", "Choose the sounds staff hear for new vehicle reads."),
     "csv-reports": ("Daily reports", "Schedule a CSV report for the previous calendar day."),
     "archives": ("Archives", "Keep recent passages live and preserve older passages in quarterly archives."),
+    "backups": ("Backups", "Schedule verified full recovery backups to protected storage."),
     "retention": ("Data & retention", "Manage stored passages, photos and automatic cleanup."),
     "access": ("Access & security", "Control staff sign-in and the administrator password."),
     "system": ("System", "Manage display time, listener ports and service operation."),
@@ -265,6 +266,47 @@ JS = """
         const warning = document.querySelector('[data-smtp-plain-warning]');
         function updateSecurity() { warning.hidden = security.value !== 'none'; }
         security.addEventListener('change', updateSecurity); updateSecurity();
+    }
+    const backup = document.querySelector('[data-backup-status]');
+    if (backup) {
+        let stopped = false;
+        function text(key, value) {
+            const item = backup.querySelector('[data-backup-' + key + ']');
+            const label = value || 'None yet';
+            if (item && item.textContent !== label) item.textContent = label;
+        }
+        async function updateBackup() {
+            if (stopped) return;
+            try {
+                const response = await fetch('/admin/backups/status', {credentials:'same-origin', cache:'no-store'});
+                if (response.status === 403) {
+                    text('message', 'Admin session expired. Sign in again to check backup status.');
+                    stopped = true; return;
+                }
+                if (!response.ok) throw new Error('Backup status is temporarily unavailable. Reload this page to retry.');
+                const data = await response.json(), state = data.status;
+                text('message', state.message);
+                text('attempt', state.attempted_at);
+                text('success', state.last_success);
+                text('size', state.size_label);
+                text('files', state.files_label);
+                text('verification', state.verification_label);
+                text('name', state.backup_name);
+                text('sha256', state.sha256);
+                backup.dataset.result = state.result;
+                const failed = state.result === 'error' || state.result === 'failed';
+                const message = backup.querySelector('[data-backup-message]');
+                message.classList.toggle('error', failed);
+                message.setAttribute('role', failed ? 'alert' : 'status');
+                const busy = state.result === 'queued' || state.result === 'running' || state.result === 'verifying';
+                backup.querySelector('[data-backup-progress]').hidden = !busy;
+                const button = document.querySelector('[data-backup-now]');
+                if (button) button.disabled = busy || !data.recovery.available || data.recovery_hold || !data.configured;
+            } catch (error) { text('message', error.message); }
+            if (!stopped) setTimeout(updateBackup, document.hidden ? 30000 : 5000);
+        }
+        addEventListener('pagehide', () => { stopped = true; }, {once:true});
+        setTimeout(updateBackup, 1500);
     }
 })();
 """

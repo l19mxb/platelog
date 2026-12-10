@@ -1,0 +1,356 @@
+"""Matched recovery snapshots while intake, archiving and photo expiry continue."""
+
+import base64
+import hashlib
+import json
+import os
+import sqlite3
+import tempfile
+import threading
+import unittest
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import patch
+from zipfile import ZipFile
+from zoneinfo import ZoneInfo
+
+from platelog import archives, backups, recovery
+from platelog.axis import parse_event
+from platelog.simulator import payload
+from platelog.store import Store
+from platelog.tester import tester_credentials
+
+
+NOW = int(datetime(2026, 12, 11, 12, tzinfo=timezone.utc).timestamp() * 1000)
+DAY = 86_400_000
+COMMIT = 'a' * 40
+
+
+def recovery_fixture(root, store):
+    """Synthetic installer pin is patched by tests only, never production code."""
+    package = root / 'package'
+    config = root / 'config'
+    media = root / 'media'
+    for folder in (package / 'app', config, media):
+        folder.mkdir(parents=True)
+    application = b'# Synthetic recovery fixture only\n'
+    app_name = 'app/fixture.py'
+    (package / app_name).write_bytes(application)
+    digest = hashlib.sha256(application).hexdigest()
+    revision = json.dumps({'commit': COMMIT, 'application_files_sha256': {app_name: digest}}).encode()
+    (package / 'SOURCE-REVISION.json').write_bytes(revision)
+    members = {'SOURCE-REVISION.json': revision, app_name: application}
+    offline = media / 'PlateLog-IT-Pilot.zip'
+    with ZipFile(offline, 'w') as archive:
+        for name, content in members.items():
+            archive.writestr(name, content)
+        archive.writestr('SHA256SUMS.txt', ''.join(hashlib.sha256(content).hexdigest() + '  ' + name + '\n' for name, content in members.items()))
+    installer = media / 'python-synthetic.exe'
+    installer.write_bytes(b'SYNTHETIC - NEVER EXECUTED\n')
+    cert, key = config / 'server.pem', config / 'server-key.pem'
+    cert.write_bytes(b'SYNTHETIC CERTIFICATE ASSET\n')
+    key.write_bytes(b'SYNTHETIC PRIVATE KEY ASSET\n')
+    installation, certificate = config / 'installation.json', config / 'certificate.json'
+    installation.write_text(json.dumps({'SchemaVersion': 1, 'DataDirectory': str(store.database.parent),
+                                       'PackageDirectory': str(package), 'ConfigurationDirectory': str(config),
+                                       'SiteName': 'platelog.example.invalid'}), encoding='utf-8')
+    certificate.write_text(json.dumps({'SchemaVersion': 1, 'ServerName': 'platelog.example.invalid',
+                                      'CertificatePath': str(cert), 'PrivateKeyPath': str(key)}), encoding='utf-8')
+    paths = {'package_zip': offline, 'python_installer': installer, 'installation': installation,
+             'certificate_config': certificate, 'tls_certificate': cert, 'tls_private_key': key}
+    launch = {'host': '127.0.0.1', 'allowed_host': 'platelog.example.invalid', 'staff_aliases': [],
+              'timezone': 'Australia/Sydney', 'staff_port': 443, 'camera_transport': 'https', 'camera_port': 8766}
+    registration = config / 'recovery.json'
+    registration.write_text(json.dumps({'format': 1, 'data_dir': str(store.database.parent), 'package_dir': str(package),
+                                       'configuration_dir': str(config), 'launch': launch,
+                                       'assets': [{'role': role, 'path': str(path), 'sha256': backups._hash(path)}
+                                                  for role, path in paths.items()]}), encoding='utf-8')
+    return registration, backups._hash(installer)
+
+
+class BackupTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.store = Store(self.root / 'data')
+        self.store.save_camera('entry', 'none', '', '')
+        tester_credentials(self.store.database.parent)
+        registration, pin = recovery_fixture(self.root, self.store)
+        self.installer_pin = patch.object(recovery, 'APPROVED_PYTHON_INSTALLER_SHA256', pin)
+        self.installer_pin.start()
+        self.addCleanup(self.installer_pin.stop)
+        self.profile = recovery.load_profile(registration, data_dir=self.store.database.parent)
+        self.destination = self.root / 'backups'
+        self.destination.mkdir()
+        backups.save_backup_schedule(self.store, enabled=False, run_time='03:00', folder=str(self.destination), keep_count=7)
+        self.counter = 0
+
+    def event(self, age=0, image=True, plate='SYNTH001'):
+        self.counter += 1
+        body = payload(NOW - age * DAY, self.counter, plate, 'new')
+        body['carID'] = 'synthetic-' + str(self.counter)
+        if image:
+            jpeg = (Path(__file__).parents[1] / 'platelog/fixtures/entry.jpg').read_bytes()
+            body['ImageArray'] = [{'BinaryImage': base64.b64encode(jpeg).decode()}]
+        return self.store.save('entry', parse_event('application/json', json.dumps(body).encode()))
+
+    def artifact(self, result):
+        identity = self.store.setting('archive_source_id')
+        return self.destination / ('platelog-full-' + identity) / result['backup_name']
+
+    def run_backup(self, offset=0):
+        result = backups.backup_now(self.store, self.profile, now_ms=NOW + offset)
+        self.assertEqual(result['result'], 'written', result)
+        return result
+
+    def test_complete_roundtrip_preserves_hot_archives_photos_pairing_assets_and_rows(self):
+        self.event(200)
+        self.event(100)
+        self.event()
+        self.assertEqual(archives.archive_now(self.store, now_ms=NOW)['passages'], 2)
+        result = self.run_backup()
+        artifact = self.artifact(result)
+        manifest = backups.validate_backup(artifact)
+        self.assertEqual(manifest['counts'], {'passages': 3, 'photos': 3, 'archives': 2})
+        self.assertEqual(result['sha256'], backups._hash(artifact))
+        self.assertEqual(result['backup_bytes'], artifact.stat().st_size)
+        restored = self.root / 'restored'
+        self.assertEqual(backups.extract_backup(artifact, restored), manifest)
+        with closing(sqlite3.connect(restored / 'data/platelog.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM passages').fetchone()[0], 1)
+            self.assertEqual(db.execute('SELECT count(*) FROM archive_passages').fetchone()[0], 2)
+            self.assertEqual(db.execute('PRAGMA quick_check').fetchone()[0], 'ok')
+        self.assertEqual((restored / 'data/tester-credentials.json').read_bytes(),
+                         (self.store.database.parent / 'tester-credentials.json').read_bytes())
+        self.assertTrue(result['last_success']['sha256'])
+        with self.assertRaises(backups.BackupUnavailable):
+            backups.extract_backup(artifact, restored)
+
+    def test_queued_request_is_quick_persistent_and_recovers_after_worker_crash(self):
+        self.event()
+        with patch.object(backups, '_perform_backup') as execute:
+            queued = backups.request_backup(self.store, self.profile)
+            self.assertEqual(queued['result'], 'queued')
+            execute.assert_not_called()
+        with self.assertRaises(backups.BackupUnavailable):
+            backups.request_backup(self.store, self.profile)
+        result = backups.backup_due(self.store, ZoneInfo('Australia/Sydney'), self.profile)
+        self.assertEqual(result['result'], 'written', result)
+        request = json.loads(self.store.setting('backup_request'))
+        request['state'] = 'running'
+        backups._save(self.store, 'backup_request', request)
+        previous = backups.backup_status(self.store)['last_success']
+        backups._save(self.store, 'backup_status', {'result': 'running', 'last_success': previous})
+        self.assertIsNone(backups.backup_due(self.store, ZoneInfo('Australia/Sydney'), self.profile))
+        self.assertEqual(json.loads(self.store.setting('backup_request'))['state'], 'finished')
+        self.assertEqual(backups.backup_status(self.store)['last_success'], previous)
+        self.assertEqual(backups.request_backup(self.store, self.profile)['result'], 'queued')
+
+    def test_concurrent_intake_expiry_and_archiving_do_not_change_backup_snapshot(self):
+        self.event(200)
+        self.event()
+        self.assertEqual(archives.archive_now(self.store, now_ms=NOW)['passages'], 1)
+        original = backups._write_zip
+        def concurrent(temporary, inventory, manifest, progress):
+            self.event(0, plate='AFTERSNAPSHOT')
+            self.assertEqual(self.store.apply_retention(NOW + 400 * DAY), (0, 3))
+            self.assertTrue(all(item[0].exists() for item in inventory if item[2] == 'photo'))
+            done, errors = threading.Event(), []
+            def archive_new():
+                try:
+                    self.assertEqual(archives.archive_now(self.store, now_ms=NOW + 400 * DAY)['result'], 'written')
+                except Exception as error:
+                    errors.append(error)
+                finally:
+                    done.set()
+            worker = threading.Thread(target=archive_new)
+            worker.start()
+            self.assertTrue(done.wait(3), 'Archive mutex was held through photo ZIP I/O')
+            worker.join(1)
+            self.assertEqual(errors, [])
+            return original(temporary, inventory, manifest, progress)
+        with patch.object(backups, '_write_zip', side_effect=concurrent):
+            result = self.run_backup()
+        manifest = backups.validate_backup(self.artifact(result))
+        self.assertEqual(manifest['counts'], {'passages': 2, 'photos': 2, 'archives': 1})
+        self.store.reconcile()
+        self.assertEqual(len(list(self.store.images.glob('*.jpg'))), 0)
+
+    def test_missing_photo_quarter_or_tester_never_publishes_partial_success(self):
+        saved = self.event()
+        photo = self.store.detail(saved['passage_id'])['photo_id']
+        path = self.store.images / (photo + '.jpg')
+        original = path.read_bytes()
+        path.unlink()
+        result = backups.backup_now(self.store, self.profile)
+        self.assertEqual(result['result'], 'error')
+        self.assertEqual(list(self.destination.rglob('*.zip')), [])
+        path.write_bytes(original)
+        paired = self.store.database.parent / 'tester-credentials.json'
+        paired.rename(paired.with_suffix('.unavailable'))
+        result = backups.backup_now(self.store, self.profile)
+        self.assertEqual(result['result'], 'error')
+        self.assertIn('pairing', result['message'])
+        self.assertEqual(list(self.destination.rglob('*.zip')), [])
+
+    def test_disk_failure_keeps_previous_verified_success_and_no_partial_file(self):
+        self.event()
+        previous = self.run_backup()
+        with patch.object(backups, '_write_zip', side_effect=OSError('Synthetic disk full')):
+            result = backups.backup_now(self.store, self.profile)
+        self.assertEqual(result['result'], 'error')
+        self.assertEqual(result['last_success'], previous['last_success'])
+        self.assertEqual(len(list(self.destination.rglob('*.zip'))), 1)
+        self.assertFalse(list(self.destination.rglob('.partial-*')))
+
+    def test_single_os_job_lock_rejects_duplicates_and_keeps_active_status(self):
+        self.event()
+        original = backups._write_zip
+        def try_duplicate(*args):
+            before = backups.backup_status(self.store)
+            with self.assertRaises(backups.BackupUnavailable):
+                backups.request_backup(self.store, self.profile)
+            with self.assertRaises(backups.BackupUnavailable):
+                backups.backup_now(self.store, self.profile)
+            self.assertEqual(backups.backup_status(self.store), before)
+            return original(*args)
+        with patch.object(backups, '_write_zip', side_effect=try_duplicate):
+            self.run_backup()
+
+    def test_secret_allowlist_captures_present_inactive_and_rejects_missing_live(self):
+        self.event()
+        name = 'PLATELOG_AXIS_RELAY_PASSWORD_SYNTHETIC'
+        with closing(self.store.connect()) as db, db:
+            db.execute("""INSERT INTO alarm_rules(camera,mode,plate_status,module,virtual_input,pulse_seconds,username,secret_name,revision)
+                          VALUES ('entry','log','unregistered','https://synthetic.invalid',1,2,'synthetic',?,'r')""", (name,))
+        with patch.dict(os.environ, {name: 'Synthetic-private-value', 'UNRELATED_SECRET': 'NEVER-COPY-ME'}):
+            result = self.run_backup()
+        with ZipFile(self.artifact(result)) as archive:
+            secret_values = json.loads(archive.read('runtime/secrets.json'))['values']
+        self.assertEqual(secret_values, {name: 'Synthetic-private-value'})
+        self.assertNotIn('Synthetic-private-value', json.dumps(result))
+        with closing(self.store.connect()) as db, db:
+            db.execute("UPDATE alarm_rules SET mode='live'")
+        with patch.dict(os.environ, {}, clear=True):
+            # Preserve SystemRoot only for native ACL setup; do not supply the password.
+            os.environ['SystemRoot'] = r'C:\Windows'
+            result = backups.backup_now(self.store, self.profile)
+        self.assertEqual(result['result'], 'error')
+        self.assertIn('password', result['message'])
+
+    def test_profile_reregistration_is_unavailable_until_restart_and_overlap_rejected(self):
+        config = json.loads(self.profile.path.read_text(encoding='utf-8'))
+        config['launch']['staff_port'] = 444
+        self.profile.path.write_text(json.dumps(config), encoding='utf-8')
+        self.assertFalse(backups.recovery_available(self.store, self.profile)['available'])
+        with self.assertRaises(backups.BackupUnavailable):
+            backups.request_backup(self.store, self.profile)
+        for location in (self.store.database.parent, self.root, self.profile.package_dir, self.profile.configuration_dir):
+            with self.subTest(location=location), self.assertRaises(backups.BackupUnavailable):
+                backups._no_overlap(self.store, location, self.profile)
+
+    def test_missing_quarter_is_required_and_no_completed_artifact_is_published(self):
+        self.event(200)
+        self.assertEqual(archives.archive_now(self.store, now_ms=NOW)['passages'], 1)
+        with closing(self.store.connect()) as db:
+            quarter = Path(db.execute('SELECT path FROM archive_files').fetchone()[0])
+        quarter.rename(quarter.with_suffix('.unavailable'))
+        result = backups.backup_now(self.store, self.profile)
+        self.assertEqual(result['result'], 'error')
+        self.assertEqual(list(self.destination.rglob('*.zip')), [])
+        with closing(self.store.connect()) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM archive_passages').fetchone()[0], 1)
+
+    def test_schedule_once_daily_retry_and_backward_clock_use_persistent_claim(self):
+        self.event()
+        backups.save_backup_schedule(self.store, enabled=True, run_time='03:00', folder=str(self.destination), keep_count=7)
+        zone = ZoneInfo('Australia/Sydney')
+        due = datetime(2026, 12, 11, 3, 0, tzinfo=zone)
+        self.assertIsNone(backups.backup_due(self.store, zone, self.profile, due.replace(hour=2, minute=59)))
+        self.assertEqual(backups.backup_due(self.store, zone, self.profile, due)['result'], 'written')
+        self.assertIsNone(backups.backup_due(self.store, zone, self.profile, due.replace(hour=23)))
+        self.assertIsNone(backups.backup_due(self.store, zone, self.profile, due.replace(day=10, hour=23)))
+        next_day = due.replace(day=12)
+        with patch.object(backups, '_write_zip', side_effect=OSError('Synthetic disk full')):
+            self.assertEqual(backups.backup_due(self.store, zone, self.profile, next_day)['result'], 'error')
+        self.assertIsNone(backups.backup_due(self.store, zone, self.profile, next_day.replace(minute=4)))
+        self.assertEqual(backups.backup_due(self.store, zone, self.profile, next_day.replace(minute=5))['result'], 'written')
+
+    def test_retention_counts_only_fully_verified_backups_and_keeps_unrelated_files(self):
+        self.event()
+        first = self.run_backup()
+        second = self.run_backup(1000)
+        source = self.artifact(second)
+        with ZipFile(source) as archive:
+            content = {name: archive.read(name) for name in archive.namelist()}
+        manifest = json.loads(content['manifest.json'])
+        manifest['backup_id'] = 'f' * 32
+        manifest['created_utc'] = '2030-01-01T00:00:00+00:00'
+        manifest['backup_name'] = 'platelog-full-20300101T000000Z-' + 'f' * 32 + '.zip'
+        photo = manifest['components']['images'][0]['member']
+        content[photo] = bytes([content[photo][0] ^ 1]) + content[photo][1:]
+        content['manifest.json'] = json.dumps(manifest).encode()
+        corrupt = source.parent / manifest['backup_name']
+        with ZipFile(corrupt, 'w') as archive:
+            for name, value in content.items():
+                archive.writestr(name, value)
+        unrelated = source.parent / 'unrelated.zip'
+        unrelated.write_bytes(b'Unrelated user file')
+        backups.save_backup_schedule(self.store, enabled=False, run_time='03:00', folder=str(self.destination), keep_count=2)
+        third = self.run_backup(2000)
+        self.assertFalse(self.artifact(first).exists())
+        self.assertTrue(self.artifact(second).exists())
+        self.assertTrue(self.artifact(third).exists())
+        self.assertTrue(corrupt.exists())
+        self.assertEqual(unrelated.read_bytes(), b'Unrelated user file')
+
+    def test_invalid_archive_members_and_incomplete_components_are_rejected_before_extract(self):
+        self.event()
+        result = self.run_backup()
+        with ZipFile(self.artifact(result)) as archive:
+            content = {name: archive.read(name) for name in archive.namelist()}
+        bad = self.root / 'bad.zip'
+        with ZipFile(bad, 'w') as archive:
+            for name, value in content.items():
+                archive.writestr(name, value)
+            archive.writestr('../escape.txt', b'Never extract')
+        destination = self.root / 'bad-restore'
+        with self.assertRaises(backups.BackupUnavailable):
+            backups.extract_backup(bad, destination)
+        self.assertFalse(destination.exists())
+        manifest = json.loads(content['manifest.json'])
+        asset = next(item for item in manifest['components']['assets'] if item['role'] == 'tls_private_key')
+        manifest['components']['assets'].remove(asset)
+        del manifest['files'][asset['member']]
+        del content[asset['member']]
+        content['manifest.json'] = json.dumps(manifest).encode()
+        with ZipFile(bad, 'w') as archive:
+            for name, value in content.items():
+                archive.writestr(name, value)
+        with self.assertRaisesRegex(backups.BackupUnavailable, 'required'):
+            backups.validate_backup(bad)
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows DACL check')
+    def test_private_acl_rejects_existing_everyone_access_without_silently_resetting_it(self):
+        import subprocess
+        private = self.root / 'private-acl-probe'
+        backups._private_directory(private)
+        result = subprocess.run([str(Path(os.environ['SystemRoot']) / 'System32/icacls.exe'),
+                                 str(private), '/grant', '*S-1-1-0:(RX)', '/Q'], capture_output=True)
+        self.assertEqual(result.returncode, 0)
+        with self.assertRaisesRegex(backups.BackupUnavailable, 'unexpected access'):
+            backups._private_directory(private)
+
+    def test_cleanup_body_errors_propagate_once_and_release_the_file_lock(self):
+        with self.assertRaisesRegex(OSError, 'Synthetic unlink failure'):
+            with backups.photo_cleanup_permission(self.store.database.parent) as permitted:
+                self.assertTrue(permitted)
+                raise OSError('Synthetic unlink failure')
+        with backups._file_lock(self.store.database.parent) as acquired:
+            self.assertTrue(acquired)
+
+
+if __name__ == '__main__':
+    unittest.main()
