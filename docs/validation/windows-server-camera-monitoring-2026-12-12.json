@@ -1,0 +1,55 @@
+{
+  "result": "Passed",
+  "application_commit": "57b77aee62c911caf508162cf1906f57b0ff71fb",
+  "tested_zip_sha256": "2f03b03e24ebe430fba71465d0b76261ab5ee601e65e91079efc9f3eea1e8b99",
+  "tested_zip_bytes": 18387355,
+  "guest": "Windows Server 2025 Standard Evaluation",
+  "python": "3.15.2",
+  "sqlite": "3.53.4",
+  "packaged_windows_tests": 424,
+  "skipped": 0,
+  "local_tests": {
+    "passed": 424,
+    "seconds": 273.618
+  },
+  "browser_checks": {
+    "synthetic_interactions": 12,
+    "viewports": [
+      "1280x900",
+      "480x900"
+    ],
+    "monitoring_node_cases": 11,
+    "audio_node_cases": 29,
+    "actual_vm_monitoring": "Passed",
+    "trusted_https": "Passed",
+    "certificate_bypass": false,
+    "expected_browser_messages": [
+      "Optional favicon404",
+      "Chrome autoplay permission before a gesture"
+    ]
+  },
+  "features_verified": [
+    "All/single/multiple/no cameras",
+    "Remembered per-browser coverage",
+    "Explicit Monitoring status",
+    "Configured cameras visible before their first read",
+    "New cameras included in All and unticked in selected groups",
+    "Consistent rows/counters/graph/browser sounds and export scope",
+    "No sound backlog after camera changes",
+    "Pending or failed selection cannot display an older scope as current",
+    "Unknown selections retain their scope; damaged saved records show No cameras",
+    "Timed Search stays independent"
+  ],
+  "deployment": {
+    "source_only": true,
+    "original_rows_rowids_and_schema_preserved": true,
+    "protected_configuration_tables_unchanged": 9,
+    "runtime_launcher_and_tls_preserved": true,
+    "existing_csv_archive_and_backup_settings_preserved": true,
+    "recovery_package_updated_to_match": true,
+    "guest_default_routes": 0,
+    "real_camera_relay_or_email_actions": 0,
+    "tester_started": false
+  },
+  "scope": "Functional release acceptance. No new SOC 2 assessment, capacity benchmark or fresh full-size backup restore. Earlier security, performance and recovery evidence retain their original scope."
+}
