@@ -93,7 +93,8 @@ JS = """
         button: control.querySelector('[data-audio-toggle="' + kind + '"]'),
         status: control.querySelector('[data-audio-channel="' + kind + '"] [data-audio-kind-status]')
     }])) : {};
-    const camera = document.querySelector('#register-search select[name="camera"]');
+    const camera = document.querySelector('#register-search [name="camera"]') ||
+        document.querySelector('#register-search select[name="camera"]');
 
     async function enableAudio() {
         const Context = window.AudioContext || window.webkitAudioContext;
@@ -319,6 +320,7 @@ JS = """
 
     async function poll() {
         if (pending || document.hidden) return;
+        if (camera?.dataset?.monitoringReady === 'false') return;
         pending = true;
         const version = generation;
         const versions = { ...kindVersion };
@@ -418,6 +420,7 @@ JS = """
     }
 
     camera?.addEventListener('change', () => { reset(); render(); void poll(); });
+    camera?.addEventListener('monitoringready', () => { reset(); render(); void poll(); });
     document.querySelector('[data-clear-search]')?.addEventListener('click', () => { reset(); render(); void poll(); });
     document.addEventListener('visibilitychange', () => {
         reset();

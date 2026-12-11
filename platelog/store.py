@@ -15,6 +15,7 @@ from .alarms import ALL_CAMERAS, MAX_LIVE_AGE_MS, MAX_LIVE_FUTURE_MS, SETTLE_MS,
 from .audible import effective_settings as effective_sounds
 from .axis import Event, plate_key
 from .blacklist import BlacklistChanged, MAX_ENTRIES as BLACKLIST_LIMIT, validate_entry
+from .camera_filters import CAMERA_MATCH_SQL, camera_match_args
 from .ignored import IgnoredChanged, MAX_ENTRIES as IGNORED_LIMIT, validate_entry as validate_ignored_entry
 from .email_alerts import DEFAULT_SMTP, DEFAULT_SUBJECT, parse_smtp_settings, smtp_ready
 from .diagnostics import record_event
@@ -206,7 +207,7 @@ def ignored_sql(key: str) -> str:
 
 
 PASSAGE_MATCH = f"""FROM passages p WHERE p.first_ms BETWEEN ? AND ?
-    AND (?='' OR p.camera=?) AND (?='' OR EXISTS (
+    AND {CAMERA_MATCH_SQL} AND (?='' OR EXISTS (
         SELECT 1 FROM packets r WHERE r.passage_id=p.id
         AND (r.plate_key=? OR (? AND instr(r.plate_key,?)>0))))
     AND (?='' OR ?=coalesce((
@@ -224,7 +225,7 @@ def passage_match_args(plate: str, camera: str, partial_plate: bool, start_ms: i
     if plate and not key:
         return None
     return (start_ms if start_ms is not None else 0, end_ms - 1 if end_ms is not None else 253402300799999,
-            camera, camera, key, key, partial_plate, key, registration, registration, include_ignored)
+            *camera_match_args(camera), key, key, partial_plate, key, registration, registration, include_ignored)
 DEFAULT_REGISTER_ACCESS = {"required": False, "verifier": "", "revision": ""}
 
 
@@ -430,6 +431,18 @@ class Store:
             if include_archives:
                 query += " UNION SELECT DISTINCT camera FROM archive_passages"
             return {row[0] for row in db.execute(query)}
+
+    def monitoring_cameras(self) -> set[str]:
+        """Discover configured and historical IDs without exposing credentials.
+
+        This catalogue also includes cameras that have not sent their first read.
+        Reading archive catalogue IDs does not open historical evidence files.
+        """
+        with closing(self.connect()) as db:
+            rows = db.execute("""SELECT id FROM camera_settings
+                                 UNION SELECT camera FROM passages
+                                 UNION SELECT camera FROM archive_passages""")
+            return {TESTER_CAMERA, *(row[0] for row in rows)}
 
     def alarm_overview(self) -> tuple[list[sqlite3.Row], list[sqlite3.Row]]:
         with closing(self.connect()) as db:
@@ -751,14 +764,14 @@ class Store:
                     FROM passages p JOIN packets latest ON latest.id=(
                         SELECT id FROM packets WHERE passage_id=p.id ORDER BY {PACKET_ORDER} LIMIT 1)
                     WHERE p.first_ms BETWEEN ? AND ? AND latest.capture_ms BETWEEN ? AND ?
-                      AND p.review=0 AND (?='' OR p.camera=?)
+                      AND p.review=0 AND {CAMERA_MATCH_SQL}
                       AND NOT {ignored_sql('latest.plate_key')}
                       AND p.ignore_notification_held=0
                       AND first_received>? AND first_received<=?
                       AND (SELECT max(received_ms) FROM packets WHERE passage_id=p.id)<=?
                     ORDER BY first_received DESC, p.rowid DESC LIMIT 20""",
                     (now - MAX_LIVE_AGE_MS, now + MAX_LIVE_FUTURE_MS,
-                     now - MAX_LIVE_AGE_MS, now + MAX_LIVE_FUTURE_MS, camera, camera,
+                     now - MAX_LIVE_AGE_MS, now + MAX_LIVE_FUTURE_MS, *camera_match_args(camera),
                      max(since, now - MAX_LIVE_AGE_MS), now, now - SETTLE_MS)).fetchall()
         events = [{"id": row["id"], "received_ms": row["first_received"], "kind": row["kind"],
                    **({"offboarded": True} if row["site_status"] == "offboarded" and row["kind"] != "blacklisted" else {})}
@@ -930,10 +943,10 @@ class Store:
                     SELECT rowid FROM packets WHERE passage_id=p.id ORDER BY {PACKET_ORDER} LIMIT 1
                 )
                 LEFT JOIN registered_plates r ON r.plate_key=latest.plate_key
-                WHERE p.first_ms>=? AND p.first_ms<? AND (?='' OR p.camera=?)
+                WHERE p.first_ms>=? AND p.first_ms<? AND {CAMERA_MATCH_SQL}
                   AND NOT {ignored_sql('latest.plate_key')}
                 ORDER BY p.first_ms, p.id
-            """, (start_ms, end_ms, camera, camera)).fetchall()
+            """, (start_ms, end_ms, *camera_match_args(camera))).fetchall()
 
     def admin_overview(self) -> tuple[dict, list[sqlite3.Row]]:
         with closing(self.connect()) as db:

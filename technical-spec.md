@@ -16,6 +16,12 @@ Live has two visible sound controls with independent per-tab Site Registered/Sit
 
 On Live, the Vehicle activity heading shows Total, Site Registered, Site Unregistered, Offboarded and Blacklisted passage counts for the rolling 24-hour window. Repeat visits are separate passages; duplicate packets and OCR updates do not add passages. Counts use passage first capture time, the latest effective OCR and the current directory/enabled blacklist in one SQL snapshot. The three site status counts sum to Total; Blacklisted overlaps them. The selected Camera applies, while table plate and site-status filters do not. Heading counters keep polling while collapsed; the graph retains its 96 fifteen-minute bins.
 
+### Camera monitoring
+
+Live offers **Monitor cameras** with All, one camera, multiple cameras or No cameras, and an explicit **Monitoring:** status. Its selection consistently scopes live rows, 24-hour activity and every browser sound category. Changes hide the previous view and pause sounds until both matching rows and counters have applied. Camera changes discard stale responses and queued tones, then establish a fresh audio baseline.
+
+The browser stores its choice in local storage for this origin. Explicit camera URLs override it; Search keeps its independent camera filter. A configured-camera catalogue refreshes every 30 seconds while visible, including cameras before their first read. All mode includes additions automatically; selected mode leaves new cameras unticked and retains unavailable selected IDs. Invalid saved preferences show No cameras and ask for a new choice. This is a presentation preference, not an authorisation boundary; intake, server alarm rules, scheduled reports and recovery backups are unchanged. [Operator guide](docs/CAMERA-MONITORING.md).
+
 ## Implemented Timed search
 
 Search has an open **Timed search** panel with its **Search** button and **Reset search** link together. Its default is **Last 10 minutes**, with an editable amount and minutes/hours/days. Presets span 15 minutes, 1/6/24 hours and 7/30 days; arbitrary relative ranges accept 1–3650 minutes/hours/days. **All retained data** remains an explicit option. Relative days are rolling 24-hour periods. Today and Yesterday use site-local calendar boundaries, including 23/25-hour daylight-saving days.

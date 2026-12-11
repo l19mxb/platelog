@@ -536,6 +536,25 @@ test('offboarded users use the ordinary alert channel and retain its mute contro
     assert.equal(e.oscillators.length,4);
 });
 
+test('camera monitoring waits for rows and counters then starts a fresh sound baseline', async () => {
+    const e=await setup({preferences:null});
+    await e.tick({server_ms:105000,events:[event('before','registered',101000)]});
+    assert.equal(e.oscillators.length,2);
+    e.camera.dataset.monitoringReady='false';
+    e.camera.value='entry,exit';
+    e.camera.handlers.change(); await flush();
+    assert(e.oscillators.every(osc => osc.stops.length===2), 'changing scope stops queued voices');
+    const before=e.requests.length;
+    await e.tick({server_ms:110000,events:[event('during','unregistered',106000)]});
+    assert.equal(e.requests.length,before,'pending view cannot poll or sound');
+    e.camera.dataset.monitoringReady='true';
+    e.camera.handlers.monitoringready(); await flush();
+    assert.equal(e.oscillators.length,2,'reads accumulated while applying must not replay');
+    assert(new URL(e.requests.at(-1),'https://example.invalid').searchParams.get('camera')==='entry,exit');
+    await e.tick({server_ms:115000,events:[event('fresh','unregistered',111000)]});
+    assert.equal(e.oscillators.length,6,'fresh selected-camera reads still sound');
+});
+
 (async () => {
     for (const [name, fn] of cases) {
         await fn();

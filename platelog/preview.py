@@ -37,6 +37,8 @@ from .archives import (ArchiveUnavailable, archive_due, archive_schedule, archiv
 from .backups import (backup_due, backup_schedule, backup_status, check_backup_folder,
                       recovery_available, request_backup, save_backup_schedule)
 from .audible import JS as AUDIBLE_JS, REGISTER_CONTROL, settings_form as audible_settings_form
+from .camera_filters import camera_ids
+from .monitoring import CSS as MONITORING_CSS, JS as MONITORING_JS, controls as monitoring_controls, selection_label
 from .blacklist import ADMIN_URL as BLACKLIST_URL, CSS as BLACKLIST_CSS, BlacklistChanged, admin_panel as blacklist_panel
 from .ignored import ADMIN_URL as IGNORED_URL, CSS as IGNORED_CSS, IgnoredChanged, admin_panel as ignored_panel
 from .credentials import (
@@ -426,6 +428,7 @@ if (form) {
     const period = form.elements.range;
     const snapshot = form.elements.as_of;
     const liveMode = form.dataset.view !== 'search';
+    let monitor;
     const pagePath = form.dataset.pagePath;
     const timedSearch = form.querySelector('#timed-search');
     const timeSelection = timedSearch?.querySelector('[data-timed-search-selection]');
@@ -516,6 +519,7 @@ if (form) {
         params.delete('include_ignored');
         params.delete('export_id');
         const query = params.size ? `?${params}` : '';
+        const requestedCamera = params.get('camera') || '';
         if (!automatic) {
             filtersApplied = false;
             status.textContent = '';
@@ -547,6 +551,7 @@ if (form) {
                 }
             }
             syncSnapshot();
+            monitor?.applied(requestedCamera, 'results');
             if (!automatic) {
                 filtersApplied = true;
                 if (!liveMode && snapshot.value) params.set('as_of', snapshot.value);
@@ -565,6 +570,7 @@ if (form) {
         } catch (error) {
             if (!automatic && request === pending && error.name !== 'AbortError') {
                 status.textContent = error.message;
+                monitor?.failed(requestedCamera);
             }
         } finally {
             if (request === pending) pending = undefined;
@@ -581,14 +587,15 @@ if (form) {
         try {
             const query = new URLSearchParams({ camera: selected });
             const response = await fetch(`/register/stats?${query}`, { signal: request.signal });
-            if (!response.ok) return;
+            if (!response.ok) { monitor?.failed(selected); return; }
             const html = await response.text();
             if (!request.signal.aborted && selected === camera.value && html !== renderedStats) {
                 stats.innerHTML = html;
                 renderedStats = html;
                 syncStatsSummary();
             }
-        } catch {} finally {
+            if (!request.signal.aborted && selected === camera.value) monitor?.applied(selected, 'stats');
+        } catch { if (!request.signal.aborted) monitor?.failed(selected); } finally {
             if (statsPending?.request === request) statsPending = undefined;
         }
     }
@@ -666,6 +673,7 @@ if (form) {
     });
     async function exportExcel() {
         if (exporting) return;
+        if (monitor?.pending()) { status.textContent = 'Wait for the camera selection to apply. Click Filter to retry if needed.'; return; }
         if (liveMode && !form.reportValidity()) return;
         const id = [...crypto.getRandomValues(new Uint8Array(16))].map(value => value.toString(16).padStart(2, '0')).join('');
         const request = new AbortController();
@@ -761,21 +769,27 @@ if (form) {
     form.querySelector('[data-clear-search]').addEventListener('click', event => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
+        const monitoringCamera = camera.value;
         form.reset();
         plate.value = '';
-        camera.value = '';
+        camera.value = liveMode ? monitoringCamera : '';
         registration.value = '';
         form.elements.start.value = '';
         form.elements.end.value = '';
         period.value = liveMode ? 'all' : 'relative';
         form.elements.duration.value = '10';
         form.elements.unit.value = 'minutes';
+        monitor?.sync();
         customVisited = false;
         snapshot.value = '';
         syncTimeInputs();
         filter(true);
         updateStats();
         plate.focus();
+    });
+    if (liveMode) monitor = window.createPlateLogMonitoring({
+        root:document.querySelector('#camera-monitoring'), camera,
+        status:document.querySelector('#monitoring-status'), results, activity
     });
 }
 
@@ -991,7 +1005,7 @@ def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | Zo
                ("To (exclusive)" if filters.as_of is not None else "To (inclusive minute)", upper), ("Time zone", str(zone)),
                ("Vehicle Registration", filters.plate or "All registrations"),
                ("Site registration", STATUS_LABELS.get(filters.registration, "All vehicles")),
-               ("Camera", CAMERA_NAMES.get(filters.camera, filters.camera) or "All cameras"),
+               ("Camera", selection_label(filters.camera, CAMERA_NAMES)),
                ("Passages", len(rows)), ("Embedded photos", "Included" if include_photos else "Omitted"),
                ("Ignored reads", "Included" if include_ignored else "Excluded"),
                ("Archive scope", "Live and matching quarterly archives"),
@@ -2527,7 +2541,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
 
     @app.get("/preview.css")
     def stylesheet():
-        return Response(CSS + ADMIN_CSS + BLACKLIST_CSS + IGNORED_CSS + VEHICLE_HISTORY_CSS, media_type="text/css")
+        return Response(CSS + ADMIN_CSS + BLACKLIST_CSS + IGNORED_CSS + VEHICLE_HISTORY_CSS + MONITORING_CSS, media_type="text/css")
 
     @app.get("/admin.js")
     def admin_script():
@@ -2535,7 +2549,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
 
     @app.get("/preview.js")
     def browser_script():
-        return Response(JS, media_type="text/javascript")
+        return Response(MONITORING_JS + JS, media_type="text/javascript")
 
     @app.get("/audible.js")
     def audible_script():
@@ -2545,7 +2559,14 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         saved_zone = store.setting("display_timezone") if persistent else None
         return ZoneInfo(saved_zone) if saved_zone else display_zone
 
-    def filters_for_request(request: Request, plate: str = Query("", max_length=128), camera: str = Query("", max_length=128),
+    def validated_camera(value: str) -> str:
+        try:
+            ids = camera_ids(value)
+        except ValueError as error:
+            raise HTTPException(400, "Choose up to 128 cameras from the monitoring list.") from error
+        return "" if ids is None else ",".join(ids) or "~none"
+
+    def filters_for_request(request: Request, plate: str = Query("", max_length=128), camera: str = Query("", max_length=8192),
                             start: str = Query("", max_length=16), end: str = Query("", max_length=16),
                             registration: str = Query("", max_length=16),
                             period: str = Query("", alias="range", max_length=16),
@@ -2565,7 +2586,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             period = "relative"
         zone = register_zone()
         window = resolve_window(period, start, end, duration, unit, as_of, time.time_ns() // 1_000_000, zone)
-        return RegisterFilters(plate.strip(), camera, start, end, window.lower, window.upper, zone, registration,
+        return RegisterFilters(plate.strip(), validated_camera(camera), start, end, window.lower, window.upper, zone, registration,
                                window.period, duration, unit, window.anchor, window.label, "search" if search else "live")
 
     def filter_params(filters: RegisterFilters) -> dict[str, str]:
@@ -2601,12 +2622,17 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
 
     @app.get("/register/audible-alerts", dependencies=signed_in)
     def audible_events(since: int | None = Query(None, ge=0, le=253402300799999),
-                       camera: str = Query("", max_length=128)):
-        return store.audible_events(since, camera)
+                       camera: str = Query("", max_length=8192)):
+        return store.audible_events(since, validated_camera(camera))
+
+    @app.get("/register/cameras", dependencies=signed_in)
+    def monitoring_cameras():
+        return {"cameras": [{"id": key, "name": CAMERA_NAMES.get(key, key)}
+                             for key in sorted(set(CAMERAS) | store.monitoring_cameras())]}
 
     @app.get("/register/stats", response_class=HTMLResponse, dependencies=signed_in)
-    def register_stats(camera: str = Query("", max_length=128)):
-        return render_stats(store, time.time_ns() // 1_000_000, camera, register_zone())
+    def register_stats(camera: str = Query("", max_length=8192)):
+        return render_stats(store, time.time_ns() // 1_000_000, validated_camera(camera), register_zone())
 
     @app.get("/", response_class=HTMLResponse, dependencies=signed_in)
     @app.get("/search", response_class=HTMLResponse, dependencies=signed_in)
@@ -2616,7 +2642,10 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         searching = request.url.path == "/search"
         page_path = "/search" if searching else "/"
         options = ['<option value="">All cameras</option>']
-        for key in sorted(set(CAMERAS) | store.passage_cameras(include_archives=searching)):
+        cameras = {key: CAMERA_NAMES.get(key, key) for key in sorted(set(CAMERAS) | store.monitoring_cameras())}
+        if filters.camera and filters.camera not in cameras:
+            options.append(f'<option value="{escape(filters.camera)}" selected>{escape(selection_label(filters.camera, CAMERA_NAMES))}</option>')
+        for key in cameras:
             selected = " selected" if filters.camera == key else ""
             options.append(f'<option value="{escape(key)}"{selected}>{escape(CAMERA_NAMES.get(key, key))}</option>')
         registration_options = "".join(f'<option value="{key}"{" selected" if filters.registration == key else ""}>{label}</option>'
@@ -2624,8 +2653,11 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         time_controls = time_range_controls(filters) if searching else '''<input type="hidden" name="range" value="all"><input type="hidden" name="start" value=""><input type="hidden" name="end" value=""><input type="hidden" name="duration" value="10"><input type="hidden" name="unit" value="minutes"><input type="hidden" name="as_of" value="" disabled>'''
         live_actions = '' if searching else '<button type="submit">Filter</button><a href="/" data-clear-search>Clear filters</a>'
         mode_control = '<input type="hidden" name="view" value="search">' if searching else ''
+        camera_control = ('<label>Camera <select name="camera">' + ''.join(options) + '</select></label>' if searching else
+            monitoring_controls(filters.camera, cameras, help_tip('monitoring-cameras', 'Camera monitoring',
+                'Choose which cameras appear and sound in Live on this browser. The choice is remembered here. All cameras continue logging; VAPIX and email rules are unchanged. All cameras includes future cameras; selected cameras does not. Changing selection starts sounds with fresh reads only.')))
         controls = f'''<form id="register-search" action="{page_path}" method="get" data-page-path="{page_path}" data-view="{"search" if searching else "live"}">{mode_control}<label>Vehicle Registration <input type="search" name="plate" maxlength="128" value="{escape(filters.plate)}" autocomplete="off" spellcheck="false"></label>
-            <label>Camera <select name="camera">{"".join(options)}</select></label>
+            {camera_control}
             <label>Site registration <select name="registration" title="Matches the current site registration list, as shown beside each vehicle.">{registration_options}</select></label>
             {time_controls}{live_actions}</form>'''
         toggles = "".join(f'<label><input type="checkbox" id="show-{key}" data-column-toggle="{key}" checked> {"PSF #" if key == "psf" else key.title()}</label>'
@@ -2651,18 +2683,19 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                                     ('unregistered', 'Site Unregistered'), ('offboarded', 'Offboarded'),
                                     ('blacklisted', 'Blacklisted')))
             count_help = help_tip('activity-counts', '24-hour passage counts',
-                'Passages first captured in the last 24 hours, using the selected camera. Each passage counts once; repeat visits count again. Packets and exact replays do not add passages. '
+                'Passages first captured in the last 24 hours, using the monitored cameras. Each passage counts once; repeat visits count again. Packets and exact replays do not add passages. '
                 'Site Registered, Site Unregistered and Offboarded use the current imported directory and add up to Total passes. '
                 'Blacklisted uses the current enabled blacklist and overlaps those three categories. '
                 'A blacklisted pass is already included in Total passes. Directory and blacklist changes can reclassify these counts. '
                 'Ignored reads are excluded unless an enabled blacklist entry takes priority. Last read received still includes ignored intake. '
                 'Plate filters apply to the table, not these 24-hour counters. Use Search for a fixed time window.')
             stats = f'''<details id="register-activity" class="register-stats" open aria-labelledby="stats-heading">
-                <summary id="stats-heading" title="Show or hide the 24-hour summary. Uses the selected camera; table filters apply below.">Vehicle activity · Last 24 hours
+                <summary id="stats-heading" title="Show or hide the 24-hour summary. Uses the monitored cameras; table filters apply below.">Vehicle activity · Last 24 hours
                 <span class="activity-totals">{count_badges}{count_help}</span></summary>
                 <div id="register-stats-content">{activity}</div></details>'''
         mode_note = ('<p class="view-description">Search past vehicle passages. Results stay fixed until you search again. <a href="/">Return to Live</a></p>' if searching else '')
-        return register_page(request, "Search" if searching else "Live", ('' if searching else REGISTER_CONTROL + stats) + mode_note + toolbar +
+        monitoring_status = '' if searching else f'<p id="monitoring-status" class="monitoring-status" role="status">Monitoring: {escape(selection_label(filters.camera, cameras))}</p>'
+        return register_page(request, "Search" if searching else "Live", ('' if searching else monitoring_status + REGISTER_CONTROL + stats) + mode_note + toolbar +
                              '<p id="search-status" role="status"></p><div class="export-progress"><p id="export-status" role="status"></p><button type="button" data-cancel-export hidden>Cancel export</button><progress id="export-progress" aria-label="Export preparation or download progress" hidden></progress></div>' +
                              f'<div id="register-results">{render_results(filters, page)}</div>',
                              header_extra=clock_header(filters.zone) + register_sign_out_form(request))

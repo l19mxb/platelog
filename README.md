@@ -49,6 +49,10 @@ Photo retention is independent and defaults to **90 days**. Archives have **no a
 
 Recovery sets include the main database, quarterly archives, retained photos, protected configuration/certificates/secrets and matching offline installation files. IT must register the approved package and Python installer first. Restore into a fresh target starts in **Recovery hold**, with camera intake and automated actions paused. These sensitive ZIPs are not diagnostic downloads. [Backup and rebuild guide](docs/BACKUP-RESTORE.md).
 
+## Cameras to monitor
+
+On **Live → Monitor cameras**, select one camera, several cameras or **All cameras**. The visible **Monitoring:** label identifies the selected coverage. Rows, counters, the graph and browser sounds follow the selection, which is remembered by that browser. New cameras appear automatically; **All cameras** includes them automatically. Every camera continues recording, and saved alarm rules and scheduled jobs operate independently. [Operator guide](docs/CAMERA-MONITORING.md).
+
 ## PowerShell GUI test sender
 
 Open **Admin → Axis cameras → Tester (built in) → Download Tester**. Extract the ZIP and double-click **Start-AxisSender.cmd**. The PlateLog server and Tester credentials are already configured. It requires **Windows PowerShell 5.1**, with **no Administrator access or Python installation**.

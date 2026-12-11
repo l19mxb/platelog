@@ -68,6 +68,10 @@ Expect **ready** in **pilot** mode. Open `/admin`, select **Access & security**,
     -ExpectedSha256 '<approved certificate SHA-256>'
 ```
 
+## Hand over an operator desk
+
+Open **Live → Monitor cameras** and select this desk's cameras. Confirm the **Monitoring:** label. The browser remembers its selection; **All cameras** automatically includes future cameras. This filters live rows, counters, graph and browser sounds while recording and server-side rules continue for all configured cameras. [Operator guide](docs/CAMERA-MONITORING.md).
+
 ## Connect one camera
 
 1. Allow **TCP 8766** from the approved camera IP. Use `Start-PlateLog.ps1 -EnableCamera` in the supervisor startup command and restart PlateLog.
