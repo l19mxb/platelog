@@ -1,0 +1,88 @@
+{
+  "result": "Passed",
+  "checked_utc": "2026-12-11T00:32:51.370629+00:00",
+  "application_commit": "7e8044b74cbccfe9491c64efa774dd423f2ccf13",
+  "tested_archive_sha256": "18405550a19cf3ac40efe4ffa5eb40111f6ec6ea4c3776bed05abd959db389a6",
+  "tested_archive_bytes": 18231927,
+  "manifest_entries": 185,
+  "packaged_windows_tests": 414,
+  "packaged_windows_test_seconds": 274.826,
+  "runtime": {
+    "operating_system": "Windows Server 2025",
+    "python": "3.15.2",
+    "sqlite": "3.53.4",
+    "runtime_and_dependencies_changed": false
+  },
+  "local_validation": {
+    "full_suite_tests": 414,
+    "full_suite_seconds": 257.837
+  },
+  "changes": [
+    "Administrator-registered UNC root and dedicated remote storage SID",
+    "Exact private destination ACLs without granting remote identities local staging/restore access",
+    "Remote binding cleared on restore; operating-system SMB credentials remain outside application recovery"
+  ],
+  "actual_local_service_nightly_backup": {
+    "result": "Passed",
+    "identity": "Local Service",
+    "automatic_due_worker": true,
+    "manual_backup_queued": false,
+    "site_timezone": "Australia/Sydney",
+    "schedule": {
+      "enabled_on_test_pilot": true,
+      "run_time": "03:00",
+      "keep_count": 7,
+      "fresh_install_default_enabled": false
+    },
+    "passages": 78225,
+    "retained_photos": 78222,
+    "quarter_files": 0,
+    "source_bytes": 24068607322,
+    "source_files": 78233,
+    "backup_bytes": 24087814012,
+    "engine_and_host_checksums_match": true,
+    "photo_bytes": 23799507487,
+    "manifest_members": 78233,
+    "snapshot_to_publication_seconds": 1481.0,
+    "engine_verified_every_member": true,
+    "independent_host_whole_zip_sha256": "Passed",
+    "independent_manifest_member_metadata": "Passed",
+    "independent_third_full_photo_content_read": false,
+    "job_lock_released": true,
+    "retention_and_staging_finished": true,
+    "no_partial_zip": true,
+    "same_day_no_repeat": true,
+    "same_day_no_repeat_observation_seconds": 69.369041,
+    "original_data_configuration_and_rowids_preserved": true,
+    "guest_default_routes": 0,
+    "original_native_task_healthy": true,
+    "temporary_configuration_task_removed": true
+  },
+  "targeted_storage_acceptance": {
+    "off_vm_destination": true,
+    "private_ntfs_acl": "Passed",
+    "private_share_acl": "Passed",
+    "dedicated_nonadministrator_account": true,
+    "smb_encryption_and_signing_required": true,
+    "host_bitlocker": "On",
+    "local_service_write_read_remove": "Passed",
+    "unapproved_service_identity_denied": true,
+    "physical_lan_smb_block_including_ipv6": "Passed",
+    "general_unchanged_firewall_inventory_claim": false
+  },
+  "earlier_fresh_offline_restore": {
+    "receipt": "windows-server-full-backups-2026-12-11.json",
+    "application_commit": "9c9109ee6468fe3ad17ef468d51e6efb3bd97186",
+    "packaged_tests": 403,
+    "new_414_test_fresh_vm_restore_performed": false
+  },
+  "limitations": [
+    "Functional acceptance, not a new SOC 2 assessment, production approval, runtime patch or capacity benchmark",
+    "Actual full-size backup contained no quarterly files; earlier synthetic backup/restore separately covered three quarters",
+    "First off-VM run retained one completed copy; seven full-size-copy pruning was not exercised",
+    "Only targeted SMB storage controls were accepted; a separate firewall-inventory difference remains unexplained",
+    "ZIPs remain plaintext sensitive recovery sets; tested host used BitLocker and private ACLs",
+    "Operating-system SMB mappings/credentials, DNS/firewall and startup supervision must be re-established by IT after recovery",
+    "No personal data, site paths, account SIDs, credentials, backup contents or real-data screenshots are published"
+  ]
+}

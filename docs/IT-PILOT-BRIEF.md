@@ -2,7 +2,7 @@
 
 [System architecture diagram](ARCHITECTURE.md) · [IT commands](../IT-COMMANDS.md)
 
-**Updated 10 December 2026. Decision requested:** approve a time-limited, offline Windows Server pilot with one Axis camera and up to ten staff browsers.
+**Updated 11 December 2026. Decision requested:** approve a time-limited, offline Windows Server pilot with one Axis camera and up to ten staff browsers.
 
 PlateLog receives camera events, displays a live vehicle log, checks an imported registration list, and exports Excel and daily CSV reports. The application is readable Python/PowerShell source; third-party wheels include compiled dependencies.
 
@@ -49,7 +49,8 @@ Click a registration or photo to see **Vehicle history**: the latest 100 matchin
 
 | Check | Result and boundary |
 | --- | --- |
-| Offline Windows Server package | **403 packaged tests passed**, revision 9c9109ee. Local Service scheduled backup and fresh offline restore checked data, archives, photos, protected configuration, media, HTTPS, exports and native restart. [Receipt](validation/windows-server-full-backups-2026-12-11.json). Existing demo data/settings preserved; full-backup schedule remains Off. |
+| Offline Windows Server package | **414 packaged tests passed**, revision `7e8044b7`. Actual Local Service nightly backup to protected off-VM SMB storage checked the complete recovery set, independent SHA-256/manifest verification, cleanup and same-day no-repeat. [Receipt](validation/windows-server-smb-backups-2026-12-11.json). |
+| Earlier fresh offline restore | Revision `9c9109ee`: **403 packaged tests**, actual fresh-VM restore, held HTTPS/export/native-restart checks. [Original scope and receipt](validation/windows-server-full-backups-2026-12-11.json). No new 414-test fresh-VM restore is claimed. |
 | Prior compact-controls package | **247 packaged tests passed**, revision `b037d65`, including compact controls, five 24-hour passage counters and separate export. [Receipt](validation/windows-server-compact-controls-2026-12-07.json) |
 | Internal security review | **53 synthetic assertions passed** on 3 December; open site/runtime gates remain. [Receipt](validation/windows-server-security-review-2026-12-03.json) |
 | Ten monitoring desks | **0.37 s** median live-row response. |

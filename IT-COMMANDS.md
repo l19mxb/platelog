@@ -2,7 +2,7 @@
 
 Tested on **Windows Server 2025** with **CPython 3.15.2 x64** and **SQLite 3.53.4**.
 
-**Current functional validation:** revision 9c9109ee passed 403 packaged Windows tests, a real Local Service scheduled backup and fresh offline restore with held HTTPS/restart checks. [Receipt](docs/validation/windows-server-full-backups-2026-12-11.json). Full-backup scheduling defaults Off; configure and test the destination before enabling it. Earlier benchmark/security results retain their stated scope.
+**Current functional validation:** revision `7e8044b7` passed 414 packaged Windows tests and an actual Local Service nightly backup to protected off-VM SMB storage, with independent file/manifest verification. [Receipt](docs/validation/windows-server-smb-backups-2026-12-11.json). Fresh installs still default Off. The [earlier 403-test fresh offline restore](docs/validation/windows-server-full-backups-2026-12-11.json), benchmarks and security results retain their stated scope.
 
 **Meeting/approval:** [Pilot brief](docs/IT-PILOT-BRIEF.md) · [System architecture](docs/ARCHITECTURE.md). **Starting VM:** 4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data storage, SSD-backed, 1 Gbps LAN. [Sizing assumptions and measured ten-desk performance](docs/PERFORMANCE.md).
 
