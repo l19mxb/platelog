@@ -157,14 +157,33 @@ test('an oversized saved camera string never broadens the selection', async () =
     assert.equal(e.camera.value,'~none');
     assert.match(e.storageNote.textContent,/Choose cameras again/);
 });
-test('clearing other form filters resynchronizes checkboxes without changing monitoring', async () => {
-    const e=await setup({value:'entry',search:'?camera=entry'});
-    e.option('entry').checked=false; e.option('exit').checked=true; // Native form.reset resets checkbox defaults.
-    e.monitor.sync();
-    assert.equal(e.camera.value,'entry');
-    assert.equal(e.option('entry').checked,true);
-    assert.equal(e.option('exit').checked,false);
-    assert.equal(e.changes.length,0);
+test('clearing filters resets selected or no cameras to All and remembers that choice', async () => {
+    for (const value of ['entry','~none']) {
+        const e=await setup({value,search:'?camera='+value});
+        e.option('entry').checked=false; e.option('exit').checked=true; // Native form.reset resets checkbox defaults.
+        e.monitor.reset();
+        assert.equal(e.camera.value,'');
+        assert.equal(e.all.checked,true);
+        assert(e.options.querySelectorAll('input').every(input => input.checked));
+        assert.deepEqual(e.changes,['']);
+        assert.deepEqual(JSON.parse(e.storage.get(key)),{version:1,mode:'all',ids:[]});
+        assert.equal(e.camera.dataset.monitoringReady,'false');
+        assert.equal(e.results.hidden,true);
+        assert.equal(e.activity.hidden,true);
+        e.apply(value); // A response from before Clear filters cannot restore that scope.
+        assert.equal(e.ready,0);
+        e.monitor.applied('','results');
+        assert.equal(e.results.hidden,true);
+        e.monitor.applied('','stats');
+        assert.equal(e.ready,1);
+        assert.equal(e.status.textContent,'Monitoring: All cameras');
+        assert.equal(e.results.hidden,false);
+        assert.equal(e.activity.hidden,false);
+        const refreshed=await setup({saved:JSON.parse(e.storage.get(key))});
+        assert.equal(refreshed.camera.value,'');
+        assert.equal(refreshed.all.checked,true);
+        assert.equal(refreshed.status.textContent,'Monitoring: All cameras');
+    }
 });
 (async () => {
     for (const [name, fn] of tests) { await fn(); console.log('PASS ' + name); }

@@ -6,6 +6,8 @@ The **Monitoring:** label shows the current selection. Live rows, 24-hour counte
 
 The browser remembers the selection on this PlateLog address. Other desks keep their own choices. Clearing browser storage resets this preference. Ordinary sound mute controls remain separate; blacklist sound is still controlled by Admin.
 
+**Clear filters** resets plate, site registration and camera monitoring to **All cameras**, and the browser remembers that choice.
+
 New cameras appear automatically after they are configured in **Admin → Axis cameras**. **All cameras** includes additions automatically. With a selected group, new cameras appear unticked. If no cameras are selected, Live shows **Monitoring: No cameras** and no vehicle sounds play.
 
 Camera monitoring is a display preference, not an access restriction. Every enabled camera continues recording. Saved VAPIX/SMTP rules, scheduled reports, archives and backups continue independently. Use **Search** when investigating historical reads from other cameras.

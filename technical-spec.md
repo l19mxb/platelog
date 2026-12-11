@@ -22,6 +22,8 @@ Live offers **Monitor cameras** with All, one camera, multiple cameras or No cam
 
 The browser stores its choice in local storage for this origin. Explicit camera URLs override it; Search keeps its independent camera filter. A configured-camera catalogue refreshes every 30 seconds while visible, including cameras before their first read. All mode includes additions automatically; selected mode leaves new cameras unticked and retains unavailable selected IDs. Invalid saved preferences show No cameras and ask for a new choice. This is a presentation preference, not an authorisation boundary; intake, server alarm rules, scheduled reports and recovery backups are unchanged. [Operator guide](docs/CAMERA-MONITORING.md).
 
+On Live, **Clear filters** resets plate, site registration and camera monitoring to **All cameras** and saves that browser preference.
+
 ## Implemented Timed search
 
 Search has an open **Timed search** panel with its **Search** button and **Reset search** link together. Its default is **Last 10 minutes**, with an editable amount and minutes/hours/days. Presets span 15 minutes, 1/6/24 hours and 7/30 days; arbitrary relative ranges accept 1–3650 minutes/hours/days. **All retained data** remains an explicit option. Relative days are rolling 24-hour periods. Today and Yesterday use site-local calendar boundaries, including 23/25-hour daylight-saving days.

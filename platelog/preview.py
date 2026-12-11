@@ -767,24 +767,22 @@ if (form) {
         filter(true);
     });
     form.querySelector('[data-clear-search]').addEventListener('click', event => {
-        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
-        const monitoringCamera = camera.value;
         form.reset();
         plate.value = '';
-        camera.value = liveMode ? monitoringCamera : '';
+        camera.value = '';
         registration.value = '';
         form.elements.start.value = '';
         form.elements.end.value = '';
         period.value = liveMode ? 'all' : 'relative';
         form.elements.duration.value = '10';
         form.elements.unit.value = 'minutes';
-        monitor?.sync();
         customVisited = false;
         snapshot.value = '';
         syncTimeInputs();
-        filter(true);
-        updateStats();
+        if (monitor) monitor.reset();
+        else { filter(true); updateStats(); }
         plate.focus();
     });
     if (liveMode) monitor = window.createPlateLogMonitoring({
@@ -2651,7 +2649,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         registration_options = "".join(f'<option value="{key}"{" selected" if filters.registration == key else ""}>{label}</option>'
                                        for key, label in (("", "All vehicles"), *STATUS_LABELS.items()))
         time_controls = time_range_controls(filters) if searching else '''<input type="hidden" name="range" value="all"><input type="hidden" name="start" value=""><input type="hidden" name="end" value=""><input type="hidden" name="duration" value="10"><input type="hidden" name="unit" value="minutes"><input type="hidden" name="as_of" value="" disabled>'''
-        live_actions = '' if searching else '<button type="submit">Filter</button><a href="/" data-clear-search>Clear filters</a>'
+        live_actions = '' if searching else '<button type="submit">Filter</button><a href="/?camera=" data-clear-search>Clear filters</a>'
         mode_control = '<input type="hidden" name="view" value="search">' if searching else ''
         camera_control = ('<label>Camera <select name="camera">' + ''.join(options) + '</select></label>' if searching else
             monitoring_controls(filters.camera, cameras, help_tip('monitoring-cameras', 'Camera monitoring',

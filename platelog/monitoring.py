@@ -126,6 +126,7 @@ window.createPlateLogMonitoring = function ({ root, camera, status, results, act
         camera.value = encode(); save(); begin(); renderOptions();
         camera.dispatchEvent(new Event('change', { bubbles:true }));
     }
+    function reset() { selected = null; change(); }
     function applied(value, part) {
         if (value !== camera.value) return;
         if (part === 'results') resultsReady = true;
@@ -181,6 +182,6 @@ window.createPlateLogMonitoring = function ({ root, camera, status, results, act
     }
     window.setInterval(refreshCatalog, 30000);
     document.addEventListener('visibilitychange', refreshCatalog);
-    return { applied, failed, pending:() => pending, refreshCatalog, sync:renderOptions };
+    return { applied, failed, pending:() => pending, refreshCatalog, reset };
 };
 """
