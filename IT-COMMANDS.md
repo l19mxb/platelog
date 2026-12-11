@@ -2,7 +2,7 @@
 
 Tested on **Windows Server 2025** with **CPython 3.15.2 x64** and **SQLite 3.53.4**.
 
-**Current functional validation:** revision `57b77aee` passed 424 packaged Windows tests and actual VM camera-monitoring checks over trusted HTTPS. [Receipt](docs/validation/windows-server-camera-monitoring-2026-12-12.json). The [nightly off-VM backup](docs/validation/windows-server-smb-backups-2026-12-11.json) and [earlier fresh offline restore](docs/validation/windows-server-full-backups-2026-12-11.json) retain their original scope. Fresh installs default full backups Off until configured; earlier benchmarks and security results are unchanged.
+**Current functional validation:** revision `9a451dff` passed 424 packaged Windows tests and actual VM Clear filters checks over trusted HTTPS. [Receipt](docs/validation/windows-server-clear-filters-2026-12-12.json). Earlier [camera monitoring](docs/validation/windows-server-camera-monitoring-2026-12-12.json), [nightly backup](docs/validation/windows-server-smb-backups-2026-12-11.json), [fresh offline restore](docs/validation/windows-server-full-backups-2026-12-11.json), benchmarks and security results retain their original scope. Fresh installs default full backups Off until configured.
 
 **Meeting/approval:** [Pilot brief](docs/IT-PILOT-BRIEF.md) · [System architecture](docs/ARCHITECTURE.md). **Starting VM:** 4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data storage, SSD-backed, 1 Gbps LAN. [Sizing assumptions and measured ten-desk performance](docs/PERFORMANCE.md).
 

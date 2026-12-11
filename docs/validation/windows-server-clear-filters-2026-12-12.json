@@ -1,0 +1,43 @@
+{
+  "result": "Passed",
+  "application_commit": "9a451dffb4183f08da0fb818b059b58ced2321ba",
+  "tested_zip_sha256": "06df82cfea0451464febe01091e3294925a59828401331bce466b11b7dd1b078",
+  "tested_zip_bytes": 18388903,
+  "guest": "Windows Server 2025 Standard Evaluation",
+  "python": "3.15.2",
+  "sqlite": "3.53.4",
+  "packaged_windows_tests": 424,
+  "skipped": 0,
+  "focused_local_checks": {
+    "monitoring_node_cases": 11,
+    "audio_node_cases": 29,
+    "camera_scope_asgi_tests": 10,
+    "live_search_asgi_tests": 4,
+    "rendered_interactions": 8,
+    "viewports": [
+      "1280x900",
+      "480x900"
+    ]
+  },
+  "verified": [
+    "Live Clear filters resets plate, site status and camera monitoring to All cameras",
+    "Rows, counters, checkbox state and Monitoring label agree",
+    "All camera preference survives refresh and opening bare Live",
+    "No cameras also resets to All",
+    "Modified/native Clear filters navigation explicitly requests All",
+    "Selection applies through the existing fresh audio baseline",
+    "Timed Search keeps its existing reset behavior",
+    "Actual updated VM checked over normal trusted HTTPS"
+  ],
+  "deployment": {
+    "source_only": true,
+    "all_original_rows_rowids_and_schema_preserved": true,
+    "protected_configuration_tables_unchanged": 9,
+    "runtime_tls_credentials_schedules_and_backup_binding_preserved": true,
+    "recovery_package_updated_to_match": true,
+    "guest_default_routes": 0,
+    "real_camera_relay_or_email_actions": 0,
+    "tester_started": false
+  },
+  "scope": "Functional correction. No new SOC 2 assessment, capacity benchmark or fresh full-size backup restore. Earlier validation retains its original scope."
+}
