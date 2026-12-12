@@ -1,0 +1,43 @@
+{
+  "result": "Passed",
+  "application_commit": "0914c1d94d9d2f074b708e7d57a302d465a2a83b",
+  "tested_zip_sha256": "7df6642af1943b76580d13ad6f8d2567c63f2cb6a0048ee21ee4cfb64c649138",
+  "tested_zip_bytes": 18393290,
+  "guest": "Windows Server 2025 Standard Evaluation",
+  "python": "3.15.2",
+  "sqlite": "3.53.4",
+  "packaged_windows_tests": 432,
+  "skipped": 0,
+  "full_suite_environment": "Native Windows Server VM",
+  "focused_local_checks": {
+    "blacklisted_filter_regressions": 8,
+    "existing_registration_tests": 6,
+    "monitoring_node_cases": 11,
+    "rendered_interactions": 9,
+    "viewports": [
+      "1280x900",
+      "480x900"
+    ]
+  },
+  "verified": [
+    "Blacklisted is available in the Site registration dropdown in Live and Search",
+    "Current enabled blacklist matches Site Registered, Offboarded User and Site Unregistered vehicles",
+    "Site status and original at-read classifications remain unchanged",
+    "Camera selection, plate text, time bounds and pagination compose with Blacklisted",
+    "Search and Excel apply Blacklisted to retained live and archived passages",
+    "Excel scope identifies Blacklisted and exports only matching passages",
+    "Latest effective OCR and enabled blacklist entries determine matching; disabled and removed entries do not match",
+    "An enabled blacklist match retains existing priority over Ignore",
+    "Actual updated VM checked over normal trusted HTTPS without certificate bypass"
+  ],
+  "deployment": {
+    "source_only": true,
+    "all_original_rows_rowids_and_schema_preserved": true,
+    "protected_configuration_tables_unchanged": 9,
+    "runtime_tls_credentials_schedules_and_backup_binding_preserved": true,
+    "recovery_package_updated_to_match": true,
+    "guest_default_routes": 0,
+    "real_camera_relay_or_email_actions": 0
+  },
+  "scope": "Functional filter correction. Full packaged suite ran in native Windows; local checks were focused. No new SOC 2 assessment, capacity benchmark or fresh full-size backup restore. Earlier evidence retains its original scope."
+}
