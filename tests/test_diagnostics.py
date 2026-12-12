@@ -17,6 +17,7 @@ from zipfile import ZipFile
 
 from platelog import diagnostics
 from platelog.credentials import password_verifier
+from platelog import post_accounts
 from platelog.store import Store
 from platelog.preview import make_preview, set_admin_password
 
@@ -141,6 +142,49 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(len(full["admin_activity.jsonl"].splitlines()), 2)
         self.assertNotIn(b"CANARY", b"".join(full.values()))
         self.assertNotIn(b"PRIVATE_LOCATION", b"".join(full.values()))
+
+    def test_post_account_summary_and_periods_exclude_identity_and_credentials(self):
+        with closing(self.store.connect()) as db, db:
+            post_accounts.initialize_schema(db)
+        account = post_accounts.create_account(self.store, "CANARY Private Gate", "CANARY_PRIVATE_PASSWORD_3928")
+        other = post_accounts.create_account(self.store, "CANARY Disabled Post", "ANOTHER_PRIVATE_PASSWORD_3928")
+        post_accounts.set_enabled(self.store, other["id"], other["revision"], False)
+        for action, at in (("sign_in", NOW - 5 * DAY), ("export", NOW - 1000)):
+            with patch("platelog.post_accounts.time.time_ns", return_value=at * 1_000_000):
+                post_accounts.record_activity(self.store, account, action, "success", "192.0.2.73")
+        with closing(self.store.connect()) as db:
+            private = db.execute("SELECT id,username_key,username,verifier,revision FROM post_accounts").fetchall()
+        recent = files(diagnostics.build_support_bundle(self.data, "1", now_ms=NOW))
+        full = files(diagnostics.build_support_bundle(self.data, "all", now_ms=NOW))
+        self.assertEqual(len(recent["account_activity.jsonl"].splitlines()), 1)
+        self.assertEqual(len(full["account_activity.jsonl"].splitlines()), 2)
+        config = json.loads(full["configuration.json"])
+        self.assertEqual(config["post_accounts"], {"named_mode": True, "enabled": 1, "disabled": 1})
+        self.assertEqual(json.loads(full["health.json"])["counts"]["post_accounts"], 2)
+        activity = [json.loads(line) for line in full["account_activity.jsonl"].splitlines()]
+        self.assertEqual([row["action"] for row in activity], ["export", "sign_in"])
+        self.assertTrue(all(set(row) == {"at_ms", "action", "outcome"} for row in activity))
+        combined = b"\n".join(full.values())
+        for value in ("192.0.2.73", "CANARY_PRIVATE_PASSWORD_3928", "ANOTHER_PRIVATE_PASSWORD_3928",
+                      *(str(value) for row in private for value in row)):
+            with self.subTest(private_value=value):
+                self.assertNotIn(value.encode(), combined)
+
+    def test_post_account_activity_is_bounded_and_allowlisted_even_for_damaged_rows(self):
+        with closing(self.store.connect()) as db, db:
+            post_accounts.initialize_schema(db)
+            db.execute("PRAGMA ignore_check_constraints=ON")
+            db.executemany("INSERT INTO account_activity(at_ms,account_name,action,outcome,client_ip) VALUES (?,?,?,?,?)",
+                           ((NOW - index, "CANARY_NAME", "CANARY_BAD_ACTION" if index == 0 else "search",
+                             "CANARY_BAD_OUTCOME" if index == 0 else "success", "192.0.2.74") for index in range(4)))
+        with patch.object(diagnostics, "MAX_ACTIVITY", 2):
+            archive = files(diagnostics.build_support_bundle(self.data, "all", now_ms=NOW))
+        rows = [json.loads(line) for line in archive["account_activity.jsonl"].splitlines()]
+        self.assertEqual(rows, [{"at_ms": NOW, "action": "unknown", "outcome": "unknown"},
+                                {"at_ms": NOW - 1, "action": "search", "outcome": "success"}])
+        self.assertTrue(json.loads(archive["health.json"])["activity_limited"])
+        self.assertNotIn(b"CANARY", b"\n".join(archive.values()))
+        self.assertNotIn(b"192.0.2.74", b"\n".join(archive.values()))
 
     def test_missing_and_corrupt_database_still_produce_a_support_bundle(self):
         absent = self.data / "missing-install"

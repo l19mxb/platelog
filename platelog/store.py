@@ -24,7 +24,7 @@ from .directory import (SCHEMA as DIRECTORY_SCHEMA, STATUS_LABELS, REGISTRATION_
                         REGISTRATION_FILTER_ERROR, RegistrationChanged,
                         changes as directory_changes, details as directory_details, status_sql)
 from .tester import TESTER_CAMERA, tester_credentials
-from . import archives
+from . import archives, post_accounts
 
 TRACK_WINDOW_MS = 60_000
 DEFAULT_RETENTION = {"enabled": True, "passage_days": 360, "photo_days": 90}
@@ -318,6 +318,7 @@ class Store:
             db.execute("""CREATE INDEX IF NOT EXISTS passage_site_history
                           ON passages(history_plate_key,site_status_at_read,first_ms)""")
             archives.init_schema(db)
+            post_accounts.initialize_schema(db)
             if db.execute("PRAGMA foreign_key_check").fetchone():
                 raise sqlite3.IntegrityError("Foreign key validation failed during schema migration.")
 
@@ -363,7 +364,10 @@ class Store:
             saved = db.execute("SELECT value FROM settings WHERE name='register_access'").fetchone()
             current = json.loads(saved[0]) if saved else DEFAULT_REGISTER_ACCESS
             verifier = verifier or current["verifier"]
-            if required and not verifier:
+            named = db.execute("SELECT count(*) FROM post_accounts").fetchone()[0]
+            if required and named and not db.execute("SELECT 1 FROM post_accounts WHERE enabled=1 LIMIT 1").fetchone():
+                raise ValueError("Enable a post account before requiring sign-in.")
+            if required and not named and not verifier:
                 raise ValueError("Set a staff password before requiring sign-in.")
             if saved and (required, verifier) == (current["required"], current["verifier"]) and "staff_admin" not in current:
                 return

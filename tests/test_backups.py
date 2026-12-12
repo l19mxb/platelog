@@ -15,7 +15,7 @@ from unittest.mock import patch
 from zipfile import ZipFile
 from zoneinfo import ZoneInfo
 
-from platelog import archives, backups, recovery
+from platelog import archives, backups, recovery, post_accounts
 from platelog.axis import parse_event
 from platelog.simulator import payload
 from platelog.store import Store
@@ -106,6 +106,13 @@ class BackupTests(unittest.TestCase):
         return result
 
     def test_complete_roundtrip_preserves_hot_archives_photos_pairing_assets_and_rows(self):
+        with closing(self.store.connect()) as db, db:
+            post_accounts.initialize_schema(db)
+        account = post_accounts.create_account(self.store, "Synthetic Shared Post", "Synthetic recovery account password!")
+        post_accounts.record_activity(self.store, account, "sign_in", "success", "192.0.2.75")
+        with closing(self.store.connect()) as db:
+            account_rows = db.execute("SELECT * FROM post_accounts ORDER BY id").fetchall()
+            activity_rows = db.execute("SELECT * FROM account_activity ORDER BY id").fetchall()
         self.event(200)
         self.event(100)
         self.event()
@@ -122,6 +129,8 @@ class BackupTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT count(*) FROM passages').fetchone()[0], 1)
             self.assertEqual(db.execute('SELECT count(*) FROM archive_passages').fetchone()[0], 2)
             self.assertEqual(db.execute('PRAGMA quick_check').fetchone()[0], 'ok')
+            self.assertEqual(db.execute("SELECT * FROM post_accounts ORDER BY id").fetchall(), [tuple(row) for row in account_rows])
+            self.assertEqual(db.execute("SELECT * FROM account_activity ORDER BY id").fetchall(), [tuple(row) for row in activity_rows])
         self.assertEqual((restored / 'data/tester-credentials.json').read_bytes(),
                          (self.store.database.parent / 'tester-credentials.json').read_bytes())
         self.assertTrue(result['last_success']['sha256'])

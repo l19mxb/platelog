@@ -13,7 +13,8 @@ SECTIONS = {
     "archives": ("Archives", "Keep recent passages live and preserve older passages in quarterly archives."),
     "backups": ("Backups", "Schedule verified full recovery backups to protected storage."),
     "retention": ("Data & retention", "Manage stored passages, photos and automatic cleanup."),
-    "access": ("Access & security", "Control staff sign-in and the administrator password."),
+    "access": ("Access & security", "Control sign-in requirements and the administrator password."),
+    "post-accounts": ("Post accounts", "Manage operator logins for Main Gate, Reception and other posts."),
     "system": ("System", "Manage display time, listener ports and service operation."),
     "diagnostics": ("Diagnostics", "Download a support bundle for offline troubleshooting."),
 }

@@ -41,6 +41,10 @@ EVENTS = {"service.launch", "service.ready", "service.stopped", "service.failed"
 OUTCOMES = {"accepted", "partial", "failed", "unconfirmed", "logged", "held", "pending", "dispatching",
             "registered", "unregistered", "offboarded", "ignored", "off", "written", "exists", "error", "success",
             "queued", "running", "verifying", "never", "passed"}
+# Independent redaction allowlists keep this file usable as a standalone,
+# standard-library-only exporter when the installed application cannot import.
+ACCOUNT_ACTIONS = {"sign_in", "sign_out", "search", "export"}
+ACCOUNT_OUTCOMES = {"success", "failed", "denied", "cancelled", "requested"}
 ENUM_FIELDS = {"outcome": OUTCOMES, "channel": {"vapix", "smtp", "both"},
                "security": {"none", "starttls", "tls"}, "mode": {"preview", "pilot", "simulation"},
                "route": {"admin", "camera", "photo", "excel", "plate_log", "health", "other"},
@@ -328,7 +332,8 @@ def _activity_code(text: str) -> str:
                          ("Administrator password", "admin.password_changed"), ("Manual purge", "retention.manual"),
                          ("Retention", "retention.cleanup"), ("Archive", "archive.job"), ("Alarm rule", "alarms.settings_changed"),
                          ("SMTP", "smtp.settings_changed"), ("Diagnostic", "diagnostics.download"),
-                         ("Full backup", "backup.job"), ("Backup", "backup.settings_changed")):
+                         ("Full backup", "backup.job"), ("Backup", "backup.settings_changed"),
+                         ("Post account ", "post_account.settings_changed")):
         if text.startswith(prefix):
             return code
     return "admin.activity"
@@ -337,7 +342,7 @@ def _activity_code(text: str) -> str:
 def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict[str, list]]:
     database = directory / "platelog.sqlite3"
     health = {"database": "missing", "counts": {}, "database_bytes": {}, "activity_limited": False}
-    config, activity = {}, {"admin_activity": [], "alarm_activity": [], "import_activity": []}
+    config, activity = {}, {"admin_activity": [], "alarm_activity": [], "import_activity": [], "account_activity": []}
     for suffix, label in (("", "main"), ("-wal", "wal"), ("-shm", "shm")):
         try:
             health["database_bytes"][label] = Path(str(database) + suffix).stat().st_size
@@ -355,11 +360,16 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
             names = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
             health["database"] = "readable"
             for table in ("passages", "packets", "images", "registered_plates", "blacklisted_plates", "ignored_plates", "vehicle_directory",
-                          "archive_files", "archive_passages", "archive_packets", "archive_images"):
+                          "archive_files", "archive_passages", "archive_packets", "archive_images",
+                          "post_accounts", "account_activity"):
                 if table in names:
                     health["counts"][table] = db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
             if "vehicle_directory" in names:
                 health["counts"]["offboarded_plates"] = db.execute("SELECT count(*) FROM vehicle_directory WHERE status='offboarded'").fetchone()[0]
+            if "post_accounts" in names:
+                enabled = db.execute("SELECT count(*) FROM post_accounts WHERE enabled=1").fetchone()[0]
+                total = health["counts"]["post_accounts"]
+                config["post_accounts"] = {"named_mode": total > 0, "enabled": enabled, "disabled": total - enabled}
             if "packets" in names:
                 last = db.execute("SELECT received_ms,capture_ms FROM packets ORDER BY rowid DESC LIMIT 1").fetchone()
                 if last:
@@ -493,6 +503,16 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
                 health["activity_limited"] |= len(rows) > MAX_ACTIVITY
                 activity["import_activity"] = [{"at_ms": row["at_ms"], "kind": row["kind"] if row["kind"] in {"manual", "scheduled"} else "unknown",
                     "mode": row["mode"] if row["mode"] in {"add", "replace"} else "unknown", "failed": bool(row["failed"])} for row in rows[:MAX_ACTIVITY]]
+            if "account_activity" in names:
+                # Never select account IDs, usernames, source addresses, session
+                # revisions or credential verifiers into a support bundle.
+                rows = db.execute("SELECT at_ms,action,outcome FROM account_activity WHERE at_ms>=? ORDER BY at_ms DESC,id DESC LIMIT ?",
+                                  (lower, MAX_ACTIVITY + 1)).fetchall()
+                health["activity_limited"] |= len(rows) > MAX_ACTIVITY
+                activity["account_activity"] = [{"at_ms": row["at_ms"],
+                    "action": row["action"] if row["action"] in ACCOUNT_ACTIONS else "unknown",
+                    "outcome": row["outcome"] if row["outcome"] in ACCOUNT_OUTCOMES else "unknown"}
+                    for row in rows[:MAX_ACTIVITY]]
     except sqlite3.Error as exc:
         health["database"] = "error"
         health["database_error"] = exception_details(exc)
@@ -545,7 +565,7 @@ def build_support_bundle(directory: Path, days: str = "1", *, now_ms: int | None
         "events.jsonl contains structured operational events, error types/numbers and app stack locations.\n"
         "Exception messages, source lines, local variables, requests, vehicle data, credentials, addresses and paths are excluded.\n"
         "Camera identifiers are opaque references. The identifier key is not included.\n"
-        "Activity files contain redacted retained Admin, alarm and import outcomes. They do not contain original free text.\n"
+        "Activity files contain redacted retained Admin, alarm, import and post-account outcomes. They do not contain original free text or account identities.\n"
         "New detailed logs begin with this version; earlier faults cannot be reconstructed. All means available retained history, not unlimited history.\n"
         "Check health.json for truncated/unreadable input, clock anomalies and logging failures. Database counters and configuration are current snapshots.\n"
         "A working bundle does not prove camera, SMTP, relay, DNS, firewall or certificate trust is configured correctly.\n"

@@ -64,6 +64,8 @@ from .directory import STATUS_LABELS, REGISTRATION_FILTER_LABELS, REGISTRATION_F
 from .export_media import export_thumbnail, prepare_photos, PhotoPreparationCancelled
 from .export_bundle import build_export, ExportLimitError
 from .vehicle_history_ui import CSS as VEHICLE_HISTORY_CSS, render_history
+from . import post_accounts
+from .post_accounts_ui import CSS as POST_ACCOUNTS_CSS, panel as post_accounts_panel
 
 CSS = """
 :root { font: 16px/1.5 system-ui, sans-serif; color: #172638; background: #f4f7fa; }
@@ -380,6 +382,12 @@ main:has(#show-colour:not(:checked)) [data-column="colour"] { display: none; }
     border-radius: 7px; background: #fff5f4; color: #8b211b; overflow-wrap: anywhere; }
 .signin-card .recovery-hold { margin: 20px 0 0; padding: 12px; font-size: .875rem; }
 .signin-card h3 { font-size: 1rem; }
+.account-menu { position: relative; margin-left: auto; align-self: center; font-size: .875rem; }
+.account-menu > summary { cursor: pointer; max-width: 14rem; overflow-wrap: anywhere; color: #194b79; }
+.account-menu form { position: absolute; top: calc(100% + 8px); right: 0; z-index: 40;
+    display: block; margin: 0; padding: 8px; min-width: 8rem; background: #fff;
+    border: 1px solid #d3dce5; border-radius: 7px; box-shadow: 0 5px 18px #17263818; }
+.account-menu button { width: 100%; font-size: .875rem; }
 @media (max-width: 420px) { .signin-card { padding: 32px 24px; } }
 """
 JS = """
@@ -1108,7 +1116,8 @@ def timestamp(value: int) -> str:
     return datetime.fromtimestamp(value / 1000, timezone.utc).isoformat(sep=" ", timespec="seconds")
 
 
-def page(title: str, content: str, *, show_admin: bool = True, header_extra: str = "", recovery_hold: bool = False) -> str:
+def page(title: str, content: str, *, show_admin: bool = True, header_extra: str = "", recovery_hold: bool = False,
+         account_menu: str = "") -> str:
     if recovery_hold:
         content = ('<section class="recovery-hold" role="alert"><strong>Recovery hold is active.</strong> '
                    'Camera intake and automated actions are held for recovery checks. IT must explicitly resume normal operation.</section>' + content)
@@ -1124,12 +1133,19 @@ def page(title: str, content: str, *, show_admin: bool = True, header_extra: str
     <body{' class="admin-page"' if tab == 'admin' else ' class="plate-log-page"' if title in {'Plate log', 'Live', 'Search'} else ''}><main><header><div class="header-top"><div><h1 class="creator-hover">PlateLog<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></h1><p>Vehicle passage log</p></div>{header_extra}</div>
     <nav class="tabs" aria-label="PlateLog"><a href="/" class="creator-hover"{register_current}>Live<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></a>
     <a href="/search"{search_current}>Search</a>
-    {admin_link}</nav></header>{content}</main></body></html>"""
+    {admin_link}{account_menu}</nav></header>{content}</main></body></html>"""
 
 
 def register_page(request: Request, title: str, content: str, *, header_extra: str = "") -> str:
+    csrf = getattr(request.state, "staff_register_csrf", None)
+    account_menu = ""
+    if csrf:
+        name = escape(getattr(request.state, "staff_account", {}).get("username", "Staff"))
+        account_menu = f'''<details class="account-menu"><summary aria-label="Account: {name}">{name}</summary>
+            <form method="post" action="/logout"><input type="hidden" name="csrf" value="{escape(csrf)}">
+            <button type="submit">Sign out</button></form></details>'''
     return page(title, content, show_admin=not getattr(request.state, "staff_register_csrf", None),
-                header_extra=header_extra, recovery_hold=getattr(request.app.state, "recovery_hold", False))
+                header_extra=header_extra, recovery_hold=getattr(request.app.state, "recovery_hold", False), account_menu=account_menu)
 
 
 def signin_page(title: str, content: str, *, heading: str = "Sign in", recovery_hold: bool = False) -> str:
@@ -1142,6 +1158,13 @@ def signin_page(title: str, content: str, *, heading: str = "Sign in", recovery_
         <body class="signin-page"><main><section class="signin-card" aria-labelledby="signin-heading">
         <h1 class="signin-brand creator-hover">PlateLog<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></h1>
         <h2 class="signin-heading" id="signin-heading">{escape(heading)}</h2>{content}</section></main></body></html>'''
+
+
+def record_post_activity(store: Store, request: Request, action: str, outcome: str) -> None:
+    account = getattr(request.state, "staff_account", {})
+    if account.get("id"):
+        post_accounts.record_activity(store, account, action, outcome,
+                                      request.client.host if request.client else "")
 
 
 def set_admin_password(store: Store, password: str) -> None:
@@ -1499,9 +1522,9 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                  recovery_config: RecoveryProfile | None = None, recovery_hold: bool = False,
                  recovery_error: str | None = None):
     sessions: dict[str, tuple[float, str, str]] = {}
-    staff_sessions: dict[str, tuple[float, str, str]] = {}
+    staff_sessions: dict[str, tuple[float, str, str, str, str]] = {}
     login_attempts: list[float] = []
-    staff_attempts: list[float] = []
+    staff_attempts: dict[str, list[float]] = {}
     password_check = asyncio.Lock()
     import_secret = secrets.token_bytes(32)
     restarting = False
@@ -1535,19 +1558,40 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         return session_csrf(state, revision)
 
     def staff_csrf(request: Request, config: dict) -> str | None:
-        if config["required"] and transport_ok(request):
-            return session_csrf(staff_sessions.get(session_key(request, STAFF_COOKIE)), config["revision"])
+        state = staff_sessions.get(session_key(request, STAFF_COOKIE))
+        if not state or not transport_ok(request) or time.monotonic() >= state[0]:
+            return None
+        if state[3]:
+            account = post_accounts.session_account(store, state[3], state[2])
+            if account:
+                request.state.staff_account = account
+                return state[1]
+        elif not post_accounts.account_count(store) and state[2] == config["revision"]:
+            request.state.staff_account = {"id": "", "username": "Staff", "role": "operator"}
+            return state[1]
         return None
 
     def require_register(request: Request) -> None:
+        request.state.staff_account = {}
         request.state.admin_authenticated = bool(admin_csrf(request)) if persistent else False
         if not persistent:
+            request.state.auth_owner = ("preview",)
+            request.state.authentication_valid = lambda: True
             return
         config = register_access()
-        if not config["required"] or request.state.admin_authenticated:
+        if request.state.admin_authenticated:
+            request.state.auth_owner = ("administrator", session_key(request))
+            request.state.authentication_valid = lambda: bool(admin_csrf(request))
             return
         if csrf := staff_csrf(request, config):
             request.state.staff_register_csrf = csrf
+            account = request.state.staff_account
+            request.state.auth_owner = ("operator", account["id"], session_key(request, STAFF_COOKIE))
+            request.state.authentication_valid = lambda: bool(staff_csrf(request, register_access()))
+            return
+        if not config["required"]:
+            request.state.auth_owner = ("public", request.client.host if request.client else "")
+            request.state.authentication_valid = lambda: not register_access()["required"]
             return
         if request.url.path in {"/", "/search"} or request.url.path.startswith("/passages/"):
             destination = request.url.path
@@ -1556,16 +1600,20 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             raise HTTPException(303, headers={"Location": "/login?" + urlencode({"next": register_destination(destination)})})
         raise HTTPException(401, "Sign in to view the plate log.")
 
-    def sign_in(request: Request, destination: str, cookie: str, active: dict, revision: str) -> RedirectResponse:
+    def sign_in(request: Request, destination: str, cookie: str, active: dict, revision: str,
+                account: dict | None = None) -> RedirectResponse:
         now = time.monotonic()
         for key in list(active):
-            if active[key][0] <= now or active[key][2] != revision:
+            if active[key][0] <= now or (cookie == ADMIN_COOKIE and active[key][2] != revision):
                 del active[key]
         active.pop(session_key(request, cookie), None)
         if len(active) >= 32:
             active.pop(next(iter(active)))
         token = secrets.token_urlsafe(32)
-        active[hashlib.sha256(token.encode()).hexdigest()] = (now + SESSION_SECONDS, secrets.token_urlsafe(32), revision)
+        state = (now + SESSION_SECONDS, secrets.token_urlsafe(32), revision)
+        active[hashlib.sha256(token.encode()).hexdigest()] = (
+            (*state, account["id"] if account else "", account["username"] if account else "Staff")
+            if cookie == STAFF_COOKIE else state)
         response = RedirectResponse(destination, status_code=303)
         response.set_cookie(cookie, token, path="/", httponly=True, samesite="strict",
                             secure=request.url.scheme == "https", max_age=SESSION_SECONDS)
@@ -1580,20 +1628,23 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         return response
 
     def register_login_page(destination: str, message: str = "", status: int = 200) -> HTMLResponse:
-        if not register_access()["verifier"]:
+        named = post_accounts.account_count(store)
+        if not named and not register_access()["verifier"]:
             return HTMLResponse(signin_page("Staff sign-in",
-                                     '<p>An administrator needs to set the staff password in <a href="/admin">Admin</a>.</p>'), status_code=status)
+                                     '<p>An administrator needs to create a post account in <a href="/admin">Admin</a>.</p>'), status_code=status)
         notice = f'<p class="signin-notice" role="alert">{escape(message)}</p>' if message else ""
+        initial_username = "" if named else "Staff"
         return HTMLResponse(signin_page("Staff sign-in", f'''{notice}
             <form method="post" action="/login"><input type="hidden" name="next" value="{escape(destination)}">
-            <label>Staff password <input type="password" name="password" autocomplete="current-password" required></label>
+            <label>Username <input type="text" name="username" value="{initial_username}" maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="e.g. Main Gate" required></label>
+            <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
             <button type="submit">Sign in</button></form>'''), status_code=status)
 
     @app.get("/login")
     def register_login(request: Request, next: str = "/"):
         destination = register_destination(next)
         config = register_access() if persistent else None
-        if not config or not config["required"] or admin_csrf(request) or staff_csrf(request, config):
+        if not config or (not config["required"] and not post_accounts.account_count(store)) or admin_csrf(request) or staff_csrf(request, config):
             return RedirectResponse(destination, status_code=303)
         if not transport_ok(request):
             return HTMLResponse(signin_page("Staff sign-in", "<p>This server requires HTTPS for staff sign-in.</p>"), status_code=403)
@@ -1604,23 +1655,45 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         fields = await admin_form(request, limit=12_288)
         destination = register_destination(fields.get("next", ""))
         config = register_access() if persistent else None
-        if not config or not config["required"]:
+        named = bool(post_accounts.account_count(store)) if config else False
+        if not config or (not config["required"] and not named):
             return RedirectResponse(destination, status_code=303)
         if not transport_ok(request):
             raise HTTPException(403, "Staff sign-in requires HTTPS.")
-        if not config["verifier"]:
+        if not config["verifier"] and not named:
             return register_login_page(destination, status=403)
         now = time.monotonic()
-        staff_attempts[:] = [attempt for attempt in staff_attempts if now - attempt < 300]
-        if len(staff_attempts) >= 5:
+        supplied_username = fields.get("username", "")
+        for key in list(staff_attempts):
+            staff_attempts[key][:] = [attempt for attempt in staff_attempts[key] if now - attempt < 300]
+            if not staff_attempts[key]:
+                del staff_attempts[key]
+        bucket = request.client.host if request.client else "unknown-peer"
+        if bucket not in staff_attempts and len(staff_attempts) >= 512:
+            bucket = "overflow"
+        attempts = staff_attempts.setdefault(bucket, [])
+        attempts[:] = [attempt for attempt in attempts if now - attempt < 300]
+        if len(attempts) >= 5:
+            post_accounts.record_activity(store, None, "sign_in", "denied", request.client.host if request.client else "")
             return register_login_page(destination, "Too many attempts. Try again in five minutes.", 429)
-        staff_attempts.append(now)
+        attempts.append(now)
+        account = None
         async with password_check:
-            if (not await run_in_threadpool(password_matches, fields.get("password", ""), config["verifier"])
-                    or config["revision"] != store.register_access()["revision"]):
-                return register_login_page(destination, "Incorrect staff password.", 401)
-            staff_attempts.clear()
-        return sign_in(request, destination, STAFF_COOKIE, staff_sessions, config["revision"])
+            if named:
+                account = await run_in_threadpool(post_accounts.authenticate, store, supplied_username, fields.get("password", ""))
+                accepted = account is not None
+            else:
+                accepted = await run_in_threadpool(password_matches, fields.get("password", ""), config["verifier"])
+                accepted = (accepted and supplied_username.strip().casefold() in {"", "staff"}
+                            and not post_accounts.account_count(store)
+                            and config["revision"] == store.register_access()["revision"])
+            if not accepted:
+                post_accounts.record_activity(store, None, "sign_in", "failed", request.client.host if request.client else "")
+                return register_login_page(destination, "Incorrect username or password.", 401)
+            attempts.clear()
+        post_accounts.record_activity(store, account, "sign_in", "success", request.client.host if request.client else "")
+        return sign_in(request, destination, STAFF_COOKIE, staff_sessions,
+                       account["revision"] if account else config["revision"], account)
 
     @app.post("/logout")
     async def register_logout(request: Request):
@@ -1629,6 +1702,9 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         csrf = staff_csrf(request, config) if config else None
         if not csrf or not hmac.compare_digest(csrf.encode(), fields.get("csrf", "").encode()):
             raise HTTPException(403, "Reload the plate log before signing out.")
+        actor = request.state.staff_account
+        post_accounts.record_activity(store, actor if actor.get("id") else None, "sign_out", "success",
+                                      request.client.host if request.client else "")
         return sign_out(request, "/", STAFF_COOKIE, staff_sessions)
 
     def show(content: str, status: int = 200, *, heading: str = "Administrator sign-in") -> HTMLResponse:
@@ -1661,7 +1737,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                   blacklist_selection: str = "", blacklist_draft: dict | None = None, blacklist_remove: bool = False,
                   ignored_selection: str = "", ignored_draft: dict | None = None, ignored_remove: bool = False,
                   archive_draft: dict | None = None, archive_folder_result: str = "",
-                  backup_draft: dict | None = None, backup_folder_result: str = "") -> HTMLResponse:
+                  backup_draft: dict | None = None, backup_folder_result: str = "",
+                  account_selection: str = "", account_draft: dict | None = None) -> HTMLResponse:
         if backup_draft is not None or backup_folder_result:
             section = "backups"
         elif archive_draft is not None or archive_folder_result:
@@ -1675,7 +1752,19 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         section = section if section in SECTIONS and section != "alarms" else "axis-cameras"
         zone = store.setting("display_timezone") or str(display_zone)
         content, actions = "", ""
-        if section == "blacklisted-vehicles":
+        if section == "post-accounts":
+            accounts = post_accounts.list_accounts(store)
+            selected = next((account for account in accounts if account["id"] == account_selection), None)
+            if account_selection and selected is None:
+                message, status = "This post account no longer exists. Review the current list.", 404
+            activity, _, _ = post_accounts.activity_page(store, size=50)
+            try:
+                account_zone = ZoneInfo(zone)
+            except (ValueError, ZoneInfoNotFoundError):
+                account_zone = display_zone
+            content = post_accounts_panel(csrf, accounts, activity, selected=selected,
+                                          draft=account_draft, zone=account_zone)
+        elif section == "blacklisted-vehicles":
             entries = store.blacklist_entries()
             selected = next((entry for entry in entries if entry["id"] == blacklist_selection), None)
             if blacklist_selection and selected is None and blacklist_draft is None:
@@ -1718,9 +1807,11 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             content = csv_schedule_form(store, csrf, zone, draft=csv_draft, folder_result=folder_result)
         elif section == "access":
             access = register_access()
-            note = "Leave blank to keep the current staff password." if access["verifier"] else "Use at least 14 characters."
-            staff = field("staff-password", "New staff password", '<input type="password" name="password" minlength="14" autocomplete="new-password">',
-                          "The staff password opens the plate log only. The administrator password opens the plate log and Admin. Leave this blank to keep the saved staff password.")
+            named = post_accounts.account_count(store)
+            note = ('Manage individual post passwords in Post accounts.' if named else
+                    'The legacy Staff login is available until the first post account is created.')
+            staff = ('' if named else field("staff-password", "New staff password", '<input type="password" name="password" minlength="14" autocomplete="new-password">',
+                          "Legacy access uses the username Staff. Creating the first post account retires this shared login and its sessions. Leave blank to keep the saved password."))
             content = f'''<section id="register-access"><h3>Plate log access</h3><form class="form-grid" method="post" action="/admin/register-access">
                 <input type="hidden" name="csrf" value="{csrf}">
                 <label class="enable field-wide"><input type="checkbox" name="required" value="yes" {'checked' if access['required'] else ''}>
@@ -1809,7 +1900,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
               refresh_saved: bool = False, sounds_saved: bool = False, section: str = "",
               blacklist_entry: str = "", blacklist_remove: bool = False, blacklist_saved: bool = False,
               ignored_entry: str = "", ignored_remove: bool = False, ignored_saved: bool = False,
-              archives_saved: bool = False, backups_saved: bool = False, backup_queued: bool = False):
+              archives_saved: bool = False, backups_saved: bool = False, backup_queued: bool = False,
+              account: str = "", account_saved: bool = False):
         if not persistent:
             return show("<p>Admin needs a persistent data directory and a password set on the server.</p>")
         if not transport_ok(request):
@@ -1821,7 +1913,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         if csrf:
             if current.startswith(INITIAL_ADMIN_PREFIX):
                 return initial_password_page(csrf)
-            message = ("Plate log access saved." if access_saved else "CSV schedule saved." if csv_saved else
+            message = ("Post account saved." if account_saved else "Plate log access saved." if access_saved else "CSV schedule saved." if csv_saved else
                        "Retention settings saved." if saved else "Sound settings saved." if sounds_saved else
                        "Blacklist updated." if blacklist_saved else "Ignored registrations updated." if ignored_saved else
                        "Archive settings saved." if archives_saved else "Backup settings saved." if backups_saved else
@@ -1832,7 +1924,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                                  "registered-vehicles" if refresh_saved else "axis-cameras")
             return dashboard(csrf, message, section=active, camera_selection=camera, camera_saved=camera_saved,
                              refresh_notice=refresh_notice, blacklist_selection=blacklist_entry, blacklist_remove=blacklist_remove,
-                             ignored_selection=ignored_entry, ignored_remove=ignored_remove)
+                             ignored_selection=ignored_entry, ignored_remove=ignored_remove, account_selection=account)
         return login_page("Password changed. Sign in with your new password." if password_changed else "")
 
     @app.post("/admin/login")
@@ -2094,6 +2186,38 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             raise HTTPException(409, str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/admin/post-accounts")
+    async def save_post_account(request: Request):
+        csrf, fields = await authorized_form(request, limit=12_288, max_fields=10)
+        action = fields.get("action", "")
+        identity = fields.get("id", "")
+        try:
+            if action == "create":
+                if fields.get("password", "") != fields.get("confirmation", ""):
+                    raise ValueError("The passwords do not match.")
+                account = await run_in_threadpool(post_accounts.create_account, store,
+                    fields.get("name", ""), fields.get("password", ""), enabled=fields.get("enabled") == "yes")
+            elif action == "password":
+                if fields.get("password", "") != fields.get("confirmation", ""):
+                    raise ValueError("The passwords do not match.")
+                account = await run_in_threadpool(post_accounts.reset_password, store, identity,
+                    fields.get("revision", ""), fields.get("password", ""))
+            elif action == "enabled":
+                enabled = fields.get("enabled") == "yes"
+                if not enabled and fields.get("confirm") != "yes":
+                    raise ValueError("Confirm that this account should be disabled and signed out.")
+                account = post_accounts.set_enabled(store, identity, fields.get("revision", ""), enabled)
+            elif action == "revoke":
+                if fields.get("confirm") != "yes":
+                    raise ValueError("Confirm that all sessions for this post should be signed out.")
+                account = post_accounts.revoke_sessions(store, identity, fields.get("revision", ""))
+            else:
+                raise ValueError("Choose a post account action.")
+        except ValueError as error:
+            return dashboard(csrf, str(error), 409 if isinstance(error, post_accounts.AccountChanged) else 400,
+                             section="post-accounts", account_selection=identity, account_draft=fields)
+        return RedirectResponse("/admin?" + urlencode({"section": "post-accounts", "account": account["id"], "account_saved": "true"}), status_code=303)
 
     @app.post("/admin/register-access")
     async def save_register_access(request: Request):
@@ -2550,6 +2674,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
 
     @app.exception_handler(ArchiveUnavailable)
     async def archive_unavailable(request: Request, error: ArchiveUnavailable):
+        if request.url.path == "/search":
+            record_post_activity(store, request, "search", "failed")
         return archive_unavailable_response(request)
 
     @app.middleware("http")
@@ -2575,7 +2701,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
 
     @app.get("/preview.css")
     def stylesheet():
-        return Response(CSS + ADMIN_CSS + BLACKLIST_CSS + IGNORED_CSS + VEHICLE_HISTORY_CSS + MONITORING_CSS, media_type="text/css")
+        return Response(CSS + ADMIN_CSS + BLACKLIST_CSS + IGNORED_CSS + VEHICLE_HISTORY_CSS + MONITORING_CSS + POST_ACCOUNTS_CSS, media_type="text/css")
 
     @app.get("/admin.js")
     def admin_script():
@@ -2729,10 +2855,13 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                 <div id="register-stats-content">{activity}</div></details>'''
         mode_note = ('<p class="view-description">Search past vehicle passages. Results stay fixed until you search again. <a href="/">Return to Live</a></p>' if searching else '')
         monitoring_status = '' if searching else f'<p id="monitoring-status" class="monitoring-status" role="status">Monitoring: {escape(selection_label(filters.camera, cameras))}</p>'
-        return register_page(request, "Search" if searching else "Live", ('' if searching else monitoring_status + REGISTER_CONTROL + stats) + mode_note + toolbar +
+        result = register_page(request, "Search" if searching else "Live", ('' if searching else monitoring_status + REGISTER_CONTROL + stats) + mode_note + toolbar +
                              '<p id="search-status" role="status"></p><div class="export-progress"><p id="export-status" role="status"></p><button type="button" data-cancel-export hidden>Cancel export</button><progress id="export-progress" aria-label="Export preparation or download progress" hidden></progress></div>' +
                              f'<div id="register-results">{render_results(filters, page)}</div>',
-                             header_extra=clock_header(filters.zone) + register_sign_out_form(request))
+                             header_extra=clock_header(filters.zone))
+        if searching:
+            record_post_activity(store, request, "search", "success")
+        return result
 
     def pagination(filters: RegisterFilters, page: int, last: int, position: str) -> str:
         if last < 2:
@@ -2856,13 +2985,14 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
 
     export_progress = {}
     export_cancellations = {}
+    export_owners = {}
     export_progress_lock = Lock()
 
     @app.get("/register/export/status/{export_id}", dependencies=signed_in)
-    def export_status(export_id: str):
+    def export_status(request: Request, export_id: str):
         with export_progress_lock:
             state = export_progress.get(export_id) if re.fullmatch(r"[a-f0-9]{32}", export_id) else None
-            if state is None:
+            if state is None or export_owners.get(export_id) != request.state.auth_owner:
                 raise HTTPException(404, "Export is not active.")
             return dict(state)
 
@@ -2871,7 +3001,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         require_form_origin(request)
         with export_progress_lock:
             event = export_cancellations.get(export_id) if re.fullmatch(r"[a-f0-9]{32}", export_id) else None
-            if event is None:
+            if event is None or export_owners.get(export_id) != request.state.auth_owner:
                 raise HTTPException(404, "Export is not active.")
             event.set()
         return {"cancelled": True}
@@ -2899,13 +3029,22 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
 
         if not _excel_export_lock.acquire(blocking=False):
             return reject("Another Excel export is being prepared. Wait a moment and try again.", busy=True)
+        record_post_activity(store, request, "export", "requested")
         cancelled = Event()
+        last_access_check = float("-inf")
         if export_id:
             with export_progress_lock:
                 export_cancellations[export_id] = cancelled
+                export_owners[export_id] = request.state.auth_owner
         def check_cancelled():
+            nonlocal last_access_check
             if cancelled.is_set():
                 raise PhotoPreparationCancelled("Export cancelled.")
+            now = time.monotonic()
+            if now - last_access_check >= .25:
+                if not request.state.authentication_valid():
+                    raise HTTPException(401, "Sign in again before exporting.")
+                last_access_check = now
         def progress(stage, completed=0, total=0):
             if export_id:
                 with export_progress_lock:
@@ -2913,6 +3052,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         progress("Reading matching passages")
         def generate():
             try:
+                check_cancelled()
                 rows = store.export_passages(filters.plate, filters.camera, REPORT_LIMIT,
                                              start_ms=filters.start_ms, end_ms=filters.end_ms,
                                              registration=filters.registration, include_ignored=include_ignored, include_archives=True)
@@ -2949,6 +3089,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                     with export_progress_lock:
                         export_progress.pop(export_id, None)
                         export_cancellations.pop(export_id, None)
+                        export_owners.pop(export_id, None)
                 _excel_export_lock.release()
         task = asyncio.create_task(run_in_threadpool(generate))
         try:
@@ -2956,7 +3097,14 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                 done, _ = await asyncio.wait({task}, timeout=.2)
                 if not done and await request.is_disconnected():
                     cancelled.set()
-            return await task
+            response = await task
+            if not request.state.authentication_valid():
+                raise HTTPException(401, "Sign in again before exporting.")
+            record_post_activity(store, request, "export", "success" if response.status_code == 200 else "cancelled" if response.status_code == 499 else "failed")
+            return response
+        except HTTPException:
+            record_post_activity(store, request, "export", "denied")
+            raise
         except asyncio.CancelledError:
             cancelled.set()
             with suppress(Exception):

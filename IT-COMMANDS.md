@@ -59,7 +59,7 @@ Use the DNS name from Step 1 in the health check.
 Invoke-RestMethod -Uri 'https://platelog.example.internal/healthz' -TimeoutSec 10 -ErrorAction Stop
 ```
 
-Expect **ready** in **pilot** mode. Open `/admin`, select **Access & security**, set the staff password in **Plate log access**, then test staff sign-in in a private browser window.
+Expect **ready** in **pilot** mode. Open `/admin` and create each operator login under **Post accounts**, for example **Main Gate** and **Reception**. Use separate passwords of at least 14 characters. Under **Access & security**, enable **Require staff sign-in**, then test a post login in a private browser window. Creating the first post account retires legacy **Staff** access. Keep the separate administrator password available. Password reset, Disable and Sign out all sessions end only that post's sessions.
 
 **Standalone PC.** Run the [trust helper](examples/Trust-PlateLogCertificate.ps1) as the staff user from the handoff folder. Use IT's approved public DER `.cer` and its verified SHA-256.
 
