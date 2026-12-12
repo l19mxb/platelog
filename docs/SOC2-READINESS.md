@@ -8,6 +8,12 @@
 
 This is an internal source, configuration and synthetic-control review. It is not an independent SOC 2 examination, certification or proof of workplace operating effectiveness. The [AICPA Trust Services Criteria](https://www.aicpa-cima.com/resources/download/2017-trust-services-criteria-with-revised-points-of-focus-2022) provide the readiness framework; a [SOC engagement](https://www.aicpa-cima.com/resources/landing/system-and-organization-controls-soc-suite-of-services) is a separate professional examination. The proposed 2027 criteria are an exposure draft; this review uses the published 2017 criteria with 2022 points of focus.
 
+## 12 December 2026 functional addendum: shared post accounts
+
+Revision `a02d50b7` adds named **Operator post accounts**, separate from the shared Administrator login. [Functional acceptance](validation/windows-server-post-accounts-2026-12-12.json): 470 packaged Windows tests, actual independent post sign-ins and trusted HTTPS passed. Admin can enable/disable accounts, reset passwords and revoke their sessions; revisions are checked per request. Sign-in/out, Search and export activity records the post, time, outcome and direct peer IP, capped at 10,000 rows. No query, password or session token is retained in that activity log.
+
+These are **shared post identities**, not individual Windows identity, SSO or MFA. A fresh install seeds no accounts or default passwords; create post accounts and require staff sign-in in Admin. The first named account permanently retires legacy Staff authentication, including if all posts are later disabled. **F1 and all other open site gates below remain open** until IT records acceptance and ownership. This dated functional addendum does not replace the 3 December findings or evidence and is not a new SOC 2 assessment, 53-probe security rerun or operating-effectiveness conclusion.
+
 ## Decision for IT
 
 - **No new Critical or High application exploit was identified in the examined paths.** This bounded review cannot establish the absence of defects.

@@ -1,0 +1,47 @@
+{
+  "result": "Passed",
+  "application_commit": "a02d50b7381720dd68771f9827c85ac8d2038543",
+  "tested_zip_sha256": "fc6b40f42c3c4eed4034b27b96fd0ae3eab921d16d1598fc576db3f1d94b1800",
+  "tested_zip_bytes": 18417572,
+  "guest": "Windows Server 2025 Standard Evaluation",
+  "python": "3.15.2",
+  "sqlite": "3.53.4",
+  "packaged_windows_tests": 470,
+  "skipped": 0,
+  "full_suite_environment": "Native Windows Server VM",
+  "actual_browser_checks": 6,
+  "viewports": [
+    "1280x800",
+    "390x844"
+  ],
+  "browser_path": "Installed Playwright/Chrome automated acceptance; CUA browser tool is available",
+  "verified": [
+    "Centered Username and Password sign-in without navigation tabs or tagline",
+    "Independent shared-post Operator identities and compact account menu in the existing navigation row",
+    "Named Operators can use Live and Search but cannot manage Administrator settings or post accounts",
+    "Required staff login protects Live, Search, status, photos, thumbnails and the Excel endpoint",
+    "Explicit logout ends the target session without ending another post session",
+    "Normal trusted HTTPS with TLS 1.3 and hostname checking on internal DNS and IP addresses",
+    "Packaged tests cover account creation, enable/disable, reset/revoke, CSRF, revisions, legacy retirement and bounded activity",
+    "Packaged tests cover export session ownership, cancellation and fresh authorization before download"
+  ],
+  "deployment": {
+    "migration": "Only post_accounts and account_activity plus their own indexes added",
+    "all_original_rows_rowids_columns_and_indexes_preserved": true,
+    "original_configuration_preserved_during_source_update": true,
+    "runtime_tls_existing_credentials_and_schedules_preserved": true,
+    "matched_recovery_package_updated": true,
+    "guest_default_routes": 0,
+    "two_temporary_operator_accounts_created_for_demo": true,
+    "staff_login_required_in_demo": true,
+    "administrator_password_unchanged": true,
+    "authorized_setup_changes": [
+      "Two shared post Operator accounts created",
+      "Staff sign-in required for the demo"
+    ],
+    "site_data_photos_credentials_or_private_browser_screenshots_published": false,
+    "real_camera_relay_or_email_actions": 0
+  },
+  "identity_boundary": "Shared post attribution, not individual operator identity, Windows SSO or MFA.",
+  "scope": "Functional release acceptance. No new SOC 2 examination or 53-probe security rerun, dependency advisory scan, capacity benchmark, physical action or fresh-VM backup restore. Historical evidence and open site gates retain their stated scope."
+}
