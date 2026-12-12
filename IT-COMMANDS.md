@@ -16,7 +16,7 @@ Tested on **Windows Server 2025** with **CPython 3.15.2 x64** and **SQLite 3.53.
 
 ## 1. Install and start on the server
 
-For a fresh install, edit the paths and paste the block into **Administrator PowerShell**. The setup wizard asks for the certificate option and a new Admin passphrase of 14+ characters. Keep the application, data and configuration folders separate.
+For a fresh install, edit the paths and paste the block into **Administrator PowerShell**. The setup wizard asks for the certificate option and an Admin passphrase. Enter 14+ characters, or press Enter for one-time **admin/admin** and set the new password at first sign-in. Unattended setup must explicitly select `-UseInitialAdmin` when no strong `-AdminPassword` is supplied; the two options cannot be combined. Keep the application, data and configuration folders separate.
 
 ```powershell
 & {
@@ -59,7 +59,7 @@ Use the DNS name from Step 1 in the health check.
 Invoke-RestMethod -Uri 'https://platelog.example.internal/healthz' -TimeoutSec 10 -ErrorAction Stop
 ```
 
-Expect **ready** in **pilot** mode. Open `/admin` and create each operator login under **Post accounts**, for example **Main Gate** and **Reception**. Use separate passwords of at least 14 characters. Under **Access & security**, enable **Require staff sign-in**, then test a post login in a private browser window. Creating the first post account retires legacy **Staff** access. Keep the separate administrator password available. Password reset, Disable and Sign out all sessions end only that post's sessions.
+Expect **ready** in **pilot** mode. Open `/login`, enter username **admin** and the configured Admin password (or one-time **admin** if selected during setup), then complete any required password change. `/admin` remains a separate recovery entry point. Create each operator login under **Post accounts**, for example **Main Gate** and **Reception**. Use separate passwords of at least 14 characters. Under **Access & security**, enable **Require staff sign-in**, then test a post login in a private browser window. Creating the first post account retires legacy **Staff** access. Keep the separate administrator password available. Password reset, Disable and Sign out all sessions end only that post's sessions.
 
 **Standalone PC.** Run the [trust helper](examples/Trust-PlateLogCertificate.ps1) as the staff user from the handoff folder. Use IT's approved public DER `.cer` and its verified SHA-256.
 
@@ -99,7 +99,9 @@ Choose IT-managed or PlateLog-generated and review the expiry. For a generated r
 
 ## Change or reset the Admin password
 
-Use **Admin → Access & security → Change administrator password**. For a server reset, use interactive PowerShell and the active data folder. Existing Admin sessions end.
+Operators cannot disable accounts or reset passwords themselves. Five failed post attempts cause a five-minute connection-IP cooldown; Admin's separate cooldown also lasts five minutes. Admin can reset or re-enable any post account. A changed administrator password never falls back to **admin/admin**.
+
+Use **Admin → Access & security → Change administrator password**. For a forgotten Admin password, IT can run the interactive local reset below against the active data folder. Existing Admin sessions end.
 
 ```powershell
 & {

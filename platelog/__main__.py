@@ -239,6 +239,8 @@ def main() -> None:
     pilot.add_argument("--recovery-config", type=Path, help="Explicit read-only full-backup installation registration")
     pilot.add_argument("--recovery-hold", action="store_true",
                        help="Staff access only; disable camera intake and background jobs until recovery acceptance")
+    pilot.add_argument("--allow-initial-admin", action="store_true",
+                       help="Permit explicitly selected fresh setup; the initial Admin must change its password before access")
     pilot.set_defaults(allow_http_admin=False, manage_web_port=False)
     for server in (preview, pilot):
         server.add_argument("--staff-alias", action="append", default=[], metavar="HOST",
@@ -333,7 +335,7 @@ def main() -> None:
                     parser.error("Use different ports for staff HTTPS and the camera listener.")
                 ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(args.tls_cert, args.tls_key)
                 admin = Store(args.data_dir).setting("admin_password")
-                if not admin or admin.startswith(INITIAL_ADMIN_PREFIX):
+                if not admin or (admin.startswith(INITIAL_ADMIN_PREFIX) and not args.allow_initial_admin):
                     parser.error("Run 'python -m platelog admin-password --data-dir ...' before starting the pilot.")
                 run_preview(args, args.data_dir, display_zone)
                 return

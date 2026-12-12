@@ -1545,6 +1545,14 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
     def credential(request: Request) -> str | None:
         return store.setting("admin_password") if persistent and transport_ok(request) else None
 
+    async def authenticate_admin(request: Request, password: str) -> str | None:
+        verifier = credential(request)
+        if (verifier and await run_in_threadpool(password_matches, password,
+                                                verifier.removeprefix(INITIAL_ADMIN_PREFIX))
+                and verifier == credential(request)):
+            return verifier
+        return None
+
     def session_csrf(state: tuple[float, str, str] | None, revision: str | None) -> str | None:
         if state and time.monotonic() < state[0] and state[2] == revision:
             return state[1]
@@ -1557,9 +1565,14 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             return None
         return session_csrf(state, revision)
 
+    def initial_admin_session(request: Request) -> bool:
+        state = sessions.get(session_key(request))
+        revision = credential(request) if state else None
+        return bool(revision and revision.startswith(INITIAL_ADMIN_PREFIX) and session_csrf(state, revision))
+
     def staff_csrf(request: Request, config: dict) -> str | None:
         state = staff_sessions.get(session_key(request, STAFF_COOKIE))
-        if not state or not transport_ok(request) or time.monotonic() >= state[0]:
+        if not state or not transport_ok(request) or time.monotonic() >= state[0] or initial_admin_session(request):
             return None
         if state[3]:
             account = post_accounts.session_account(store, state[3], state[2])
@@ -1573,6 +1586,10 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
 
     def require_register(request: Request) -> None:
         request.state.staff_account = {}
+        if persistent and initial_admin_session(request):
+            if request.url.path in {"/", "/search"} or request.url.path.startswith("/passages/"):
+                raise HTTPException(303, headers={"Location": "/admin"})
+            raise HTTPException(401, "Set a new administrator password before viewing the plate log.")
         request.state.admin_authenticated = bool(admin_csrf(request)) if persistent else False
         if not persistent:
             request.state.auth_owner = ("preview",)
@@ -1629,11 +1646,13 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
 
     def register_login_page(destination: str, message: str = "", status: int = 200) -> HTMLResponse:
         named = post_accounts.account_count(store)
-        if not named and not register_access()["verifier"]:
+        legacy_verifier = register_access()["verifier"]
+        admin_verifier = store.setting("admin_password") if persistent else None
+        if not named and not legacy_verifier and not admin_verifier:
             return HTMLResponse(signin_page("Staff sign-in",
                                      '<p>An administrator needs to create a post account in <a href="/admin">Admin</a>.</p>'), status_code=status)
         notice = f'<p class="signin-notice" role="alert">{escape(message)}</p>' if message else ""
-        initial_username = "" if named else "Staff"
+        initial_username = "" if named else "Staff" if legacy_verifier else "admin"
         return HTMLResponse(signin_page("Staff sign-in", f'''{notice}
             <form method="post" action="/login"><input type="hidden" name="next" value="{escape(destination)}">
             <label>Username <input type="text" name="username" value="{initial_username}" maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="e.g. Main Gate" required></label>
@@ -1644,7 +1663,10 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
     def register_login(request: Request, next: str = "/"):
         destination = register_destination(next)
         config = register_access() if persistent else None
-        if not config or (not config["required"] and not post_accounts.account_count(store)) or admin_csrf(request) or staff_csrf(request, config):
+        if initial_admin_session(request):
+            return RedirectResponse("/admin", status_code=303)
+        if (not config or admin_csrf(request) or staff_csrf(request, config)
+                or (not config["required"] and not post_accounts.account_count(store) and not store.setting("admin_password"))):
             return RedirectResponse(destination, status_code=303)
         if not transport_ok(request):
             return HTMLResponse(signin_page("Staff sign-in", "<p>This server requires HTTPS for staff sign-in.</p>"), status_code=403)
@@ -1656,30 +1678,40 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         destination = register_destination(fields.get("next", ""))
         config = register_access() if persistent else None
         named = bool(post_accounts.account_count(store)) if config else False
-        if not config or (not config["required"] and not named):
+        if not config or (not config["required"] and not named and not store.setting("admin_password")):
             return RedirectResponse(destination, status_code=303)
         if not transport_ok(request):
             raise HTTPException(403, "Staff sign-in requires HTTPS.")
-        if not config["verifier"] and not named:
+        supplied_username = fields.get("username", "")
+        admin_username = supplied_username.strip().casefold() == "admin"
+        if not config["verifier"] and not named and not admin_username and not credential(request):
             return register_login_page(destination, status=403)
         now = time.monotonic()
-        supplied_username = fields.get("username", "")
-        for key in list(staff_attempts):
-            staff_attempts[key][:] = [attempt for attempt in staff_attempts[key] if now - attempt < 300]
-            if not staff_attempts[key]:
-                del staff_attempts[key]
-        bucket = request.client.host if request.client else "unknown-peer"
-        if bucket not in staff_attempts and len(staff_attempts) >= 512:
-            bucket = "overflow"
-        attempts = staff_attempts.setdefault(bucket, [])
+        if admin_username:
+            # Both administrator entry points share one cooldown. Failed post
+            # logins must not prevent an administrator from repairing access.
+            attempts = login_attempts
+        else:
+            for key in list(staff_attempts):
+                staff_attempts[key][:] = [attempt for attempt in staff_attempts[key] if now - attempt < 300]
+                if not staff_attempts[key]:
+                    del staff_attempts[key]
+            bucket = request.client.host if request.client else "unknown-peer"
+            if bucket not in staff_attempts and len(staff_attempts) >= 512:
+                bucket = "overflow"
+            attempts = staff_attempts.setdefault(bucket, [])
         attempts[:] = [attempt for attempt in attempts if now - attempt < 300]
         if len(attempts) >= 5:
-            post_accounts.record_activity(store, None, "sign_in", "denied", request.client.host if request.client else "")
+            if not admin_username:
+                post_accounts.record_activity(store, None, "sign_in", "denied", request.client.host if request.client else "")
             return register_login_page(destination, "Too many attempts. Try again in five minutes.", 429)
         attempts.append(now)
         account = None
         async with password_check:
-            if named:
+            if admin_username:
+                verifier = await authenticate_admin(request, fields.get("password", ""))
+                accepted = verifier is not None
+            elif named or not config["verifier"]:
                 account = await run_in_threadpool(post_accounts.authenticate, store, supplied_username, fields.get("password", ""))
                 accepted = account is not None
             else:
@@ -1688,9 +1720,13 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                             and not post_accounts.account_count(store)
                             and config["revision"] == store.register_access()["revision"])
             if not accepted:
-                post_accounts.record_activity(store, None, "sign_in", "failed", request.client.host if request.client else "")
+                if not admin_username:
+                    post_accounts.record_activity(store, None, "sign_in", "failed", request.client.host if request.client else "")
                 return register_login_page(destination, "Incorrect username or password.", 401)
             attempts.clear()
+        if admin_username:
+            return sign_in(request, "/admin" if verifier.startswith(INITIAL_ADMIN_PREFIX) else destination,
+                           ADMIN_COOKIE, sessions, verifier)
         post_accounts.record_activity(store, account, "sign_in", "success", request.client.host if request.client else "")
         return sign_in(request, destination, STAFF_COOKIE, staff_sessions,
                        account["revision"] if account else config["revision"], account)
@@ -1939,9 +1975,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             return login_page("Too many attempts. Try again in five minutes.", 429)
         login_attempts.append(now)
         async with password_check:
-            if (verifier != credential(request)
-                    or not await run_in_threadpool(password_matches, fields.get("password", ""),
-                                                   verifier.removeprefix(INITIAL_ADMIN_PREFIX))):
+            verifier = await authenticate_admin(request, fields.get("password", ""))
+            if not verifier:
                 return login_page("Incorrect password.", 401)
             login_attempts.clear()
         return sign_in(request, "/admin", ADMIN_COOKIE, sessions, verifier)

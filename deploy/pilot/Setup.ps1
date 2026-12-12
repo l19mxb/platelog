@@ -21,6 +21,7 @@ param(
     [string]$OfflinePackagePath,
     [string]$PythonInstallerPath,
     [SecureString]$AdminPassword,
+    [switch]$UseInitialAdmin,
     [switch]$NonInteractive,
     [switch]$VerifyOnly
 )
@@ -65,7 +66,8 @@ if (!$SiteName) {
 }
 $SiteName = Get-PlateLogServerName $SiteName
 $runtimeSid = Get-PlateLogRuntimeSid $RuntimeAccount
-if ($NonInteractive -and !$AdminPassword) { throw '-AdminPassword must be supplied as a SecureString for non-interactive setup.' }
+if ($UseInitialAdmin -and $AdminPassword) { throw 'Choose either -AdminPassword or -UseInitialAdmin, not both.' }
+if ($NonInteractive -and !$AdminPassword -and !$UseInitialAdmin) { throw 'Supply -AdminPassword as a SecureString, or explicitly choose -UseInitialAdmin, for non-interactive setup.' }
 if ($AdminPassword) {
     $testPassword = [PSCredential]::new('setup',$AdminPassword).GetNetworkCredential().Password
     $validPassword = $testPassword.Length -ge 14 -and [Text.Encoding]::UTF8.GetByteCount($testPassword) -le 1024
@@ -84,10 +86,14 @@ if ($PSBoundParameters.ContainsKey('CertificateDays')) { $certArguments.Days = $
 if (Test-Path -LiteralPath (Join-Path $configuration 'certificate.json')) { $certArguments.Replace = $true }
 $certificate = Set-PlateLogCertificateConfiguration @certArguments
 
-if (!$AdminPassword) {
-    if ($NonInteractive) { throw '-AdminPassword must be supplied as a SecureString for non-interactive setup.' }
+if (!$AdminPassword -and !$UseInitialAdmin) {
+    if ($NonInteractive) { throw 'Supply -AdminPassword or explicitly choose -UseInitialAdmin for non-interactive setup.' }
     while ($true) {
-        $AdminPassword = Read-Host 'Set the PlateLog Admin passphrase (14+ characters)' -AsSecureString
+        $AdminPassword = Read-Host 'Set an Admin passphrase (14+ characters), or press Enter to use admin/admin and change it at first sign-in' -AsSecureString
+        if ($AdminPassword.Length -eq 0) {
+            $AdminPassword.Dispose(); $AdminPassword = $null; $UseInitialAdmin = $true
+            break
+        }
         $confirmation = Read-Host 'Repeat the Admin passphrase' -AsSecureString
         $a = [PSCredential]::new('setup',$AdminPassword).GetNetworkCredential().Password
         $b = [PSCredential]::new('setup',$confirmation).GetNetworkCredential().Password
@@ -126,7 +132,9 @@ function Quote-NativeArgument([string]$Value) {
 }
 $start = [Diagnostics.ProcessStartInfo]::new()
 $start.FileName = $appPython
-$start.Arguments = (@('-I','-B',$bootstrap,'--app-dir',$app,'--data-dir',$data) | ForEach-Object { Quote-NativeArgument $_ }) -join ' '
+$bootstrapArguments = @('-I','-B',$bootstrap,'--app-dir',$app,'--data-dir',$data)
+if ($UseInitialAdmin) { $bootstrapArguments += '--initial-admin' }
+$start.Arguments = ($bootstrapArguments | ForEach-Object { Quote-NativeArgument $_ }) -join ' '
 $start.UseShellExecute = $false; $start.CreateNoWindow = $true
 $start.RedirectStandardInput = $true; $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true
 $process = [Diagnostics.Process]::new(); $process.StartInfo = $start
@@ -134,15 +142,17 @@ $pointer = [IntPtr]::Zero
 $inputBytes = $null
 try {
     if (!$process.Start()) { throw 'Could not start Admin configuration.' }
-    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToGlobalAllocUnicode($AdminPassword)
-    $plain = [Runtime.InteropServices.Marshal]::PtrToStringUni($pointer)
-    $payload = @{password=$plain} | ConvertTo-Json -Compress
-    # Use explicit UTF-8 bytes: Windows PowerShell 5.1's redirected input may
-    # otherwise use the Windows ANSI code page for non-ASCII passphrases.
-    $inputBytes = [Text.UTF8Encoding]::new($false).GetBytes($payload)
-    $process.StandardInput.BaseStream.Write($inputBytes,0,$inputBytes.Length)
+    if (!$UseInitialAdmin) {
+        $pointer = [Runtime.InteropServices.Marshal]::SecureStringToGlobalAllocUnicode($AdminPassword)
+        $plain = [Runtime.InteropServices.Marshal]::PtrToStringUni($pointer)
+        $payload = @{password=$plain} | ConvertTo-Json -Compress
+        # Use explicit UTF-8 bytes: Windows PowerShell 5.1's redirected input may
+        # otherwise use the Windows ANSI code page for non-ASCII passphrases.
+        $inputBytes = [Text.UTF8Encoding]::new($false).GetBytes($payload)
+        $process.StandardInput.BaseStream.Write($inputBytes,0,$inputBytes.Length)
+    }
     $process.StandardInput.BaseStream.Flush(); $process.StandardInput.Close()
-    [Array]::Clear($inputBytes,0,$inputBytes.Length)
+    if ($inputBytes) { [Array]::Clear($inputBytes,0,$inputBytes.Length) }
     $plain = $null; $payload = $null; $inputBytes = $null
     $output = $process.StandardOutput.ReadToEndAsync(); $errors = $process.StandardError.ReadToEndAsync()
     if (!$process.WaitForExit(60000)) { $process.Kill(); throw 'Admin configuration timed out.' }
@@ -157,7 +167,8 @@ Set-PlateLogRestrictedAcl $package $runtimeSid
 $settings = [ordered]@{SchemaVersion=1;PackageDirectory=$package;DataDirectory=$data;ConfigurationDirectory=$configuration;
     SiteName=$SiteName;ListenAddress='0.0.0.0';StaffPort=$StaffPort;CameraPort=$CameraPort;
     Timezone=$Timezone;CameraTransport=$(if($EnableCamera){'https'}else{'off'});StaffAliases=@($StaffAlias);
-    RuntimeAccount=$RuntimeAccount;RuntimeSid=$runtimeSid.Value;CreatedUtc=[DateTimeOffset]::UtcNow.ToString('o')}
+    RuntimeAccount=$RuntimeAccount;RuntimeSid=$runtimeSid.Value;AllowInitialAdminSetup=[bool]$UseInitialAdmin;
+    CreatedUtc=[DateTimeOffset]::UtcNow.ToString('o')}
 if ($OfflinePackagePath) { $settings.RecoveryProfilePath = Join-Path $configuration 'recovery.json' }
 $settingsPath = Join-Path $configuration 'installation.json'
 Write-PlateLogJson $settingsPath $settings
@@ -177,6 +188,11 @@ if ($OfflinePackagePath) {
 Write-Host ''
 Write-Host 'PlateLog setup is ready. No firewall rule, Windows trust store or startup service was changed.'
 Write-Host "Start with: .\Start-PlateLog.ps1 -SettingsPath '$settingsPath'"
-Write-Host "Open https://$($SiteName):$StaffPort/admin and set staff access before sharing the link."
+if ($UseInitialAdmin) {
+    Write-Host "Open https://$($SiteName):$StaffPort/login with username admin and password admin."
+    Write-Host 'A new password of 14+ characters is required before Admin or vehicle data access. Then set staff access before sharing the link.'
+} else {
+    Write-Host "Open https://$($SiteName):$StaffPort/admin and set staff access before sharing the link."
+}
 Write-Host 'IT should use its approved supervisor and the selected runtime identity for reboot startup.'
 [pscustomobject]@{Result='Ready';SettingsPath=$settingsPath;CertificateMode=$certificate.Mode;CertificateExpiresUtc=$certificate.ExpiresUtc;StaffPort=$StaffPort;CameraPort=$CameraPort;AutomaticRenewal=$false}

@@ -28,6 +28,10 @@ $arguments = @('-E','-s','-B','-m','platelog','pilot','--host',$settings.ListenA
     '--port',[string]$settings.StaffPort,'--allowed-host',$settings.SiteName,'--data-dir',$settings.DataDirectory,
     '--timezone',$Timezone,'--tls-cert',$certificate.CertificatePath,'--tls-key',$certificate.PrivateKeyPath,
     '--camera-transport',$cameraTransport,'--camera-port',[string]$settings.CameraPort)
+if ($settings.PSObject.Properties['AllowInitialAdminSetup']) {
+    if ($settings.AllowInitialAdminSetup -isnot [bool]) { throw 'The initial Admin setup setting must be a Boolean.' }
+    if ($settings.AllowInitialAdminSetup) { $arguments += '--allow-initial-admin' }
+}
 if ($hold) { $arguments += '--recovery-hold'; Write-Host 'Recovery hold: staff access only. Camera intake and background jobs are disabled.' }
 if ($settings.PSObject.Properties['RecoveryProfilePath'] -and $settings.RecoveryProfilePath) {
     $arguments += @('--recovery-config',(Get-PlateLogFullPath $settings.RecoveryProfilePath))
