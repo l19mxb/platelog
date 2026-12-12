@@ -1,0 +1,52 @@
+{
+  "result": "Passed",
+  "application_commit": "70a6691aa3626f0081fe98d46a1d0ef79a593367",
+  "tested_zip_sha256": "86bf56aba00fb0fd2d5ded586eb054094cd60ee9b7d91e5b8411d67c495df09e",
+  "tested_zip_bytes": 18428945,
+  "guest": "Windows Server 2025 Standard Evaluation",
+  "python": "3.15.2",
+  "sqlite": "3.53.4",
+  "packaged_windows_tests": 497,
+  "skipped": 0,
+  "full_suite_environment": "Native Windows Server VM",
+  "native_synthetic_admin_and_bootstrap_scope": [
+    "Administrator username on the shared login uses the existing administrator verifier and session",
+    "Both administrator entry points share their cooldown independently of failed post sign-ins",
+    "Initial administrator sessions can only change the password, including combined-cookie and optional-public cases",
+    "A changed administrator password never falls back to the initial default",
+    "Fresh database initialization, existing database and SQLite sidecar rejection, and strong-password compatibility",
+    "Explicit pilot startup opt-in and native PowerShell parsing and typed-setting guard fixtures"
+  ],
+  "actual_updated_vm_scope": {
+    "operator_browser_checks": 6,
+    "viewports": [
+      "1280x800",
+      "390x844"
+    ],
+    "browser_path": "Installed Playwright/Chrome automated acceptance using normal Windows system CA trust",
+    "trusted_dns_and_ip_tls_checks": 12,
+    "independent_post_logins_and_logout": true,
+    "operator_administrator_separation": true,
+    "live_search_camera_monitoring_and_blacklisted_option": true,
+    "administrator_password_attempted": false,
+    "administrator_sign_in_with_current_password_verified": false,
+    "fresh_windows_setup_installed": false,
+    "authorized_export_jobs_requested": 0
+  },
+  "deployment": {
+    "no_schema_change": true,
+    "all_original_rows_rowids_columns_and_indexes_preserved": true,
+    "protected_configuration_tables_preserved": 10,
+    "runtime_tls_existing_credentials_and_schedules_preserved": true,
+    "existing_administrator_password_unchanged": true,
+    "two_existing_operator_accounts_and_required_sign_in_preserved": true,
+    "new_account_or_password_provisioning": false,
+    "matched_recovery_package_updated": true,
+    "guest_default_routes": 0,
+    "site_data_photos_credentials_or_private_browser_screenshots_published": false,
+    "real_camera_relay_or_email_actions": 0
+  },
+  "first_setup_boundary": "The optional well-known initial administrator credential is fresh-setup only and requires a 14+ character replacement. Existing installations retain their configured credentials; no runtime fallback is added.",
+  "identity_boundary": "Shared post attribution, not individual operator identity, Windows SSO or MFA.",
+  "scope": "Functional release acceptance. No new SOC 2 examination or 53-probe security rerun, dependency advisory scan, capacity benchmark, physical action, fresh-VM backup restore or full fresh Windows installer acceptance. Historical evidence and open site gates retain their stated scope."
+}

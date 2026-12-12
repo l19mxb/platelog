@@ -14,6 +14,12 @@ Revision `a02d50b7` adds named **Operator post accounts**, separate from the sha
 
 These are **shared post identities**, not individual Windows identity, SSO or MFA. A fresh install seeds no accounts or default passwords; create post accounts and require staff sign-in in Admin. The first named account permanently retires legacy Staff authentication, including if all posts are later disabled. **F1 and all other open site gates below remain open** until IT records acceptance and ownership. This dated functional addendum does not replace the 3 December findings or evidence and is not a new SOC 2 assessment, 53-probe security rerun or operating-effectiveness conclusion.
 
+## 12 December 2026 functional addendum: administrator sign-in and first setup
+
+Revision `70a6691a` allows the reserved administrator username on the centred login using the existing administrator verifier and session. [Functional acceptance](validation/windows-server-admin-login-2026-12-12.json): 497 packaged Windows tests include synthetic Admin/bootstrap and cooldown cases; actual updated-VM checks cover Operator regression and trusted HTTPS. The existing VM administrator password and post accounts were preserved; its Admin password was not attempted.
+
+Fresh setup can explicitly select the well-known initial administrator credential, which opens only a required 14+ character password-change form. Complete this first sign-in before sharing access. Unattended setup requires an explicit selection and pilot startup requires its typed opt-in setting; the normal strong-password setup path remains available. Changing the password permanently retires that default. Existing configured credentials never gain a fallback. **F1 and all other open site gates remain open** until IT records acceptance and ownership. This is a dated functional addendum, not a new SOC 2 assessment, security-probe rerun, full fresh Windows installer acceptance or operating-effectiveness conclusion.
+
 ## Decision for IT
 
 - **No new Critical or High application exploit was identified in the examined paths.** This bounded review cannot establish the absence of defects.

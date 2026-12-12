@@ -2,7 +2,7 @@
 
 Tested on **Windows Server 2025** with **CPython 3.15.2 x64** and **SQLite 3.53.4**.
 
-**Current functional validation:** revision `a02d50b7` passed 470 packaged Windows tests and actual named-post login checks over trusted HTTPS. [Receipt](docs/validation/windows-server-post-accounts-2026-12-12.json). Earlier backup/recovery, benchmark and security evidence retain their original scope. Fresh installs have no seeded post accounts; create accounts and require staff sign-in in Admin. Full backups default Off until configured.
+**Current functional validation:** revision `70a6691a` passed 497 packaged Windows tests, including synthetic Admin/bootstrap cases, plus actual Operator and trusted-HTTPS regression checks. [Receipt](docs/validation/windows-server-admin-login-2026-12-12.json). The existing VM Admin password was preserved. Fresh setup offers a one-time initial password requiring replacement; no permanent fallback. Earlier evidence retains its original scope.
 
 **Meeting/approval:** [Pilot brief](docs/IT-PILOT-BRIEF.md) · [System architecture](docs/ARCHITECTURE.md). **Starting VM:** 4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data storage, SSD-backed, 1 Gbps LAN. [Sizing assumptions and measured ten-desk performance](docs/PERFORMANCE.md).
 

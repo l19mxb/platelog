@@ -49,7 +49,7 @@ Click a registration or photo to see **Vehicle history**: the latest 100 matchin
 
 | Check | Result and boundary |
 | --- | --- |
-| Offline Windows Server package | **470 packaged Windows tests passed**, revision `a02d50b7`. Updated VM: named post logins, Operator/Admin separation, desktop/mobile and trusted HTTPS verified. [Receipt](validation/windows-server-post-accounts-2026-12-12.json). Earlier evidence retains its stated scope. |
+| Offline Windows Server package | **497 packaged Windows tests passed**, revision `70a6691a`, including synthetic administrator/bootstrap tests. Updated VM: Operator logins and trusted HTTPS verified; Admin password preserved. [Receipt](validation/windows-server-admin-login-2026-12-12.json). No actual Admin credential or fresh-installer acceptance is claimed. |
 | Earlier fresh offline restore | Revision `9c9109ee`: **403 packaged tests**, actual fresh-VM restore, held HTTPS/export/native-restart checks. [Original scope and receipt](validation/windows-server-full-backups-2026-12-11.json). No new 414-test fresh-VM restore is claimed. |
 | Prior compact-controls package | **247 packaged tests passed**, revision `b037d65`, including compact controls, five 24-hour passage counters and separate export. [Receipt](validation/windows-server-compact-controls-2026-12-07.json) |
 | Internal security review | **53 synthetic assertions passed** on 3 December; open site/runtime gates remain. [Receipt](validation/windows-server-security-review-2026-12-03.json) |
