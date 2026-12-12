@@ -356,6 +356,31 @@ main:has(#show-camera:not(:checked)) [data-column="camera"],
 main:has(#show-make:not(:checked)) [data-column="make"],
 main:has(#show-model:not(:checked)) [data-column="model"],
 main:has(#show-colour:not(:checked)) [data-column="colour"] { display: none; }
+.signin-page main { min-height: 100vh; min-height: 100dvh; box-sizing: border-box;
+    display: grid; place-items: center; padding: 32px 20px; }
+.signin-card { box-sizing: border-box; width: min(100%, 26rem); margin: 0; padding: 40px 36px;
+    border: 1px solid #dce4ed; border-radius: 16px; background: #fff;
+    box-shadow: 0 16px 48px #1726380c; }
+.signin-card .signin-brand { width: fit-content; margin: 0 auto; color: #172638;
+    font-size: 2.2rem; line-height: 1.15; letter-spacing: -.045em; }
+.signin-card .signin-heading { margin-top: 12px; text-align: center;
+    color: #4b5d70; font-size: 1rem; line-height: 1.5; font-weight: 500; }
+.signin-card form { display: grid; gap: 20px; margin-top: 28px; }
+.signin-card label { display: grid; gap: 8px; font-size: .875rem; font-weight: 600; }
+.signin-card input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 48px;
+    padding: 11px 12px; border: 1px solid #b6c5d5; border-radius: 7px;
+    background: #fff; color: #172638; font: 400 1rem/1.5 system-ui, sans-serif; }
+.signin-card button[type="submit"] { width: 100%; min-height: 48px; padding: 11px 16px;
+    border: 1px solid #194b79; border-radius: 7px; color: #fff; background: #194b79;
+    font: 600 1rem/1.5 system-ui, sans-serif; cursor: pointer; }
+.signin-card button[type="submit"]:hover { background: #123e66; }
+.signin-card :is(input, button, a):focus-visible { outline: 3px solid #598bb9; outline-offset: 3px; }
+.signin-card p { margin-top: 24px; color: #4b5d70; font-size: .875rem; }
+.signin-card .signin-notice { padding: 12px 14px; border: 1px solid #e7b7b6;
+    border-radius: 7px; background: #fff5f4; color: #8b211b; overflow-wrap: anywhere; }
+.signin-card .recovery-hold { margin: 20px 0 0; padding: 12px; font-size: .875rem; }
+.signin-card h3 { font-size: 1rem; }
+@media (max-width: 420px) { .signin-card { padding: 32px 24px; } }
 """
 JS = """
 for (const checkbox of document.querySelectorAll('[data-column-toggle]')) {
@@ -1107,6 +1132,18 @@ def register_page(request: Request, title: str, content: str, *, header_extra: s
                 header_extra=header_extra, recovery_hold=getattr(request.app.state, "recovery_hold", False))
 
 
+def signin_page(title: str, content: str, *, heading: str = "Sign in", recovery_hold: bool = False) -> str:
+    if recovery_hold:
+        content = ('<section class="recovery-hold" role="alert"><strong>Recovery hold is active.</strong> '
+                   'Camera intake and automated actions are held for recovery checks. IT must explicitly resume normal operation.</section>' + content)
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>{escape(title)} | PlateLog</title><link rel="stylesheet" href="/preview.css"><script defer src="/admin.js"></script></head>
+        <body class="signin-page"><main><section class="signin-card" aria-labelledby="signin-heading">
+        <h1 class="signin-brand creator-hover">PlateLog<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></h1>
+        <h2 class="signin-heading" id="signin-heading">{escape(heading)}</h2>{content}</section></main></body></html>'''
+
+
 def set_admin_password(store: Store, password: str) -> None:
     store.set_setting("admin_password", password_verifier(password), "Administrator password set")
 
@@ -1544,14 +1581,13 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
 
     def register_login_page(destination: str, message: str = "", status: int = 200) -> HTMLResponse:
         if not register_access()["verifier"]:
-            return HTMLResponse(page("Staff sign-in", '<section><h2>Staff sign-in</h2>'
-                                     '<p>An administrator needs to set the staff password in <a href="/admin">Admin</a>.</p>'
-                                     '</section>'), status_code=status)
-        notice = f'<p role="alert">{escape(message)}</p>' if message else ""
-        return HTMLResponse(page("Staff sign-in", f'''<section><h2>Staff sign-in</h2>{notice}
+            return HTMLResponse(signin_page("Staff sign-in",
+                                     '<p>An administrator needs to set the staff password in <a href="/admin">Admin</a>.</p>'), status_code=status)
+        notice = f'<p class="signin-notice" role="alert">{escape(message)}</p>' if message else ""
+        return HTMLResponse(signin_page("Staff sign-in", f'''{notice}
             <form method="post" action="/login"><input type="hidden" name="next" value="{escape(destination)}">
             <label>Staff password <input type="password" name="password" autocomplete="current-password" required></label>
-            <button type="submit">Sign in</button></form></section>'''), status_code=status)
+            <button type="submit">Sign in</button></form>'''), status_code=status)
 
     @app.get("/login")
     def register_login(request: Request, next: str = "/"):
@@ -1560,7 +1596,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         if not config or not config["required"] or admin_csrf(request) or staff_csrf(request, config):
             return RedirectResponse(destination, status_code=303)
         if not transport_ok(request):
-            return HTMLResponse(page("Staff sign-in", "<p>This server requires HTTPS for staff sign-in.</p>"), status_code=403)
+            return HTMLResponse(signin_page("Staff sign-in", "<p>This server requires HTTPS for staff sign-in.</p>"), status_code=403)
         return register_login_page(destination)
 
     @app.post("/login")
@@ -1595,11 +1631,11 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             raise HTTPException(403, "Reload the plate log before signing out.")
         return sign_out(request, "/", STAFF_COOKIE, staff_sessions)
 
-    def show(content: str, status: int = 200) -> HTMLResponse:
-        return HTMLResponse(page("Admin", f'<div class="admin admin-login"><h2>Admin</h2>{content}</div>', recovery_hold=recovery_hold), status_code=status)
+    def show(content: str, status: int = 200, *, heading: str = "Administrator sign-in") -> HTMLResponse:
+        return HTMLResponse(signin_page("Admin", content, heading=heading, recovery_hold=recovery_hold), status_code=status)
 
     def login_page(message: str = "", status: int = 200) -> HTMLResponse:
-        notice = f'<p role="alert">{escape(message)}</p>' if message else ""
+        notice = f'<p class="signin-notice" role="alert">{escape(message)}</p>' if message else ""
         return show(notice + '''<form method="post" action="/admin/login">
             <label>Administrator password <input type="password" name="password" autocomplete="current-password" required></label>
             <button type="submit">Sign in</button></form>''', status)
@@ -1616,7 +1652,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             <div class="form-actions"><button type="submit">Change password</button></div></form></section>'''
 
     def initial_password_page(csrf: str, message: str = "Choose a new password to unlock Admin.", status: int = 200) -> HTMLResponse:
-        return show(f'<p role="status">{escape(message)}</p>{password_form(csrf)}', status)
+        return show(f'<p role="status">{escape(message)}</p>{password_form(csrf)}', status, heading="Set administrator password")
 
     def dashboard(csrf: str, message: str = "", status: int = 200, *, section: str = "axis-cameras",
                   camera_selection: str | None = None, camera_error: CameraFormError | None = None, camera_saved: str = "",
@@ -1780,7 +1816,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             return show("<p>This server requires HTTPS for Admin sign-in.</p>")
         current = credential(request)
         if not current:
-            return show("<p>Set an administrator password on the server to activate this tab.</p>")
+            return show("<p>Set an administrator password on the server to enable administrator sign-in.</p>")
         csrf = admin_csrf(request, allow_initial=True)
         if csrf:
             if current.startswith(INITIAL_ADMIN_PREFIX):
