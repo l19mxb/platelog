@@ -3,6 +3,9 @@ import json
 from uuid import uuid4
 
 STATUS_LABELS = {"registered": "Site Registered", "offboarded": "Offboarded User", "unregistered": "Site Unregistered"}
+# Blacklisting is independent of the imported directory, but can narrow its viewer.
+REGISTRATION_FILTER_LABELS = {"": "All vehicles", **STATUS_LABELS, "blacklisted": "Blacklisted"}
+REGISTRATION_FILTER_ERROR = "Choose All vehicles, Site Registered, Offboarded User, Site Unregistered or Blacklisted."
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS vehicle_directory (
     plate_key TEXT PRIMARY KEY, plate TEXT NOT NULL,

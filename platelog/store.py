@@ -20,7 +20,8 @@ from .ignored import IgnoredChanged, MAX_ENTRIES as IGNORED_LIMIT, validate_entr
 from .email_alerts import DEFAULT_SMTP, DEFAULT_SUBJECT, parse_smtp_settings, smtp_ready
 from .diagnostics import record_event
 from .vehicle_import import PlateImport
-from .directory import (SCHEMA as DIRECTORY_SCHEMA, STATUS_LABELS, RegistrationChanged,
+from .directory import (SCHEMA as DIRECTORY_SCHEMA, STATUS_LABELS, REGISTRATION_FILTER_LABELS,
+                        REGISTRATION_FILTER_ERROR, RegistrationChanged,
                         changes as directory_changes, details as directory_details, status_sql)
 from .tester import TESTER_CAMERA, tester_credentials
 from . import archives
@@ -211,21 +212,22 @@ PASSAGE_MATCH = f"""FROM passages p WHERE p.first_ms BETWEEN ? AND ?
         SELECT 1 FROM packets r WHERE r.passage_id=p.id
         AND (r.plate_key=? OR (? AND instr(r.plate_key,?)>0))))
     AND (?='' OR ?=coalesce((
-        SELECT site.status FROM vehicle_directory site WHERE site.plate_key=p.history_plate_key), 'unregistered'))
+        SELECT site.status FROM vehicle_directory site WHERE site.plate_key=p.history_plate_key), 'unregistered')
+        OR (?='blacklisted' AND {blacklisted_sql('p.history_plate_key')}))
     AND (? OR NOT {ignored_sql('p.history_plate_key')})"""
 
 
 def passage_match_args(plate: str, camera: str, partial_plate: bool, start_ms: int | None, end_ms: int | None,
                        registration: str = "", include_ignored: bool = False):
-    if registration not in {"", "registered", "unregistered", "offboarded"}:
-        raise ValueError("Choose All vehicles, Site Registered, Offboarded User or Site Unregistered.")
+    if registration not in REGISTRATION_FILTER_LABELS:
+        raise ValueError(REGISTRATION_FILTER_ERROR)
     if type(include_ignored) is not bool:
         raise ValueError("Choose whether to include ignored reads.")
     key = plate_key(plate)
     if plate and not key:
         return None
     return (start_ms if start_ms is not None else 0, end_ms - 1 if end_ms is not None else 253402300799999,
-            *camera_match_args(camera), key, key, partial_plate, key, registration, registration, include_ignored)
+            *camera_match_args(camera), key, key, partial_plate, key, registration, registration, registration, include_ignored)
 DEFAULT_REGISTER_ACCESS = {"required": False, "verifier": "", "revision": ""}
 
 

@@ -60,7 +60,7 @@ from .recovery import RecoveryProfile
 from .store import RegistrationChanged, Store
 from .time_ranges import form_controls as time_range_controls, resolve_window, time_bound
 from .vehicle_import import IMPORT_BYTES, parse_plate_import
-from .directory import STATUS_LABELS
+from .directory import STATUS_LABELS, REGISTRATION_FILTER_LABELS, REGISTRATION_FILTER_ERROR
 from .export_media import export_thumbnail, prepare_photos, PhotoPreparationCancelled
 from .export_bundle import build_export, ExportLimitError
 from .vehicle_history_ui import CSS as VEHICLE_HISTORY_CSS, render_history
@@ -1002,7 +1002,7 @@ def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | Zo
     summary = [("Filter", "Value"), ("Timed search", filters.time_label), ("From (inclusive)", lower),
                ("To (exclusive)" if filters.as_of is not None else "To (inclusive minute)", upper), ("Time zone", str(zone)),
                ("Vehicle Registration", filters.plate or "All registrations"),
-               ("Site registration", STATUS_LABELS.get(filters.registration, "All vehicles")),
+               ("Site registration", REGISTRATION_FILTER_LABELS[filters.registration]),
                ("Camera", selection_label(filters.camera, CAMERA_NAMES)),
                ("Passages", len(rows)), ("Embedded photos", "Included" if include_photos else "Omitted"),
                ("Ignored reads", "Included" if include_ignored else "Excluded"),
@@ -2571,8 +2571,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                             duration: str = Query("10", max_length=4), unit: str = Query("minutes", max_length=8),
                             view: str = Query("", max_length=6), apply: str = Query("", max_length=3),
                             as_of: int | None = Query(None, ge=0, le=253402300799999)) -> RegisterFilters:
-        if registration not in {"", "registered", "unregistered", "offboarded"}:
-            raise HTTPException(400, "Choose All vehicles, Site Registered, Offboarded User or Site Unregistered.")
+        if registration not in REGISTRATION_FILTER_LABELS:
+            raise HTTPException(400, REGISTRATION_FILTER_ERROR)
         if view not in {"", "live", "search"}:
             raise HTTPException(400, "Choose Live or Search.")
         if apply not in {"", "now"}:
@@ -2647,7 +2647,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             selected = " selected" if filters.camera == key else ""
             options.append(f'<option value="{escape(key)}"{selected}>{escape(CAMERA_NAMES.get(key, key))}</option>')
         registration_options = "".join(f'<option value="{key}"{" selected" if filters.registration == key else ""}>{label}</option>'
-                                       for key, label in (("", "All vehicles"), *STATUS_LABELS.items()))
+                                       for key, label in REGISTRATION_FILTER_LABELS.items())
         time_controls = time_range_controls(filters) if searching else '''<input type="hidden" name="range" value="all"><input type="hidden" name="start" value=""><input type="hidden" name="end" value=""><input type="hidden" name="duration" value="10"><input type="hidden" name="unit" value="minutes"><input type="hidden" name="as_of" value="" disabled>'''
         live_actions = '' if searching else '<button type="submit">Filter</button><a href="/?camera=" data-clear-search>Clear filters</a>'
         mode_control = '<input type="hidden" name="view" value="search">' if searching else ''
@@ -2656,7 +2656,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                 'Choose which cameras appear and sound in Live on this browser. The choice is remembered here. All cameras continue logging; VAPIX and email rules are unchanged. All cameras includes future cameras; selected cameras does not. Changing selection starts sounds with fresh reads only.')))
         controls = f'''<form id="register-search" action="{page_path}" method="get" data-page-path="{page_path}" data-view="{"search" if searching else "live"}">{mode_control}<label>Vehicle Registration <input type="search" name="plate" maxlength="128" value="{escape(filters.plate)}" autocomplete="off" spellcheck="false"></label>
             {camera_control}
-            <label>Site registration <select name="registration" title="Matches the current site registration list, as shown beside each vehicle.">{registration_options}</select></label>
+            <label>Site registration <select name="registration" title="Matches the current site registration list. Blacklisted shows vehicles on the enabled blacklist, including registered and offboarded vehicles.">{registration_options}</select></label>
             {time_controls}{live_actions}</form>'''
         toggles = "".join(f'<label><input type="checkbox" id="show-{key}" data-column-toggle="{key}" checked> {"PSF #" if key == "psf" else key.title()}</label>'
                           for key in ("name", "psf", "history", "camera", *VEHICLE_COLUMNS))
