@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 
 from .admin_ui import field, help_tip
 from .credentials import MIN_PASSWORD_LENGTH
+from .display_time import format_datetime
 
 
 ADMIN_URL = "/admin?section=post-accounts"
@@ -38,7 +39,7 @@ def _hidden(csrf: str, account: dict | None = None) -> str:
 def _password_fields(prefix: str) -> str:
     password = field(prefix + "-password", "Password",
         f'<input type="password" name="password" minlength="{MIN_PASSWORD_LENGTH}" maxlength="1024" autocomplete="new-password" required>',
-        f"Use at least {MIN_PASSWORD_LENGTH} characters. This password is shared by the team using this post account.")
+        f"Use at least {MIN_PASSWORD_LENGTH} characters. This password is shared by the team using this user account.")
     confirmation = field(prefix + "-confirmation", "Confirm password",
         f'<input type="password" name="confirmation" minlength="{MIN_PASSWORD_LENGTH}" maxlength="1024" autocomplete="new-password" required>',
         "Enter the same password again. Passwords are never displayed after saving.")
@@ -50,7 +51,7 @@ def _activity_rows(activity: list[dict], zone) -> str:
     for event in activity[:100]:
         try:
             stamp = datetime.fromtimestamp(int(event["at_ms"]) / 1000, zone)
-            at = f'<time datetime="{escape(stamp.isoformat(timespec="seconds"))}">{stamp.strftime("%d/%m/%Y %H:%M:%S")}</time>'
+            at = f'<time datetime="{escape(stamp.isoformat(timespec="seconds"))}" title="{escape(stamp.strftime("%Z %z"))}">{format_datetime(stamp)}</time>'
         except (KeyError, TypeError, ValueError, OverflowError, OSError):
             at = escape(str(event.get("time", "—")))
         username = event.get("account_name", event.get("username", "Unknown account"))
@@ -73,12 +74,12 @@ def panel(csrf: str, accounts: list[dict], activity: list[dict], *, selected: di
         enabled = _enabled(account.get("enabled", False))
         rows.append(f'''<tr><th scope="row">{name}</th><td><span class="post-account-status{' disabled' if not enabled else ''}">{'Enabled' if enabled else 'Disabled'}</span></td>
             <td><a href="{escape(link)}" aria-label="Manage {name}">Manage</a></td></tr>''')
-    listing = (f'''<div class="scroll post-account-table"><table aria-label="Post accounts">
+    listing = (f'''<div class="scroll post-account-table"><table aria-label="User accounts">
         <thead><tr><th scope="col">Username</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
         <tbody>{''.join(rows)}</tbody></table></div>''' if rows else
-        '<p class="muted">No post accounts yet. Add your first post below.</p>')
+        '<p class="muted">No user accounts yet. Add an account below.</p>')
     enabled_count = sum(_enabled(account.get("enabled", False)) for account in accounts)
-    introduction = (f'<section><p>Post accounts are Operators. They can use Live, Search and exports; administrator access remains separate.</p>'
+    introduction = (f'<section><p>User accounts have the Operator role. Teams can share a named account such as Main Gate or Reception. They can use Live, Search and exports; administrator access remains separate.</p>'
                     f'<p class="muted">{len(accounts):,} accounts · {enabled_count:,} enabled</p>{listing}</section>')
     values = {**(selected or {}), **(draft or {})}
     if selected:
@@ -91,9 +92,9 @@ def panel(csrf: str, accounts: list[dict], activity: list[dict], *, selected: di
         access_help = help_tip("post-account-enabled", "Account access",
             "Disabling prevents sign-in and ends this account's active sessions. Enabling allows sign-in with its current password.")
         revoke_help = help_tip("post-account-revoke", "Sign out all sessions",
-            "Ends every browser session using this post account. The password stays the same, so the team can sign in again.")
+            "Ends every browser session using this user account. The password stays the same, so the team can sign in again.")
         editor = f'''<section id="post-account-editor" class="camera-editor"><div class="post-account-editor-heading"><h3>Manage {name}</h3>
-            <a href="{ADMIN_URL}#post-account-editor">Add another post</a></div>
+            <a href="{ADMIN_URL}#post-account-editor">Add another account</a></div>
             <p class="muted">Operator account · {'Enabled' if is_enabled else 'Disabled'}</p>
             <h4>Reset password</h4><p class="form-note">A new password signs out this account's active sessions.</p>
             <form class="form-grid" method="post" action="/admin/post-accounts">{_hidden(csrf, selected)}
@@ -106,21 +107,21 @@ def panel(csrf: str, accounts: list[dict], activity: list[dict], *, selected: di
             <form method="post" action="/admin/post-accounts">{_hidden(csrf, selected)}
             <label class="enable"><input type="checkbox" name="confirm" value="yes" required>Confirm signing out all sessions for {name}</label>
             <button class="secondary" type="submit" name="action" value="revoke">Sign out all sessions</button></form></div>
-            <p><a href="{ADMIN_URL}">Back to post accounts</a></p></section>'''
+            <p><a href="{ADMIN_URL}">Back to user accounts</a></p></section>'''
     else:
         username = field("post-account-name", "Username",
             f'<input name="name" value="{escape(str(values.get("name", values.get("username", ""))))}" maxlength="64" placeholder="e.g. Main Gate" autocomplete="off" spellcheck="false" required>',
-            "Use the post name, such as Main Gate or Reception. Spaces are allowed and sign-in is not case-sensitive.", wide=True)
+            "Use a username or team name, such as Main Gate or Reception. Spaces are allowed and sign-in is not case-sensitive.", wide=True)
         enabled = _enabled(values.get("enabled", True))
         enabled_help = help_tip("post-account-create-enabled", "Enabled",
             "Leave enabled so the team can sign in immediately. A disabled account cannot sign in.")
-        editor = f'''<section id="post-account-editor" class="camera-editor"><h3>Add post account</h3>
+        editor = f'''<section id="post-account-editor" class="camera-editor"><h3>Add user account</h3>
             <form class="form-grid" method="post" action="/admin/post-accounts">{_hidden(csrf)}
             {username}{_password_fields('post-account-create')}
             <div class="enable field-wide"><label class="enable"><input type="checkbox" name="enabled" value="yes"{' checked' if enabled else ''}>Enabled</label>{enabled_help}</div>
             <div class="form-actions"><button type="submit" name="action" value="create">Create account</button></div></form></section>'''
     audit_help = help_tip("post-account-activity", "Account activity",
-        "Records the post account used, the time, client IP address and outcome. It does not identify the individual operator's Windows account.")
+        "Records the named user account used, the time, client IP address and outcome. A shared account does not identify the individual operator's Windows account.")
     audit_rows = _activity_rows(activity, zone)
     audit = (f'''<section><h3>Recent account activity {audit_help}</h3><p class="muted">Latest {min(len(activity), 100):,} entries · {escape(str(zone))}</p>
         <div class="scroll post-account-activity"><table aria-label="Recent account activity"><thead><tr>

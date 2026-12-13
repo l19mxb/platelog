@@ -3,6 +3,8 @@
 !requirements.txt
 !platelog/
 !platelog/*.py
+!platelog/assets/
+!platelog/assets/*.png
 !platelog/fixtures/
 !platelog/fixtures/*.jpg
 !examples/

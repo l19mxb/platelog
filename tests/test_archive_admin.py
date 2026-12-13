@@ -162,7 +162,7 @@ class ArchiveAdminTests(unittest.IsolatedAsyncioTestCase):
         }), 'Synthetic archive status')
         _, _, page = await self.call(ADMIN, cookie=self.cookie)
         self.assertIn(b'role="alert">Failed &lt;synthetic&gt;', page)
-        self.assertIn(b'Last successful archive: 2026-12-09T02:00:01+00:00', page)
+        self.assertIn(b'Last successful archive: 9 December 2026 02:00', page)
         self.assertIn(b'<dt>Passages</dt><dd>7</dd>', page)
         self.assertIn(b'<dt>Packets</dt><dd>9</dd>', page)
 

@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from .admin_ui import field, help_tip
 from .alarms import ALL_CAMERAS, ALARM_ACTIONS, ALARM_MODES, ALARM_TRIGGERS, MAX_COMMAND_LENGTH, SECRET_PREFIX, pulse_path
 from .email_alerts import DEFAULT_SUBJECT, SECURITY_LABELS, SMTP_SECRET_PREFIX
+from .display_time import format_datetime
 from .tester import TESTER_CAMERA
 
 SITE_TRIGGERS = ALARM_TRIGGERS
@@ -159,7 +160,7 @@ def alarm_activity(recent: list[Row], zone: timezone | ZoneInfo) -> str:
             details.append(f'<div><strong>{"VAPIX" if action == "vapix" else "Email"}: {RESULTS.get(delivery["result"], delivery["result"])}</strong>'
                            f' · {escape(delivery["detail"])}</div>')
         detail = "".join(details) if details else escape(item["detail"])
-        rows.append(f'''<tr><td><time datetime="{recorded.isoformat()}">{recorded:%d/%m %H:%M:%S}</time></td>
+        rows.append(f'''<tr><td><time datetime="{recorded.isoformat()}" title="{escape(recorded.strftime('%Z %z'))}">{format_datetime(recorded)}</time></td>
             <td>{escape(item["camera"])}</td><td><a href="/passages/{item["passage_id"]}">{escape(item["plate"])}</a></td>
             <td><strong>{RESULTS[item["result"]]}</strong><br>{detail}</td></tr>''')
     return f'''<div class="scroll camera-table" role="region" aria-label="Recent alarm activity" tabindex="0">

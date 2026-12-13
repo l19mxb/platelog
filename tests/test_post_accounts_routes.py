@@ -116,7 +116,7 @@ class PostAccountRouteTests(unittest.IsolatedAsyncioTestCase):
         status, _, body = await request(self.app, 'GET', '/admin?section=post-accounts', cookie=operator)
         self.assertEqual(status, 200)
         self.assertIn(b'Administrator password', body)
-        self.assertNotIn(b'Post accounts are Operators', body)
+        self.assertNotIn(b'User accounts are Operators', body)
         status, _, _ = await self.manage(operator, 'not-an-admin-token', action='create', name='Hidden Privilege',
                                         password=GATE_PASSWORD, confirmation=GATE_PASSWORD, enabled='yes', role='administrator')
         self.assertEqual(status, 403)

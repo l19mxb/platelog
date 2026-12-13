@@ -2,6 +2,14 @@
 
 PlateLog keeps recent passages in its live database and preserves older passages in quarterly archive files. Archives remain available to Search, vehicle history and exports. Archiving does not replay sounds, relay commands or email alerts.
 
+## What nightly, 90 days and quarterly mean
+
+- **90 days live** is an age window, not a delay between archive jobs. Newer passages stay in live storage; older eligible passages can move to archives.
+- **Nightly at 02:00** is the default job schedule, using the configured display timezone. Each run checks for passages that have aged out of the live window.
+- **Quarterly** is how files are organised: device capture dates in UTC January–March, April–June, July–September or October–December. The daily job creates or appends to those quarter files; it does not wait until a quarter ends.
+
+Search and reports read matching archives automatically. An archived passage does not need to be restored into the live database to be viewed or exported. Photo retention is a separate setting.
+
 ## Configure in Admin
 
 Open **Admin → Archives**.
@@ -10,9 +18,9 @@ Open **Admin → Archives**.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| Enable nightly archiving | On | Pause or resume new archive jobs. Pausing does not delete records or hide existing archives. |
-| Keep live passages | 90 days | Older eligible passages move out of live storage after their archive copy is verified. |
-| Run time | 02:00 | Daily, in the application's display time zone. |
+| Enable automatic archiving | On | Pause or resume new archive jobs. Pausing does not delete records or hide existing archives. |
+| Live data window (days) | 90 days | Older eligible passages move out of live storage after their archive copy is verified. |
+| Daily archive time | 02:00 | When the job runs each day, in the application's display timezone. |
 | Destination folder | Data folder's `archives` subfolder | A local server folder writable by the runtime account. |
 | Archive grouping | Calendar quarter | Separate UTC capture-calendar files for Q1, Q2, Q3 and Q4; searches still use the configured display timezone. |
 

@@ -59,7 +59,9 @@ Use the DNS name from Step 1 in the health check.
 Invoke-RestMethod -Uri 'https://platelog.example.internal/healthz' -TimeoutSec 10 -ErrorAction Stop
 ```
 
-Expect **ready** in **pilot** mode. Open `/login`, enter username **admin** and the configured Admin password (or one-time **admin** if selected during setup), then complete any required password change. `/admin` remains a separate recovery entry point. Create each operator login under **Post accounts**, for example **Main Gate** and **Reception**. Use separate passwords of at least 14 characters. Under **Access & security**, enable **Require staff sign-in**, then test a post login in a private browser window. Creating the first post account retires legacy **Staff** access. Keep the separate administrator password available. Password reset, Disable and Sign out all sessions end only that post's sessions.
+Expect **ready** in **pilot** mode. Open `/login`, enter username **admin** and the configured Admin password (or one-time **admin** if selected during setup), then complete any required password change. `/admin` remains a separate recovery entry point. Create each operator login under **User accounts**, for example **Main Gate** and **Reception**. Use separate passwords of at least 14 characters. Under **Access & security**, enable **Require staff sign-in**, then test an Operator login in a private browser window. Creating the first user account retires legacy **Staff** access. Keep the separate administrator password available. Password reset, Disable and Sign out all sessions end only that account's sessions.
+
+Use **Search settings** in Admin to find a section by name or setting, such as password, SMTP or backup. Choose a result to open it; searching does not change settings.
 
 **Standalone PC.** Run the [trust helper](examples/Trust-PlateLogCertificate.ps1) as the staff user from the handoff folder. Use IT's approved public DER `.cer` and its verified SHA-256.
 
@@ -99,7 +101,7 @@ Choose IT-managed or PlateLog-generated and review the expiry. For a generated r
 
 ## Change or reset the Admin password
 
-Operators cannot disable accounts or reset passwords themselves. Five failed post attempts cause a five-minute connection-IP cooldown; Admin's separate cooldown also lasts five minutes. Admin can reset or re-enable any post account. A changed administrator password never falls back to **admin/admin**.
+Operators cannot disable accounts or reset passwords themselves. Five failed Operator attempts cause a five-minute connection-IP cooldown; Admin's separate cooldown also lasts five minutes. Admin can reset or re-enable any user account. A changed administrator password never falls back to **admin/admin**.
 
 Use **Admin → Access & security → Change administrator password**. For a forgotten Admin password, IT can run the interactive local reset below against the active data folder. Existing Admin sessions end.
 
@@ -118,6 +120,8 @@ Use **Admin → Access & security → Change administrator password**. For a for
 ## Search and export
 
 **Live** monitors incoming reads and refreshes page one every five seconds. **Search** reviews a fixed time window, starting at **Last 10 minutes**. Set **Timed search**, then press **Search**; time-field edits do not apply until that button is pressed. Search does not poll for new rows. Pagination, other filters and Excel retain the applied window; underlying OCR/import/retention data can still change. **Return to Live** resumes monitoring. Custom fields initially suggest midnight in the site timezone; choose the dates/end time you need. The full To minute is included, not the whole day.
+
+Full timestamps displayed in the browser use **13 December 2026 14:00** in the configured display timezone. Table Date and Time columns remain separate. Payloads, APIs and reports retain machine-readable timestamps, including ISO 8601 and UTC offsets where supplied; the display format does not alter event time.
 
 Open **Export Excel** beside **Columns**, then **Download Excel**. It always includes matching ignored reads, labelled **Ignored** and **Ignore reason**. Photos start unticked and take longer. The entire export is limited to **10,000 passages**, including ignored reads. Photo workbooks split at **5,000 photos or 32 MiB of thumbnails** and download together in one ZIP. Progress and **Cancel export** remain available. [Export safeguards](README.md#open-the-browser-preview).
 
@@ -145,10 +149,10 @@ Open **Admin → Ignored registrations** to add an exact registration and reason
 
 ## Configure archives and photo retention
 
-1. Open **Admin → Archives**. Keep nightly archiving enabled, **90 days live**, and choose the run time in the site timezone. The default is **02:00**.
+1. Open **Admin → Archives**. **90 days live** is the age of data kept in the live database. The archive job runs **each day at 02:00** by default, in the site timezone, moving older eligible passages. **Quarterly** describes the archive files' UTC capture-calendar grouping, not the run frequency.
 2. Keep the default local archive folder or enter an approved local data-volume path. Give the runtime identity Modify access and select **Test folder**. UNC shares are not supported for SQLite archive files.
 3. Set **Admin → Data & retention → Keep photos (days)** separately; default **90**. Pausing archiving preserves unarchived records. Archives have no automatic expiry.
-4. Test an older-date **Search**, vehicle history and Excel/CSV output. Back up the main database, all recorded quarter-file locations and photos together. A destination change affects new quarters; it does not move existing files. [Archive recovery and behaviour](docs/ARCHIVING.md).
+4. Test an older-date **Search**, vehicle history and Excel/CSV output. Matching archives are included automatically; no manual restore is needed for an ordinary search. Back up the main database, all recorded quarter-file locations and photos together. A destination change affects new quarters; it does not move existing files. [Archive recovery and behaviour](docs/ARCHIVING.md).
 
 ## Schedule full recovery backups
 

@@ -166,8 +166,9 @@ class VehicleHistoryRoutes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status,200)
         self.assertIn(b'Site status at read',body)
         self.assertIn(b'Site Unregistered',body)
-        self.assertIn(b'Device capture time (UTC)',body)
-        self.assertIn(b'Server received time (UTC)',body)
+        self.assertIn(b'<th>Device capture time</th>',body)
+        self.assertIn(b'<th>Server received time</th>',body)
+        self.assertIn(b'Both are shown to the minute in UTC.',body)
 
     async def test_older_selected_pass_is_marked_only_in_all_scope_and_expired_photo_label_is_clear(self):
         path='/passages/'+self.ids[104]

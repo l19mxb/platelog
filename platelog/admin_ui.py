@@ -14,10 +14,34 @@ SECTIONS = {
     "backups": ("Backups", "Schedule verified full recovery backups to protected storage."),
     "retention": ("Data & retention", "Manage stored passages, photos and automatic cleanup."),
     "access": ("Access & security", "Control sign-in requirements and the administrator password."),
-    "post-accounts": ("Post accounts", "Manage operator logins for Main Gate, Reception and other posts."),
+    "post-accounts": ("User accounts", "Manage operator usernames, passwords and account access for teams such as Main Gate and Reception."),
     "system": ("System", "Manage display time, listener ports and service operation."),
     "diagnostics": ("Diagnostics", "Download a support bundle for offline troubleshooting."),
 }
+
+# Only public setting names belong here. Never index rendered forms or stored
+# values: searching must not expose a configured username, path or credential.
+SEARCH_TERMS = {
+    "axis-cameras": "camera event receiver http https push authentication credentials username password address enabled tester download sender",
+    "registered-vehicles": "csv xlsx excel import replace add vehicle directory registration authorised authorized offboarded name psf scheduled refresh duplicate skipped",
+    "blacklisted-vehicles": "blacklist blocked vehicle registration reason instructions alert",
+    "ignored-vehicles": "ignore ignored misread plate registration hide viewer evidence",
+    "alarms": "rule vapix relay output pulse smtp email mail notification registered unregistered offboarded blacklist command log only live",
+    "audible-alerts": "audio sound chime ding tone siren volume registered unregistered offboarded blacklist mute",
+    "csv-reports": "csv export report schedule nightly destination folder path read write permissions test previous day",
+    "archives": "archive archiving ninety 90 days live window nightly quarterly quarter history storage folder search older preserve restore",
+    "backups": "backup recovery restore rebuild full zip schedule nightly destination folder path read write permissions test keep copies",
+    "retention": "retention photo image cleanup purge delete expiry expiration days age storage",
+    "access": "login sign in security authentication administrator admin password change required",
+    "post-accounts": "user users account accounts post operator team username password reset enable disable active sessions revoke audit activity login sign in main gate reception",
+    "system": "system display time date timezone clock ntp ports staff camera listener restart service",
+    "diagnostics": "debug logs errors fault support download bundle troubleshooting one two three days all",
+}
+
+
+def setting_search_text(key: str) -> str:
+    label, description = SECTIONS[key]
+    return f"{label} {description} {SEARCH_TERMS.get(key, '')}".lower()
 
 
 def section_url(key: str) -> str:
@@ -48,14 +72,21 @@ def admin_shell(section: str, content: str, csrf: str, *, message: str = "", err
     title = heading or title
     intro = description if description is not None else intro
     links, options = [], []
-    for key, (label, _) in SECTIONS.items():
+    for key, (label, description_text) in SECTIONS.items():
         current = ' aria-current="page"' if key == section else ""
-        links.append(f'<a href="{section_url(key)}"{current}>{escape(label)}</a>')
+        links.append(f'<a href="{section_url(key)}" data-admin-search-link '
+                     f'data-search="{escape(setting_search_text(key))}"{current}>'
+                     f'<span>{escape(label)}</span><span class="setting-summary">{escape(description_text)}</span></a>')
         options.append(f'<option value="{section_url(key)}"{" selected" if key == section else ""}>{escape(label)}</option>')
     notice = (f'<p class="notice{" error" if error else ""}" role="{"alert" if error else "status"}">{escape(message)}</p>'
               if message else "")
+    search_help = help_tip("settings-search", "Search settings",
+        "Find a settings section by name or setting, such as password, SMTP, retention or backup. Choose a result to open it. Searching does not change or save settings.")
     return f'''<div class="admin-shell"><aside class="admin-sidebar"><h2>Administration</h2>
-        <nav aria-label="Admin settings">{"".join(links)}</nav>
+        <div class="admin-settings-search"><div class="settings-search-label"><label for="admin-settings-search">Search settings</label>{search_help}</div>
+        <input id="admin-settings-search" type="search" data-admin-search placeholder="e.g. backup" autocomplete="off" spellcheck="false" aria-controls="admin-settings-links" aria-describedby="admin-settings-search-status">
+        <p id="admin-settings-search-status" class="settings-search-status" data-admin-search-status role="status" aria-live="polite" aria-atomic="true" hidden></p></div>
+        <nav id="admin-settings-links" aria-label="Admin settings">{"".join(links)}</nav>
         <div class="mobile-admin-nav"><label for="admin-section-nav">Settings section</label>
         <select id="admin-section-nav" data-admin-nav>{"".join(options)}</select></div>
         <form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="{escape(csrf)}">
@@ -78,8 +109,17 @@ CSS = """
 .admin-shell { display:grid; grid-template-columns:232px minmax(0,1fr); min-height:calc(100dvh - 64px); }
 .admin-sidebar { background:#f4f7fa; padding:24px 12px; border-right:1px solid #d3dce5; }
 .admin-sidebar h2 { font-size:19px; margin:0 12px 20px; }
+.admin-sidebar [hidden] { display:none !important; }
+.admin-settings-search { margin:0 8px 16px; }
+.settings-search-label { display:flex; align-items:center; gap:7px; margin-bottom:6px; }
+.settings-search-label label { font-size:13px; font-weight:600; color:#40576e; }
+.admin-settings-search input { box-sizing:border-box; width:100%; min-width:0; padding:9px 10px; border:1px solid #9eacb9;
+    border-radius:5px; background:#fff; color:#172638; font:14px/1.35 system-ui,sans-serif; }
+.settings-search-status { margin:7px 2px 0; color:#4b5d70; font-size:12px; }
 .admin-sidebar nav { display:grid; gap:4px; }
 .admin-sidebar nav a { display:block; padding:10px 12px; font-size:15px; color:#172638; text-decoration:none; border-radius:5px; }
+.admin-sidebar nav .setting-summary { display:none; }
+.admin-sidebar.searching nav .setting-summary { display:block; font-size:12px; line-height:1.45; margin-top:3px; opacity:.85; }
 .admin-sidebar nav a:hover { background:#e3ebf4; }
 .admin-sidebar nav a[aria-current] { background:#194b79; color:white; font-weight:650; }
 .admin-sidebar form { margin:28px 12px 0; }
@@ -171,8 +211,11 @@ button.help-button { display:inline-flex; justify-content:center; align-items:ce
     .admin-page .tabs { gap:4px; }
     .admin-page .tabs a { padding:7px 10px; }
     .admin-shell { display:block; }
-    .admin-sidebar { display:flex; align-items:center; gap:12px; padding:12px 16px; border:0; border-bottom:1px solid #d3dce5; }
+    .admin-sidebar { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:12px 16px; border:0; border-bottom:1px solid #d3dce5; }
     .admin-sidebar h2, .admin-sidebar nav { display:none; }
+    .admin-settings-search { flex:1 0 100%; margin:0; }
+    .admin-sidebar.searching nav { display:grid; flex:1 0 100%; }
+    .admin-sidebar.searching .mobile-admin-nav { display:none; }
     .admin-sidebar form { margin:0; padding-top:17px; }
     .mobile-admin-nav { display:grid; flex:1; min-width:0; gap:4px; color:#4b5d70; font-size:12px; }
     .mobile-admin-nav select { width:100%; min-width:0; padding:8px; color:#172638; background:white; border:1px solid #9eacb9;
@@ -189,10 +232,45 @@ button.help-button { display:inline-flex; justify-content:center; align-items:ce
 }
 """
 
-JS = """
+JS = r"""
 (() => {
     const nav = document.querySelector('[data-admin-nav]');
     nav?.addEventListener('change', () => { location.href = nav.value; });
+    const search = document.querySelector('[data-admin-search]');
+    if (search) {
+        const sidebar = search.closest('.admin-sidebar');
+        const links = Array.from(sidebar.querySelectorAll('[data-admin-search-link]'));
+        const status = sidebar.querySelector('[data-admin-search-status]');
+        const visibleLinks = () => links.filter(link => !link.hidden);
+        function filterSettings() {
+            const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+            for (const link of links) link.hidden = words.some(word => !link.dataset.search.includes(word));
+            sidebar.classList.toggle('searching', words.length > 0);
+            status.hidden = !words.length;
+            if (words.length) {
+                const count = visibleLinks().length;
+                status.textContent = count ? `${count} ${count === 1 ? 'section' : 'sections'} found. Choose a result.`
+                    : 'No settings found. Try camera, password or backup.';
+            } else status.textContent = '';
+        }
+        search.addEventListener('input', filterSettings);
+        search.addEventListener('search', filterSettings);
+        search.addEventListener('keydown', event => {
+            if (event.key === 'Escape') { search.value = ''; filterSettings(); }
+            if (search.value.trim() && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                const found = visibleLinks();
+                if (found.length) { event.preventDefault(); found[event.key === 'ArrowDown' ? 0 : found.length - 1].focus(); }
+            }
+        });
+        for (const link of links) link.addEventListener('keydown', event => {
+            if (!search.value.trim()) return;
+            const found = visibleLinks(), index = found.indexOf(link);
+            if (event.key === 'ArrowUp') { event.preventDefault(); (found[index - 1] || search).focus(); }
+            if (event.key === 'ArrowDown' && found[index + 1]) { event.preventDefault(); found[index + 1].focus(); }
+            if (event.key === 'Escape') { search.value = ''; filterSettings(); search.focus(); }
+        });
+        filterSettings();
+    }
     // Older documentation links still select the right Admin section.
     if (document.querySelector('.admin-shell') && location.pathname === '/admin' && !location.search.includes('section=')) {
         const aliases = {'axis-cameras':'axis-cameras','camera-editor':'axis-cameras',
@@ -287,8 +365,8 @@ JS = """
                 if (!response.ok) throw new Error('Backup status is temporarily unavailable. Reload this page to retry.');
                 const data = await response.json(), state = data.status;
                 text('message', state.message);
-                text('attempt', state.attempted_at);
-                text('success', state.last_success);
+                text('attempt', state.attempted_at_display ?? state.attempted_at);
+                text('success', state.last_success_display ?? state.last_success);
                 text('size', state.size_label);
                 text('files', state.files_label);
                 text('verification', state.verification_label);

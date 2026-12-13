@@ -1,5 +1,6 @@
 """Paginated history of a single canonical registration."""
 from datetime import datetime
+from .display_time import format_date, format_time, format_datetime
 from html import escape
 from urllib.parse import urlencode
 
@@ -55,15 +56,15 @@ def render_history(passage_id: str, history: dict, zone, camera_names: dict) -> 
         label = 'Image expired' if row.get('photo_expired') else 'No image'
         photo = f'<span class="vehicle-history-thumb no-photo muted">{label}</span>'
         if row['photo_id']:
-            photo = (f'<a href="{url}" aria-label="Open passage captured {escape(datetime.fromtimestamp(row["capture_ms"]/1000, zone).isoformat(timespec="seconds"))}">'
+            photo = (f'<a href="{url}" aria-label="Open passage captured {format_datetime(datetime.fromtimestamp(row["capture_ms"]/1000, zone))}">'
                      f'<img class="vehicle-history-thumb" src="/images/{row["photo_id"]}/thumbnail" alt="Vehicle image for {escape(row["plate"])}" loading="lazy" decoding="async"></a>')
         capture = datetime.fromtimestamp(row['capture_ms'] / 1000, zone)
         status = STATUS_LABELS.get(row.get('site_status_at_read'), 'Unknown')
         selected = bool(row.get('selected'))
         tag = '<span class="selected-pass">Selected pass</span>' if selected else f'<a href="{url}">Open passage</a>'
         rows.append(f'''<tr{' class="history-selected"' if selected else ''} data-history-id="{row['id']}">
-            <td>{photo}</td><td><a href="{url}">{escape(row['plate'])}</a></td><td>{capture.strftime('%d/%m/%Y')}</td>
-            <td><a href="{url}"><time datetime="{capture.isoformat(timespec='seconds')}" title="{escape(capture.strftime('%Z %z'))}">{capture.strftime('%H:%M:%S')}</time></a></td>
+            <td>{photo}</td><td><a href="{url}">{escape(row['plate'])}</a></td><td>{format_date(capture)}</td>
+            <td><a href="{url}"><time datetime="{capture.isoformat(timespec='seconds')}" title="{escape(capture.strftime('%Z %z'))}">{format_time(capture)}</time></a></td>
             <td>{escape(camera_names.get(row['camera'], row['camera']))}</td><td>{escape(status)}</td><td>{tag}</td></tr>''')
     table = (f'''<div class="scroll vehicle-history-table"><table aria-label="Vehicle history for {escape(history['plate'])}">
         <thead><tr><th scope="col">Image</th><th scope="col">Vehicle Registration</th><th scope="col">Capture date</th><th scope="col">Capture time</th>

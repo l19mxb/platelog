@@ -61,6 +61,7 @@ from .store import RegistrationChanged, Store
 from .time_ranges import form_controls as time_range_controls, resolve_window, time_bound
 from .vehicle_import import IMPORT_BYTES, parse_plate_import
 from .directory import STATUS_LABELS, REGISTRATION_FILTER_LABELS, REGISTRATION_FILTER_ERROR
+from .display_time import DISPLAY_TIME_JS, format_date, format_time, format_datetime, format_timestamp
 from .export_media import export_thumbnail, prepare_photos, PhotoPreparationCancelled
 from .export_bundle import build_export, ExportLimitError
 from .vehicle_history_ui import CSS as VEHICLE_HISTORY_CSS, render_history
@@ -74,6 +75,15 @@ main { padding: 24px clamp(12px, 2vw, 32px) 40px; }
 .recovery-hold { margin:12px; padding:12px 16px; border:2px solid #9a5d00; background:#fff5d6; color:#553400; }
 .backup-file-reference { overflow-wrap:anywhere; word-break:break-word; white-space:normal; }
 h1, h2, p { margin: 0; } h1 { font-size: 2.2rem; letter-spacing: -.045em; }
+.platelog-brand { display:inline-flex; align-items:center; gap:10px; }
+.brand-logo { width:44px; height:44px; object-fit:contain; flex:none; }
+.admin-page .brand-logo { width:36px; height:36px; filter:brightness(0) invert(1); }
+.signin-brand .brand-logo { width:56px; height:56px; }
+.archive-explainer { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; list-style:none; padding:0; margin:18px 0; }
+.archive-explainer li { padding:14px; background:#f4f7fa; border:1px solid #d3dce5; border-radius:8px; }
+.archive-explainer strong, .archive-explainer span { display:block; }
+.archive-explainer strong { margin-bottom:6px; color:#194b79; }
+@media(max-width:800px) { .archive-explainer { grid-template-columns:1fr; } }
 header { margin-bottom: 28px; } header p, .muted, caption { color: #4b5d70; }
 .header-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px 24px; }
 .register-clock { display: grid; gap: 2px; margin: 0; font-size: .875rem; }
@@ -390,7 +400,7 @@ main:has(#show-colour:not(:checked)) [data-column="colour"] { display: none; }
 .account-menu button { width: 100%; font-size: .875rem; }
 @media (max-width: 420px) { .signin-card { padding: 32px 24px; } }
 """
-JS = """
+JS = DISPLAY_TIME_JS + """
 for (const checkbox of document.querySelectorAll('[data-column-toggle]')) {
     const key = `platelog.column.${checkbox.dataset.columnToggle}`;
     try { checkbox.checked = localStorage.getItem(key) !== 'hidden'; } catch {}
@@ -407,15 +417,12 @@ if (clock) {
     let serverMs = Number(clock.dataset.serverMs);
     let syncedAt = performance.now();
     let zone = clock.dataset.zone;
-    const dateOptions = { day: '2-digit', month: '2-digit', year: 'numeric',
-                          hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' };
-    let format = new Intl.DateTimeFormat('en-AU', { ...dateOptions, timeZone: zone });
     let syncing = false;
 
     function showTime(element, value) {
         const date = new Date(value);
         element.dateTime = date.toISOString();
-        element.textContent = format.format(date);
+        element.textContent = formatPlateLogDateTime(value, zone);
     }
 
     function tick() {
@@ -433,7 +440,6 @@ if (clock) {
             syncedAt = performance.now();
             if (zone !== status.zone) {
                 zone = status.zone;
-                format = new Intl.DateTimeFormat('en-AU', { ...dateOptions, timeZone: zone });
                 clock.title = zone;
             }
             lastRead.hidden = status.last_read_ms === null;
@@ -1112,8 +1118,8 @@ def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | Zo
     return output.getvalue()
 
 
-def timestamp(value: int) -> str:
-    return datetime.fromtimestamp(value / 1000, timezone.utc).isoformat(sep=" ", timespec="seconds")
+def timestamp(value: int, zone=timezone.utc) -> str:
+    return format_timestamp(value, zone)
 
 
 def page(title: str, content: str, *, show_admin: bool = True, header_extra: str = "", recovery_hold: bool = False,
@@ -1128,9 +1134,9 @@ def page(title: str, content: str, *, show_admin: bool = True, header_extra: str
     admin_link = f'<a href="/admin"{admin_current}>Admin</a>' if show_admin else ""
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>{escape(title)} | PlateLog</title><link rel="stylesheet" href="/preview.css"><script defer src="/preview.js"></script>
+    <title>{escape(title)} | PlateLog</title><link rel="icon" type="image/png" href="/brand-mark.png"><link rel="stylesheet" href="/preview.css"><script defer src="/preview.js"></script>
     <script defer src="/audible.js"></script><script defer src="/admin.js"></script></head>
-    <body{' class="admin-page"' if tab == 'admin' else ' class="plate-log-page"' if title in {'Plate log', 'Live', 'Search'} else ''}><main><header><div class="header-top"><div><h1 class="creator-hover">PlateLog<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></h1><p>Vehicle passage log</p></div>{header_extra}</div>
+    <body{' class="admin-page"' if tab == 'admin' else ' class="plate-log-page"' if title in {'Plate log', 'Live', 'Search'} else ''}><main><header><div class="header-top"><div><h1 class="platelog-brand creator-hover"><img class="brand-logo" src="/brand-mark.png" width="44" height="44" alt="">PlateLog<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></h1><p>Vehicle passage log</p></div>{header_extra}</div>
     <nav class="tabs" aria-label="PlateLog"><a href="/" class="creator-hover"{register_current}>Live<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></a>
     <a href="/search"{search_current}>Search</a>
     {admin_link}{account_menu}</nav></header>{content}</main></body></html>"""
@@ -1154,9 +1160,9 @@ def signin_page(title: str, content: str, *, heading: str = "Sign in", recovery_
                    'Camera intake and automated actions are held for recovery checks. IT must explicitly resume normal operation.</section>' + content)
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>{escape(title)} | PlateLog</title><link rel="stylesheet" href="/preview.css"><script defer src="/admin.js"></script></head>
+        <title>{escape(title)} | PlateLog</title><link rel="icon" type="image/png" href="/brand-mark.png"><link rel="stylesheet" href="/preview.css"><script defer src="/admin.js"></script></head>
         <body class="signin-page"><main><section class="signin-card" aria-labelledby="signin-heading">
-        <h1 class="signin-brand creator-hover">PlateLog<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></h1>
+        <h1 class="signin-brand platelog-brand creator-hover"><img class="brand-logo" src="/brand-mark.png" width="56" height="56" alt="">PlateLog<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></h1>
         <h2 class="signin-heading" id="signin-heading">{escape(heading)}</h2>{content}</section></main></body></html>'''
 
 
@@ -1282,7 +1288,7 @@ def csv_schedule_form(store: Store, csrf: str, zone: str, *, draft: dict | None 
     result = "<p>No export has run yet.</p>"
     if last:
         label = "Last export failed" if last["result"] == "error" else "Last successful export"
-        result = (f'<p>{label} on {escape(last["attempted_at"])}. {escape(last["message"])}</p>'
+        result = (f'<p>{label} on {escape(format_timestamp(last["attempted_at"], zone))}. {escape(last["message"])}</p>'
                   f'<p><code>{escape(last["file"])}</code></p>')
     folder_notice = f'<p class="folder-result" role="status">{escape(folder_result)}</p>' if folder_result else ""
     run_time = field("csv-run", "Run time", f'<input type="time" name="run_time" value="{escape(schedule["run_time"])}" required>',
@@ -1307,10 +1313,10 @@ def archive_schedule_form(store: Store, csrf: str, zone: str, *, draft: dict | N
     status = archive_status(store)
     default_folder = str(store.database.parent / "archives")
     folder_value = schedule.get("folder") or default_folder
-    live_days = field("archive-live-days", "Keep live passages (days)",
+    live_days = field("archive-live-days", "Live data window (days)",
         f'<input type="number" name="live_days" min="1" max="3650" value="{escape(str(schedule["live_days"]))}" required>',
-        "Default: 90 days. Older passages move to quarterly archives instead of being deleted. Live shows recent data; Search and reports include matching archived passages. Photo retention is configured separately.")
-    run_time = field("archive-run", "Nightly run time",
+        "Default: 90 days. Keep recent passages in Live. Each daily run moves eligible older passages into archive files. Search, vehicle history and exports include those archives automatically. Photo retention is configured separately.")
+    run_time = field("archive-run", "Daily archive time",
         f'<input type="time" name="run_time" value="{escape(schedule["run_time"])}" required>',
         f"Default: 02:00 in {zone}. The background worker checks every 30 seconds and can catch up after startup. Moving a passage does not create another vehicle read, sound or alarm.")
     folder = field("archive-folder", "Archive folder",
@@ -1325,21 +1331,28 @@ def archive_schedule_form(store: Store, csrf: str, zone: str, *, draft: dict | N
     last_success = status.get("last_success")
     if isinstance(last_success, dict):
         last_success = last_success.get("completed_at") or last_success.get("attempted_at")
-    success = escape(str(last_success)) if last_success else "None yet"
+    success = escape(format_timestamp(last_success, zone, fallback="None yet"))
     attempted = status.get("attempted_at")
-    attempt = f'<p>Last attempt: {escape(str(attempted))}</p>' if attempted else ""
+    attempt = f'<p>Last attempt: {escape(format_timestamp(attempted, zone))}</p>' if attempted else ""
     notice = f'<p class="folder-result" role="status">{escape(folder_result)}</p>' if folder_result else ""
     message = escape(str(status.get("message", "No archive has run yet.")))
     failure = status.get("result") == "error"
-    return f'''<section id="archive-settings"><h3>Nightly quarterly archives</h3>
-        <p>Move older passages out of the live database while keeping them searchable. Archives are retained indefinitely; there is no automatic archive deletion.</p>
+    saved = archive_schedule(store)
+    paused = '<p class="notice" role="status">Archiving is paused. Existing archives remain searchable.</p>' if not saved['enabled'] else ''
+    return f'''<section id="archive-settings"><h3>Automatic archiving</h3>
+        <p>When enabled, the job runs daily. Calendar quarters determine which archive file stores each older read.</p>{paused}
+        <ol class="archive-explainer" aria-label="How archiving works">
+        <li><strong>Keep recent reads live</strong><span>The most recent {saved['live_days']} days stay in Live.</span></li>
+        <li><strong>Move older reads daily</strong><span>When enabled, at {escape(saved['run_time'])} in {escape(zone)}, move eligible reads older than {saved['live_days']} days.</span></li>
+        <li><strong>Search all retained reads</strong><span>Older reads are grouped into Q1–Q4 files. Search, vehicle history and exports include them automatically.</span></li></ol>
+        <p>Archives are retained indefinitely. Photos have their own expiry setting in <a href="/admin?section=retention">Data &amp; retention</a>.</p>
         <form class="form-grid" method="post" action="/admin/archives"><input type="hidden" name="csrf" value="{escape(csrf)}">
-        <label class="enable field-wide"><input type="checkbox" name="enabled" value="yes" {'checked' if schedule['enabled'] else ''}>Enable nightly archiving</label>
-        {live_days}{run_time}{folder}<p class="form-note">Quarter files use UTC calendar quarters. Disabling archiving pauses moves; it does not delete passages or hide existing archives. Photo expiry remains independent.</p>
+        <label class="enable field-wide"><input type="checkbox" name="enabled" value="yes" {'checked' if schedule['enabled'] else ''}>Enable automatic archiving</label>
+        {live_days}{run_time}{folder}<p class="form-note">The summary above shows the saved settings. Quarter files use UTC calendar quarters: January–March, April–June, July–September and October–December. Disabling archiving pauses moves; it does not delete passages or hide existing archives. Photo expiry remains independent.</p>
         <div class="form-actions"><button type="submit">Save archive settings</button>
         <button class="secondary" type="submit" name="test_folder" value="yes" formnovalidate>Test folder</button></div></form>{notice}</section>
         <section><h3>Archive status</h3><p class="notice{' error' if failure else ''}" role="{'alert' if failure else 'status'}">{message}</p>{attempt}<p>Last successful archive: {success}</p>
-        <h4>Last run</h4><dl class="storage-summary">{''.join(counters)}</dl></section>'''
+        <h4>Last run</h4><dl class="storage-summary">{''.join(counters)}</dl><p class="form-note">Times shown in {escape(zone)}.</p></section>'''
 
 
 def backup_status_view(status: dict) -> dict:
@@ -1382,6 +1395,8 @@ def backup_schedule_form(store: Store, csrf: str, zone: str, recovery_config: Re
                          recovery_error: str | None = None) -> str:
     schedule = draft if draft is not None else backup_schedule(store)
     status = backup_status_view(backup_status(store))
+    for key in ("attempted_at", "last_success"):
+        status[key] = format_timestamp(status[key], zone, fallback="None yet")
     available = recovery_available(store, recovery_config)
     if recovery_error:
         available = {"available": False, "message": recovery_error}
@@ -1448,7 +1463,7 @@ def registered_refresh_form(store: Store, csrf: str, zone: str, *, draft: dict |
 
     def run_time(entry: dict) -> str:
         recorded = datetime.fromisoformat(entry["attempted_at"])
-        return f'<time datetime="{recorded.isoformat()}">{recorded:%d/%m/%Y %H:%M:%S %z}</time>'
+        return f'<time datetime="{recorded.isoformat()}">{format_timestamp(recorded, zone)}</time>'
 
     result = "<p>No successful refresh yet.</p>"
     if success:
@@ -1650,7 +1665,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         admin_verifier = store.setting("admin_password") if persistent else None
         if not named and not legacy_verifier and not admin_verifier:
             return HTMLResponse(signin_page("Staff sign-in",
-                                     '<p>An administrator needs to create a post account in <a href="/admin">Admin</a>.</p>'), status_code=status)
+                                     '<p>An administrator needs to create a user account in <a href="/admin">Admin</a>.</p>'), status_code=status)
         notice = f'<p class="signin-notice" role="alert">{escape(message)}</p>' if message else ""
         initial_username = "" if named else "Staff" if legacy_verifier else "admin"
         return HTMLResponse(signin_page("Staff sign-in", f'''{notice}
@@ -1792,7 +1807,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             accounts = post_accounts.list_accounts(store)
             selected = next((account for account in accounts if account["id"] == account_selection), None)
             if account_selection and selected is None:
-                message, status = "This post account no longer exists. Review the current list.", 404
+                message, status = "This user account no longer exists. Review the current list.", 404
             activity, _, _ = post_accounts.activity_page(store, size=50)
             try:
                 account_zone = ZoneInfo(zone)
@@ -1844,10 +1859,10 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         elif section == "access":
             access = register_access()
             named = post_accounts.account_count(store)
-            note = ('Manage individual post passwords in Post accounts.' if named else
-                    'The legacy Staff login is available until the first post account is created.')
+            note = ('Manage operator usernames and passwords in User accounts.' if named else
+                    'The legacy Staff login is available until the first user account is created.')
             staff = ('' if named else field("staff-password", "New staff password", '<input type="password" name="password" minlength="14" autocomplete="new-password">',
-                          "Legacy access uses the username Staff. Creating the first post account retires this shared login and its sessions. Leave blank to keep the saved password."))
+                          "Legacy access uses the username Staff. Creating the first user account retires this shared login and its sessions. Leave blank to keep the saved password."))
             content = f'''<section id="register-access"><h3>Plate log access</h3><form class="form-grid" method="post" action="/admin/register-access">
                 <input type="hidden" name="csrf" value="{csrf}">
                 <label class="enable field-wide"><input type="checkbox" name="required" value="yes" {'checked' if access['required'] else ''}>
@@ -1869,7 +1884,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             photos = field("photo-days", "Keep photos (days)", f'<input type="number" name="photo_days" min="1" max="3650" value="{retention["photo_days"]}" required>',
                            "Default: 90 days; choose 1–3650 days independently of the live passage window. Expired images are permanently removed; their passage metadata remains searchable, including in archives.")
             content = f'''<section><h3>Live database storage</h3><dl class="storage-summary">{storage}</dl>
-                <p class="muted">Last cleanup (UTC): {timestamp(int(last)) if last else 'None yet'}</p></section>
+                <p class="muted">Last cleanup ({escape(zone)}): {timestamp(int(last), zone) if last else 'None yet'}</p></section>
                 <section><h3>Automatic photo cleanup</h3><p>Runs at startup and hourly. Passages are preserved; <a href="/admin?section=archives">Archives</a> controls the live window and nightly moves.</p>
                 <p>The legacy {retention['passage_days']}-day passage setting is inactive. Pausing archives does not reactivate automatic passage deletion.</p>
                 <form class="form-grid" method="post" action="/admin/settings"><input type="hidden" name="csrf" value="{csrf}">
@@ -1925,8 +1940,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                     <label class="enable"><input type="checkbox" name="confirm" value="yes" required>Confirm restart</label>
                     <button class="secondary" type="submit">Restart PlateLog</button></form></section>'''
             _, audit = store.admin_overview()
-            changes = ''.join(f'<li>{escape(entry["activity"])}<time>{timestamp(entry["at_ms"])}</time></li>' for entry in audit)
-            content += f'<section><h3>Recent admin activity (UTC)</h3>{f"<ul class=activity-list>{changes}</ul>" if changes else "<p>No activity yet.</p>"}</section>'
+            changes = ''.join(f'<li>{escape(entry["activity"])}<time>{timestamp(entry["at_ms"], zone)}</time></li>' for entry in audit)
+            content += f'<section><h3>Recent admin activity ({escape(zone)})</h3>{f"<ul class=activity-list>{changes}</ul>" if changes else "<p>No activity yet.</p>"}</section>'
         shell = admin_shell(section, content, csrf, message=message, error=status >= 400, actions=actions)
         return HTMLResponse(page("Admin", shell, recovery_hold=recovery_hold), status_code=status)
 
@@ -1949,7 +1964,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         if csrf:
             if current.startswith(INITIAL_ADMIN_PREFIX):
                 return initial_password_page(csrf)
-            message = ("Post account saved." if account_saved else "Plate log access saved." if access_saved else "CSV schedule saved." if csv_saved else
+            message = ("User account saved." if account_saved else "Plate log access saved." if access_saved else "CSV schedule saved." if csv_saved else
                        "Retention settings saved." if saved else "Sound settings saved." if sounds_saved else
                        "Blacklist updated." if blacklist_saved else "Ignored registrations updated." if ignored_saved else
                        "Archive settings saved." if archives_saved else "Backup settings saved." if backups_saved else
@@ -2248,7 +2263,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                     raise ValueError("Confirm that all sessions for this post should be signed out.")
                 account = post_accounts.revoke_sessions(store, identity, fields.get("revision", ""))
             else:
-                raise ValueError("Choose a post account action.")
+                raise ValueError("Choose a user account action.")
         except ValueError as error:
             return dashboard(csrf, str(error), 409 if isinstance(error, post_accounts.AccountChanged) else 400,
                              section="post-accounts", account_selection=identity, account_draft=fields)
@@ -2331,6 +2346,9 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             raise HTTPException(403, "Sign in as administrator.")
         data = {"status": backup_status_view(backup_status(store)), "recovery": backup_recovery(),
                 "recovery_hold": recovery_hold, "configured": bool(backup_schedule(store).get("folder"))}
+        zone = store.setting("display_timezone") or str(display_zone)
+        for key in ("attempted_at", "last_success"):
+            data["status"][key + "_display"] = format_timestamp(data["status"][key], zone, fallback="None yet")
         return Response(json.dumps(data), media_type="application/json")
 
     @app.post("/admin/backups")
@@ -2738,6 +2756,10 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
     def stylesheet():
         return Response(CSS + ADMIN_CSS + BLACKLIST_CSS + IGNORED_CSS + VEHICLE_HISTORY_CSS + MONITORING_CSS + POST_ACCOUNTS_CSS, media_type="text/css")
 
+    @app.get("/brand-mark.png")
+    def brand_mark():
+        return FileResponse(Path(__file__).with_name("assets") / "platelog-mark.png", media_type="image/png")
+
     @app.get("/admin.js")
     def admin_script():
         return Response(ADMIN_JS, media_type="text/javascript")
@@ -2800,7 +2822,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
 
         def clock_time(key: str, value: int) -> str:
             local = datetime.fromtimestamp(value / 1000, zone)
-            return f'<time data-{key} datetime="{local.isoformat()}">{local.strftime("%d/%m/%Y, %H:%M:%S")}</time>'
+            return f'<time data-{key} datetime="{local.isoformat()}">{format_datetime(local)}</time>'
 
         last_time = clock_time("last-read", last_read) if last_read is not None else '<time data-last-read hidden></time>'
         hide_empty = " hidden" if last_read is not None else ""
@@ -2928,7 +2950,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         description = filters.time_label if filters.view == "search" else "Live passages · archived history available in Search"
         if filters.start_ms is not None or filters.end_ms is not None:
             def local_time(value):
-                return datetime.fromtimestamp(value / 1000, filters.zone).strftime("%d/%m/%Y %H:%M:%S %z") if value is not None else "Any time"
+                return format_timestamp(value, filters.zone, fallback="Any time")
             description += f" · {local_time(filters.start_ms)} → {local_time(filters.end_ms - 1 if filters.end_ms is not None else None)}"
         window_note = f'<p class="time-window-summary">{escape(description)} · {escape(str(filters.zone))}</p>'
         result_data = f'data-register-page="{{page}}" data-time-anchor="{anchor}" data-time-label="{escape(filters.time_label)}"'
@@ -2980,8 +3002,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                 photo = (f'<a href="{link}"><img class="photo" src="/images/{row["photo_id"]}" '
                          f'alt="Vehicle image for {plate_text}" loading="lazy" decoding="async"></a>')
             capture = datetime.fromtimestamp(row["capture_ms"] / 1000, filters.zone)
-            date = capture.strftime("%d/%m/%Y")
-            time = capture.strftime("%H:%M:%S")
+            date = format_date(capture)
+            time = format_time(capture)
             camera_name = escape(CAMERA_NAMES.get(row["camera"], row["camera"]))
             cells = "".join(f'<td data-column="{key}">{escape(row[key]) if row[key] else "—"}</td>'
                             for key in VEHICLE_COLUMNS)
@@ -3192,8 +3214,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         for packet in detail["history"]:
             state = escape(packet["state"].title())
             read = escape(packet["plate"])
-            captured = timestamp(packet["capture_ms"])
-            received = timestamp(packet["received_ms"])
+            captured = timestamp(packet["capture_ms"], register_zone())
+            received = timestamp(packet["received_ms"], register_zone())
             history.append(f'<tr><td>{state}</td><td>{read}</td><td>{escape(packet["direction"].title())}</td><td>{captured}</td><td>{received}</td></tr>')
             for image in packet["images"]:
                 photos.append(f'''<figure><img src="/images/{image['id']}" alt="Vehicle photo">
@@ -3201,7 +3223,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         no_photo = "<p>Image expired.</p>" if detail["photo_expired"] else "<p>No photo received.</p>"
         return register_page(request, detail["plate"], heading + f'''<section><h2>Photos</h2>{"".join(photos) or no_photo}</section>'''
             + render_history(passage_id, vehicle_history, register_zone(), CAMERA_NAMES) + f'''
-            <section><h2>Packet history</h2><p class="muted">Device time comes from the camera payload. Server time records when PlateLog stored each packet. Both are shown to seconds in UTC.</p><div class="scroll"><table><thead><tr><th>Event</th><th>Plate read</th><th>Direction</th><th>Device capture time (UTC)</th><th>Server received time (UTC)</th></tr></thead>
+            <section><h2>Packet history</h2><p class="muted">Device time comes from the camera payload. Server time records when PlateLog stored each packet. Both are shown to the minute in {escape(str(register_zone()))}.</p><div class="scroll"><table><thead><tr><th>Event</th><th>Plate read</th><th>Direction</th><th>Device capture time</th><th>Server received time</th></tr></thead>
             <tbody>{"".join(history)}</tbody></table></div></section>''')
 
     @app.get("/images/{image_id}", dependencies=signed_in)

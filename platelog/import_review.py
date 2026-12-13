@@ -7,6 +7,7 @@ from io import StringIO
 from urllib.parse import urlencode
 
 from .daily_csv import csv_text
+from .display_time import format_datetime
 from .admin_ui import field
 from .store import IMPORT_HISTORY_LIMIT, Store
 
@@ -38,7 +39,7 @@ def review_content(store: Store, run_id: str | None, number: int, zone, view: st
     run, rows, number, pages = store.registration_import_page(run_id, number)
 
     def when(value):
-        return datetime.fromtimestamp(value / 1000, zone).strftime("%d/%m/%Y %H:%M:%S %Z")
+        return format_datetime(datetime.fromtimestamp(value / 1000, zone))
 
     options = []
     for item in history:
@@ -58,7 +59,7 @@ def review_content(store: Store, run_id: str | None, number: int, zone, view: st
     kind = "Scheduled refresh" if run["kind"] == "scheduled" else "Manual upload"
     status = "Failed. The registered list was kept." if run["error"] else "Applied"
     details = (f'<section><h3>Import details</h3><dl><dt>Source</dt><dd>{escape(run["source"])}</dd>'
-               f'<dt>Time</dt><dd>{when(run["at_ms"])}</dd><dt>Type</dt><dd>{kind}</dd>'
+               f'<dt>Time</dt><dd>{when(run["at_ms"])} · {escape(str(zone))}</dd><dt>Type</dt><dd>{kind}</dd>'
                f'<dt>Result</dt><dd>{status}</dd></dl>'
                f'<p>{skipped:,} skipped entries across {source_rows:,} source rows.</p>')
     if run["error"]:
@@ -102,7 +103,7 @@ def duplicate_review_content(store: Store, run_id: str | None, number: int, zone
     run, rows, number, pages, count, groups = store.registration_duplicate_page(run_id, number)
 
     def when(value):
-        return datetime.fromtimestamp(value / 1000, zone).strftime("%d/%m/%Y %H:%M:%S %Z")
+        return format_datetime(datetime.fromtimestamp(value / 1000, zone))
 
     options = []
     for item in history:
@@ -120,7 +121,7 @@ def duplicate_review_content(store: Store, run_id: str | None, number: int, zone
     kind = "Scheduled refresh" if run["kind"] == "scheduled" else "Manual upload"
     status = "Failed. The vehicle directory was kept." if run["error"] else "Applied"
     details = (f'<section><h3>Import details</h3><dl><dt>Source</dt><dd>{escape(run["source"])}</dd>'
-               f'<dt>Time</dt><dd>{when(run["at_ms"])}</dd><dt>Type</dt><dd>{kind}</dd>'
+               f'<dt>Time</dt><dd>{when(run["at_ms"])} · {escape(str(zone))}</dd><dt>Type</dt><dd>{kind}</dd>'
                f'<dt>Result</dt><dd>{status}</dd></dl>')
     if run["error"]:
         details += f'<p class="notice">{escape(run["error"])}</p>'

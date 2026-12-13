@@ -110,10 +110,10 @@ def create_account(store, username: str, password: str, *, enabled: bool = True)
 
 def _current(db: sqlite3.Connection, identity: str, revision: str):
     if not isinstance(identity, str) or not isinstance(revision, str) or not _IDENTITY.fullmatch(identity) or not _IDENTITY.fullmatch(revision):
-        raise AccountChanged("This post account changed or no longer exists. Reload its current details.")
+        raise AccountChanged("This user account changed or no longer exists. Reload its current details.")
     row = db.execute("SELECT * FROM post_accounts WHERE id=? AND revision=?", (identity, revision)).fetchone()
     if row is None:
-        raise AccountChanged("This post account changed or no longer exists. Reload its current details.")
+        raise AccountChanged("This user account changed or no longer exists. Reload its current details.")
     return row
 
 

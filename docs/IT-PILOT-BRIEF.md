@@ -17,7 +17,7 @@ PlateLog receives camera events, displays a live vehicle log, checks an imported
 | Data disk | **200 GB**, SSD-backed, expandable, local volume inside the VM |
 | Network | **1 Gbps LAN**; required internal services only, no public internet access |
 | Expected traffic | **7,000 passages/week**, up to **ten desks**, mostly monitoring |
-| Default storage policy | **90 days live**, nightly quarterly archives; photos **90 days** independently. Archives retained without automatic expiry. |
+| Default storage policy | **90 days live**; a **daily 02:00 job** moves older passages into files grouped by **UTC calendar quarter**. Photos **90 days** independently. Archives have no automatic expiry. |
 
 This allocation needs acceptance testing on IT's VM. The benchmark host had eight logical processors. Photo sizing assumes one image per passage; extra images increase storage. [Benchmarks and sizing assumptions](PERFORMANCE.md)
 
@@ -41,7 +41,7 @@ Click a registration or photo to see **Vehicle history**: the latest 100 matchin
 
 **Admin → Ignored registrations** hides exact normalised matches across all cameras and suppresses ordinary alerts; blacklist entries take priority. Evidence remains under normal retention, Last read received still advances, and CSV imports do not change the list. Manual Excel always includes matching ignored reads; the daily CSV option is independently off by default; exported rows carry the ignored flag and reason. Reports distinguish earliest **Device capture time** from the first inserted packet's **Server received time**, to seconds with UTC offsets. Synchronise cameras and server to the approved NTP source.
 
-**Searchable archives:** Admin controls the nightly time, live-data age and local archive folder. Older-date searches, vehicle history and exports include matching archive records. Agree archive disposal with IT. [Configuration and recovery](ARCHIVING.md).
+**Searchable archives:** Admin controls the daily run time, live-data age and local archive folder. The 90-day live window is independent of the daily schedule and quarterly file grouping. Older-date searches, vehicle history and exports include matching archive records automatically. Agree archive disposal with IT. [Configuration and recovery](ARCHIVING.md).
 
 **Full recovery backups:** Admin schedules complete verified recovery sets to a custom protected folder, with a folder test, retained-copy count and job status. IT registers the matching offline installation media first. The offline restore into a fresh target starts with intake and automated actions held for verification. Backups contain personal data/private keys/passwords and need protected storage and approved encryption. [Backup and rebuild checklist](BACKUP-RESTORE.md).
 

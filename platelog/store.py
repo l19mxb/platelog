@@ -366,7 +366,7 @@ class Store:
             verifier = verifier or current["verifier"]
             named = db.execute("SELECT count(*) FROM post_accounts").fetchone()[0]
             if required and named and not db.execute("SELECT 1 FROM post_accounts WHERE enabled=1 LIMIT 1").fetchone():
-                raise ValueError("Enable a post account before requiring sign-in.")
+                raise ValueError("Enable a user account before requiring sign-in.")
             if required and not named and not verifier:
                 raise ValueError("Set a staff password before requiring sign-in.")
             if saved and (required, verifier) == (current["required"], current["verifier"]) and "staff_admin" not in current:
