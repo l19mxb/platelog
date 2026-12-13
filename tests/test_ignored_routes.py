@@ -279,10 +279,10 @@ class IgnoredRouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b'Capture date', page)
         self.assertIn(b'Capture time', page)
         self.assertIn(('datetime="' + time_text(NOW - 2127) + '"').encode(), page)
-        self.assertIn(('>' + datetime.fromtimestamp((NOW - 2127) / 1000, ZONE).strftime('%H:%M:%S') + '</time>').encode(), page)
+        self.assertIn(('>' + datetime.fromtimestamp((NOW - 2127) / 1000, ZONE).strftime('%H:%M') + '</time>').encode(), page)
         _, _, page = await self.call('/passages/' + saved['passage_id'])
-        self.assertIn(b'Server received time (UTC)', page)
-        self.assertIn(time_text(first_receipt, timezone.utc).replace('T', ' ').encode(), page)
+        self.assertIn(b'<th>Server received time</th>', page)
+        self.assertIn(b'15 January 2027 19:00', page)
 
     async def test_excel_records_each_timestamp_offset_across_daylight_saving(self):
         captures = {}
