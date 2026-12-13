@@ -1,0 +1,75 @@
+{
+  "result": "Passed within the stated scopes",
+  "date_sydney": "2026-12-14",
+  "application_commit": "b354e461a3c4a372f6f9f9fa7b3e3af129549000",
+  "tested_zip_sha256": "aa4408e9896b912dbbfdd919ce59a63c377d37f64a387701b51ff1cb0b7c205c",
+  "tested_zip_bytes": 18811209,
+  "manifest_entries": 213,
+  "changes": [
+    "Centre the sign-in tile logo and PlateLog text together with one scoped CSS declaration"
+  ],
+  "native_windows_validation": {
+    "result": "Passed",
+    "environment": "Native Windows Server VM",
+    "python": "3.15.2",
+    "sqlite": "3.53.4",
+    "tests": 509,
+    "passed": 509,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 397.841,
+    "log_sha256": "6092c2f1f9a018d8871ba4d4c375a6bc8e34bb726e573fad9afcc5058e04da6f",
+    "guest_default_routes": 0
+  },
+  "actual_updated_vm_browser": {
+    "result": "Passed",
+    "method": "Normal system-trusted CUA browser",
+    "origin": "Local PlateLog DNS HTTPS origin",
+    "blank_sign_in_only": true,
+    "administrator_password_attempted": false,
+    "desktop": {
+      "viewport_width": 1280,
+      "brand_to_card_centre_delta_css_pixels": 0.0078125,
+      "logo_loaded": true,
+      "outer_horizontal_overflow": false
+    },
+    "mobile": {
+      "viewport_width": 390,
+      "brand_to_card_centre_delta_css_pixels": 0.0078125,
+      "logo_loaded": true,
+      "outer_horizontal_overflow": false
+    },
+    "relevant_console_errors_or_warnings": 0
+  },
+  "deployment": {
+    "result": "Passed",
+    "source_only": true,
+    "schema_changed": false,
+    "original_rows_rowids_and_ten_protected_configuration_tables_preserved": true,
+    "runtime_existing_venv_launcher_and_backup_storage_preserved": true,
+    "native_configuration_changed_only_matching_recovery_package": true,
+    "guest_default_routes": 0,
+    "camera_or_relay_commands": 0,
+    "email_actions": 0
+  },
+  "tester": {
+    "maintenance": "Previous sender normally closed; one guarded sender resumed",
+    "force_kill": false,
+    "duplicate_sender": false,
+    "left_running": true,
+    "six_unique_photographed_passages_and_advancing_intake_verified": true,
+    "cycle": [
+      "registered",
+      "offboarded",
+      "unregistered"
+    ],
+    "interval_seconds": 5,
+    "saved_rule_modes": [
+      "Log only"
+    ],
+    "scope": "Accelerated demo traffic; not a capacity or NTP benchmark"
+  },
+  "publication_and_handover": "Not established by this receipt; docs-only handover requires separate byte-identity verification",
+  "scope": "CSS layout acceptance only. No new administrator credential acceptance, Operator interaction, export, sound, physical delivery, recovery, SOC 2/security assessment, advisory scan or capacity/NTP claim. Earlier evidence retains its dated scope.",
+  "sensitive_data_boundary": "No credentials, cookies, private records, photos, process IDs, paths or recovery contents are published"
+}
