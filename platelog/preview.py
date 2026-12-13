@@ -373,7 +373,7 @@ main:has(#show-colour:not(:checked)) [data-column="colour"] { display: none; }
 .signin-card { box-sizing: border-box; width: min(100%, 26rem); margin: 0; padding: 40px 36px;
     border: 1px solid #dce4ed; border-radius: 16px; background: #fff;
     box-shadow: 0 16px 48px #1726380c; }
-.signin-card .signin-brand { width: fit-content; margin: 0 auto; color: #172638;
+.signin-card .signin-brand { display: flex; width: fit-content; margin: 0 auto; color: #172638;
     font-size: 2.2rem; line-height: 1.15; letter-spacing: -.045em; }
 .signin-card .signin-heading { margin-top: 12px; text-align: center;
     color: #4b5d70; font-size: 1rem; line-height: 1.5; font-weight: 500; }
