@@ -12,7 +12,7 @@ PlateLog is a prototype for a local Axis licence plate log. It receives camera P
 
 **Security review:** [SOC 2 readiness assessment — 3 December 2026](docs/SOC2-READINESS.md) · [Windows hardening guide](docs/HARDENING.md). Review the open site acceptance gates before live capture.
 
-**Latest functional validation:** revision `70a6691a` passed **497 packaged Windows tests** on the offline Windows Server VM, including synthetic administrator sign-in, cooldown and first-setup password-change cases. Existing Operator logins and trusted HTTPS were checked on the updated VM; its Admin password was preserved. [Administrator-login receipt](docs/validation/windows-server-admin-login-2026-12-12.json). Earlier evidence retains its dates and scope. Full backups default Off until configured.
+**Latest functional validation:** revision `a07c884a` passed **509 packaged Windows tests** on the offline Windows Server VM. The updated demo's settings search, archive explanation, User accounts, logo and readable dates were checked through trusted HTTPS; all seven accounts and existing data were preserved. A separate synthetic backup/restore drill verified archived records, photos, history and exports in a fresh local folder. [Validation and recovery scope](docs/validation/windows-server-admin-polish-2026-12-14.json). Earlier evidence retains its dates and scope. Full backups default Off until configured.
 
 **Measured 10,000-passage export on revision `9c1b343`:** **1.55 s** without photos; **68.95 s** with 10,000 photos in a ZIP of two workbooks. One trusted HTTPS run, including server generation, TLS, LAN and download write; validation and native Excel opening excluded. [Method and limits](docs/validation/windows-server-export-2026-12-07.json).
 

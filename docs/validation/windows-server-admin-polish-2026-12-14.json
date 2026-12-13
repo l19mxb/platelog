@@ -1,0 +1,129 @@
+{
+  "result": "Passed within the stated scopes",
+  "date_sydney": "2026-12-14",
+  "application_commit": "a07c884ac5a24caff1e8439d49ad43e5bc26ff4b",
+  "candidate_zip_sha256": "1101ccb35acb50c212493035ce18ae5239e132dc5b47049a7cc82a2d2c5f72cc",
+  "tested_zip_sha256": "1101ccb35acb50c212493035ce18ae5239e132dc5b47049a7cc82a2d2c5f72cc",
+  "changes": [
+    "Separate explanation of the daily archive job, live-data age window and UTC calendar-quarter file grouping",
+    "User accounts replaces the Post accounts label; Operator role and existing account routes remain unchanged",
+    "Settings search uses public section labels and keywords with keyboard and narrow-screen support",
+    "Human-readable UI dates such as 13 December 2026 14:00; machine timestamps and reports retain their formats",
+    "PlateLog logo on sign-in and application pages"
+  ],
+  "native_windows_validation": {
+    "result": "Passed",
+    "environment": "Native Windows Server VM",
+    "python": "3.15.2",
+    "sqlite": "3.53.4",
+    "tests": 509,
+    "passed": 509,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 376.817,
+    "fresh_candidate_manifest_verified": true,
+    "guest_default_routes": 0,
+    "log_sha256": "bcccf979ef56312b4ee94fd89210d4bb9d2630d4ca87fe568324f293d3c8ef1d",
+    "earlier_attempt": {
+      "tests": 509,
+      "passed": 508,
+      "failed": 1,
+      "cause": "Stale visible-date assertion; three assertions in one test module were corrected without changing application assets",
+      "failure_retained": true
+    }
+  },
+  "synthetic_browser_ui": {
+    "result": "Passed",
+    "browser_path": "CUA in-app browser using normal browser controls",
+    "desktop_and_390px_narrow_screen": true,
+    "checks": [
+      "Centred sign-in logo and synthetic administrator sign-in",
+      "Settings keyword filtering without navigation or form mutation",
+      "Keyboard result selection, no-match feedback and Escape reset",
+      "Mobile navigation restored after clearing settings search",
+      "Archive age, daily schedule and quarterly grouping explained separately",
+      "Long month dates and 24-hour minute display in the configured timezone",
+      "User accounts navigation and Add user account heading",
+      "No relevant browser console errors or warnings; no outer horizontal overflow at 390px"
+    ],
+    "verification_session_signed_out_and_temporary_viewport_reset": true,
+    "scope": "Local synthetic preview, not actual deployed-VM browser acceptance"
+  },
+  "synthetic_recovery_drill": {
+    "result": "Passed within the stated local scope",
+    "method": "Recovery engine into a fresh local folder using an existing approved Python runtime",
+    "restored_application_commit": "d37ce255f4e713f04b18f074f1c4bc78901726d3",
+    "restored_package_sha256": "5b926d2895ca0494b77bc4e93ae830a5e4b95736f515616499b2b6145f9aab8d",
+    "synthetic_only": true,
+    "recovery_hold": true,
+    "passages": 6,
+    "live_passages": 3,
+    "archived_passages": 3,
+    "quarter_files": 3,
+    "retained_photos": 6,
+    "archive_paths_relocated_and_verified": true,
+    "passage_packet_photo_archive_and_account_rows_preserved": true,
+    "three_site_classifications_preserved": true,
+    "browser_checks": [
+      "Fresh administrator sign-in",
+      "Live shows three rows; All retained Search shows six rows and three Archive badges",
+      "All six vehicle images load",
+      "Archived detail notice, photo, capture/receipt labels and human-readable capture time",
+      "Vehicle history and View all history",
+      "Verification session signed out; temporary tab closed"
+    ],
+    "excel_route_verification": {
+      "result": "Passed",
+      "method": "In-process real ASGI routes against the restored package and dataset",
+      "without_photos": {
+        "rows": 6,
+        "embedded_jpegs": 0
+      },
+      "with_photos": {
+        "rows": 6,
+        "embedded_jpegs": 6
+      },
+      "three_archived_records_in_both_reports": true,
+      "revoked_export_rejected": true,
+      "downloaded_workbook_captured_through_browser": false
+    },
+    "background_workers_started": false,
+    "device_or_email_actions": 0,
+    "candidate_equivalence": {
+      "result": "Passed",
+      "application_asset_members_compared": 38,
+      "all_application_assets_byte_identical": true,
+      "latest_candidate_restored": false,
+      "differences": "One test module's assertions, package revision/checksum metadata and the START-HERE packaged revision line only"
+    }
+  },
+  "release_acceptance": {
+    "actual_vm_deployment": "Passed; source-only update with all original rows/rowids/schema and ten protected configuration hashes preserved",
+    "seven_enabled_accounts_and_existing_credentials": "Preserved; existing administrator credential accepted through normal browser UI",
+    "runtime_tls_launcher_offline_network_schedules": "Preserved",
+    "guest_default_routes": 0,
+    "existing_tester": "Untouched; process preservation is not a current sending claim",
+    "actual_dns_browser_ui": "Passed; verification session signed out",
+    "preferred_it_zip": "Documentation handover is built from this publication revision; program/test/setup/dependency bytes are checked against the exact Windows-tested ZIP. It is not a second independent native run."
+  },
+  "sensitive_data_boundary": "No actual credentials, one-time codes, session cookies, private vehicle records, TLS keys or recovery ZIP contents are included in this receipt",
+  "limitations": [
+    "The recovery drill reused a local runtime; it did not create a fresh VM or reinstall Windows or Python",
+    "The actual large overnight backup was not restored",
+    "The latest candidate ZIP was not itself restored; byte-equivalence is limited to the stated application assets",
+    "Restored browser checks used loopback HTTP Recovery hold, not production TLS, a Windows service identity or workstation trust acceptance",
+    "Browser Excel download capture was not established; workbook contents were checked separately through restored ASGI routes",
+    "Functional evidence only; no new SOC 2 assessment, security-probe rerun, runtime patch scan, NTP/capacity benchmark or physical relay/email acceptance",
+    "Earlier dated evidence and open site acceptance findings retain their stated scope"
+  ],
+  "actual_deployed_browser_checks": {
+    "existing_admin_login": "Passed",
+    "brand_and_long_date": "Passed",
+    "settings_search": "Passed",
+    "archives_explanation": "Passed",
+    "user_accounts_seven": "Passed",
+    "no_relevant_console_errors": true,
+    "verification_session_signed_out": true,
+    "no_actual_export_or_settings_save": true
+  }
+}

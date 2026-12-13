@@ -99,3 +99,13 @@ This is a high-level readiness mapping, not a completed professional control exa
 | A1 · Availability | WAL storage, lab restore/retention, bounded reports and historical capacity data. | Current-build peak/abuse tests, protected storage, reboot and measured recovery targets. |
 | PI1 · Processing integrity | Three-state import/history, signed approval, conflict/skipped review, action scope/deduplication. | Authoritative CSV semantics/freshness, camera reconciliation, report checks and physical/mailbox acceptance. |
 | C1 / Privacy | Redacted diagnostics, protected viewing, separate retention controls. | Purpose, minimum fields, recipients, encryption, disposal and support-sharing approval across every copy. |
+
+## 14 December 2026 functional addendum: Admin clarity and archived-data recovery
+
+Revision `a07c884a` clarifies the daily archive schedule, 90-day live window and UTC quarterly file grouping; labels Operator logins **User accounts**; adds settings search, a PlateLog logo and readable UI dates such as **13 December 2026 14:00**. Account roles, machine timestamps and report formats are unchanged. Local synthetic browser checks passed at desktop and 390px widths. The exact candidate ZIP passed **509 native Windows Server tests, zero skips, in 376.817 seconds**, after correcting stale visible-date test assertions without changing application assets. [Functional receipt](validation/windows-server-admin-polish-2026-12-14.json).
+
+A separate synthetic recovery drill restored **6 passages, 6 photos and 3 quarter files** into a fresh local folder in **Recovery hold**, using the existing approved runtime. Browser checks covered Live, archived Search, photos, details and history. Separate restored ASGI export checks verified six rows with and without photos; a browser-downloaded workbook was not captured. The restored `d37ce255` package and latest candidate have **38 byte-identical application assets**; the latest ZIP was not itself restored. This did **not** create a fresh VM, reinstall Windows/Python, or restore the actual large overnight backup.
+
+This is dated functional evidence, **not a new SOC 2 assessment, security-probe rerun or operating-effectiveness conclusion**. The 3 December findings, OpenSSL runtime decision and all open site acceptance gates remain unchanged until IT records acceptance and ownership. Earlier evidence retains its original dates and scope.
+
+The source-only demo update and normal trusted-HTTPS Admin UI checks passed. Original records, seven enabled accounts and ten protected configuration hashes were preserved; runtime, TLS, listener configuration and scheduled jobs were retained.
