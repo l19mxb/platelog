@@ -6,7 +6,7 @@ For approval, start with the [IT pilot brief](../../docs/IT-PILOT-BRIEF.md) and 
 
 ## Install
 
-1. Check the ZIP against its separately supplied SHA-256 and extract to a new application folder.
+1. Check the ZIP against its separately supplied SHA-256 and extract to a new application folder. Keep application, configuration and data folders separate; the data folder must not already exist, even if empty.
 2. Open **Windows PowerShell as Administrator** in that folder.
 3. Run setup with the approved Python path:
 
@@ -16,7 +16,7 @@ For approval, start with the [IT pilot brief](../../docs/IT-PILOT-BRIEF.md) and 
     -PythonInstallerPath 'C:\Staging\python-3.15.2-amd64.exe'
 ```
 
-Setup asks for the server DNS name, certificate option and a new Admin passphrase of 14+ characters. It installs only from bundled wheels and configures read-only certificate/application access and writable data access for the selected runtime account. The default runtime identity is **Local Service**. For a domain service account, pass `-RuntimeAccount 'DOMAIN\PlateLogService'` and let IT configure its supervisor.
+Setup asks for the server DNS name, certificate option and Admin passphrase. Enter **14+ characters**, or press Enter for one-time **admin/admin** and change it at first sign-in. Unattended setup requires `-AdminPassword` or explicit `-UseInitialAdmin`. It installs only from bundled wheels and configures read-only certificate/application access and writable data access for the selected runtime account. The default runtime identity is **Local Service**. Give that account read/execute access to the base Python installation too; prefer an all-users installation. For a domain service account, pass `-RuntimeAccount 'DOMAIN\PlateLogService'` and let IT configure its supervisor.
 
 ## Certificate choice
 
@@ -40,6 +40,8 @@ The default settings file is `C:\ProgramData\PlateLog\config\installation.json`.
 After configuring a camera, use `Start-PlateLog.ps1 -EnableCamera` to enable dedicated camera HTTPS **8766**. Both listeners use the selected certificate. Staff and camera ports must differ.
 
 For staff access by an additional DNS name or IP address, use `Start-PlateLog.ps1 -StaffAlias '192.0.2.10'` (replace this documentation example with the server's address). The certificate must include every name/IP used in its SAN; clients must trust its issuer. This keeps the primary DNS name and camera hostname unchanged. The Python equivalent is the repeatable `--staff-alias HOST` option. Firewall rules still determine which client addresses can connect.
+
+After changing camera transport, staff aliases or other launch options, [re-register the matching recovery media](../../IT-COMMANDS.md#schedule-full-recovery-backups) and restart through the supervisor. Preserve any existing backup-storage binding. Full backups remain unavailable until the recovery registration matches the active launch.
 
 IT should register its approved supervisor/startup task with the selected runtime identity and the package as working directory. Setup does not install a service wrapper, register a startup task or start the application automatically. Verify reboot startup and file/share access under the actual identity.
 

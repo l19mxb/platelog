@@ -12,11 +12,11 @@ Tested on **Windows Server 2025** with **CPython 3.15.2 x64** and **SQLite 3.53.
 
 - **Files** — Put the approved **offline handover ZIP** and its trusted `.sha256` file in the same server folder. GitHub's **Download ZIP** is source only. IT supplies the approved Python runtime separately.
 - **DNS and TLS** — Choose the internal DNS name. Setup offers **IT-managed certificate (preferred)** or **PlateLog-generated certificate (fallback)** with a selectable lifetime; see [certificate options](docs/CERTIFICATES.md).
-- **Access** — Allow **TCP 443** from staff networks. Give the runtime account read/execute on the app and venv, read on TLS files, and write on the data folder.
+- **Access** — Allow **TCP 443** from staff networks. Give the runtime account read/execute on the app, venv and base Python installation, read on TLS files, and write on the data folder. Prefer an all-users Python installation; the venv still depends on that runtime.
 
 ## 1. Install and start on the server
 
-For a fresh install, edit the paths and paste the block into **Administrator PowerShell**. The setup wizard asks for the certificate option and an Admin passphrase. Enter 14+ characters, or press Enter for one-time **admin/admin** and set the new password at first sign-in. Unattended setup must explicitly select `-UseInitialAdmin` when no strong `-AdminPassword` is supplied; the two options cannot be combined. Keep the application, data and configuration folders separate.
+For a fresh install, edit the paths and paste the block into **Administrator PowerShell**. The setup wizard asks for the certificate option and an Admin passphrase. Enter 14+ characters, or press Enter for one-time **admin/admin** and set the new password at first sign-in. Unattended setup must explicitly select `-UseInitialAdmin` when no strong `-AdminPassword` is supplied; the two options cannot be combined. Keep the application, data and configuration folders separate. **The data folder must not already exist, even if empty**; setup creates it.
 
 ```powershell
 & {
@@ -33,8 +33,8 @@ For a fresh install, edit the paths and paste the block into **Administrator Pow
     if ((Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash -ne $ExpectedHash) {
         throw 'ZIP checksum mismatch.'
     }
-    if (Test-Path -LiteralPath (Join-Path $Data 'platelog.sqlite3')) {
-        throw 'This data folder already contains PlateLog. Use your upgrade procedure.'
+    if (Test-Path -LiteralPath $Data) {
+        throw 'Fresh setup needs a data folder that does not exist. Use your upgrade procedure for an existing installation.'
     }
 
     Expand-Archive -LiteralPath $Zip -DestinationPath $Package
@@ -59,7 +59,7 @@ Use the DNS name from Step 1 in the health check.
 Invoke-RestMethod -Uri 'https://platelog.example.internal/healthz' -TimeoutSec 10 -ErrorAction Stop
 ```
 
-Expect **ready** in **pilot** mode. Open `/login`, enter username **admin** and the configured Admin password (or one-time **admin** if selected during setup), then complete any required password change. `/admin` remains a separate recovery entry point. Create each operator login under **User accounts**, for example **Main Gate** and **Reception**. Use separate passwords of at least 14 characters. Under **Access & security**, enable **Require staff sign-in**, then test an Operator login in a private browser window. Creating the first user account retires legacy **Staff** access. Keep the separate administrator password available. Password reset, Disable and Sign out all sessions end only that account's sessions.
+Expect **ready** in **pilot** mode. Open `/login`, enter username **admin** and the configured Admin password (or one-time **admin** if selected during setup), then complete any required password change. `/admin/login` remains an alternate administrator sign-in page. Create each operator login under **User accounts**, for example **Main Gate** and **Reception**. Use separate passwords of at least 14 characters. Under **Access & security**, enable **Require staff sign-in**, then test an Operator login in a private browser window. Creating the first user account retires legacy **Staff** access. Keep the separate administrator password available. Password reset, Disable and Sign out all sessions end only that account's sessions.
 
 Use **Search settings** in Admin to find a section by name or setting, such as password, SMTP or backup. Choose a result to open it; searching does not change settings.
 
@@ -81,6 +81,8 @@ Open **Live → Monitor cameras** and select this desk's cameras. Confirm the **
 3. Verify camera trust. Send one controlled pass and check the plate, time and photo.
 
 Keep the same `-SettingsPath` when non-default. This enables camera HTTPS on the saved camera port. For direct Python startup, the equivalent options are `--camera-transport https --camera-port 8766`.
+
+After enabling camera HTTPS or changing launch options, [re-register recovery media](#schedule-full-recovery-backups) with the matching options and restart through the supervisor. Full backups remain unavailable while the active launch differs from its recovery registration.
 
 ## Renew or change the HTTPS certificate
 
@@ -153,6 +155,12 @@ Open **Admin → Ignored registrations** to add an exact registration and reason
 
 **Excel always includes matching ignored reads**; the daily CSV schedule retains its separate **Include ignored reads** option, off by default. Reports identify **Ignored** and **Ignore reason** and include **Device capture time** and **Server received time**, to seconds with UTC offsets. These can describe different packets: earliest device capture versus the first inserted packet’s stored receipt. Synchronise cameras and server to the approved NTP source.
 
+## Schedule daily CSV reports
+
+1. Run PlateLog under its approved supervisor/runtime account. For a UNC destination, allow outbound **TCP 445** only to the approved file server and give its authenticated storage account share/NTFS **Modify** access. Default **Local Service** needs IT-configured authenticated SMB access. A drive mapped in an Administrator's session does not prove service access; keep credentials in Windows or IT's vault.
+2. Open **Admin → Daily reports**, enter an existing folder such as `\\fileserver\reports\PlateLog`, then select **Test folder**. After it passes, choose the run time, for example **00:05**, and **Include ignored reads** as required. Tick **Enable daily CSV export**, then **Save CSV schedule**. Keep the working local destination until the test passes.
+3. Confirm the next `platelog-YYYY-MM-DD.csv` has headers and the previous local day's rows. Recheck after a supervisor restart/reboot. CSV reports are not full recovery backups.
+
 ## Configure archives and photo retention
 
 1. Open **Admin → Archives**. **90 days live** is the age of data kept in the live database. The archive job runs **each day at 02:00** by default, in the site timezone, moving older eligible passages. **Quarterly** describes the archive files' UTC capture-calendar grouping, not the run frequency.
@@ -179,7 +187,7 @@ On Windows, use a short destination path and verify one complete backup. **Test 
 
 The SID is an identity, not a password; obtain the actual value from IT. Store the SMB credential in Windows, never in this command or application configuration. Recreate the mapping and re-register this binding after restore. [Storage permissions and recovery notes](docs/BACKUP-RESTORE.md#standalone-windows-backup-share).
 
-**Existing installation / after upgrade or certificate change:** re-register the reviewed assets in Administrator PowerShell, using the active paths and launch options. The example enables camera HTTPS; use `off` if it is disabled. Include every configured `--staff-alias`.
+**Existing installation / after upgrade or certificate change:** re-register the reviewed assets in Administrator PowerShell, using the active paths and launch options. The example enables camera HTTPS; use `off` if it is disabled. Include every configured `--staff-alias` and preserve any existing `--backup-storage-root` / `--backup-storage-sid` binding; registration replaces the recovery descriptor. The storage-binding options apply to full backups, not daily CSV reports.
 
 ```powershell
 & {

@@ -2,7 +2,7 @@
 
 [System architecture diagram](ARCHITECTURE.md) · [IT commands](../IT-COMMANDS.md)
 
-**Updated 11 December 2026. Decision requested:** approve a time-limited, offline Windows Server pilot with one Axis camera and up to ten staff browsers.
+**Updated 15 December 2026. Decision requested:** approve a time-limited, offline Windows Server pilot with one Axis camera and up to ten staff browsers.
 
 PlateLog receives camera events, displays a live vehicle log, checks an imported registration list, and exports Excel and daily CSV reports. The application is readable Python/PowerShell source; third-party wheels include compiled dependencies.
 
@@ -27,6 +27,7 @@ This allocation needs acceptance testing on IT's VM. The benchmark host had eigh
 | --- | --- | --- |
 | Staff/Admin browsers to PlateLog | **HTTPS TCP 443** | Internal DNS name, trusted certificate, approved staff networks |
 | Cameras to PlateLog | **HTTPS TCP 8766**, enabled explicitly | Approved camera IPs and a separate credential for each source |
+| PlateLog to a report/backup share | Optional **SMB TCP 445** | Approved file server only; authenticated access under the runtime identity |
 | PlateLog to Axis/SMTP destinations | Optional, disabled until configured | Approved destination, port, credential and effective egress rule |
 
 Use an **IT-managed certificate** and internal DNS. The generated fallback needs manual client trust and renewal. IT supplies the approved Python runtime separately. Install the **offline handover ZIP**; GitHub's **Download ZIP** is source only.
@@ -39,7 +40,9 @@ The compact page groups clock, last read and Sign out in the header. Vehicle act
 
 Click a registration or photo to see **Vehicle history**: the latest 100 matching passages, 25 per page, with thumbnails, capture time, camera and status at read. **View all history** shows all retained exact-registration matches on the same detail page. New passages do not shift open history pages; OCR corrections and retention can change results.
 
-**Admin → Ignored registrations** hides exact normalised matches across all cameras and suppresses ordinary alerts; blacklist entries take priority. Evidence remains under normal retention, Last read received still advances, and CSV imports do not change the list. Manual Excel always includes matching ignored reads; the daily CSV option is independently off by default; exported rows carry the ignored flag and reason. Reports distinguish earliest **Device capture time** from the first inserted packet's **Server received time**, to seconds with UTC offsets. Synchronise cameras and server to the approved NTP source.
+**Admin → Ignored registrations** hides exact normalised matches across all cameras and suppresses ordinary alerts; blacklist entries take priority. Evidence remains under normal retention, Last read received still advances, and CSV imports do not change the list. Manual Excel always includes matching ignored reads; the daily CSV option is independently off by default; exported rows carry the ignored flag and reason. Reports include **Direction** and **View**, and distinguish earliest **Device capture time** from the first inserted packet's **Server received time**, to seconds with UTC offsets. Synchronise cameras and server to the approved NTP source.
+
+**Daily reports:** schedule a CSV of the previous local day under **Admin → Daily reports**. For a network folder, IT configures access under the actual runtime identity; select **Test folder** before saving. [Report/share setup](../IT-COMMANDS.md#schedule-daily-csv-reports).
 
 **Searchable archives:** Admin controls the daily run time, live-data age and local archive folder. The 90-day live window is independent of the daily schedule and quarterly file grouping. Older-date searches, vehicle history and exports include matching archive records automatically. Agree archive disposal with IT. [Configuration and recovery](ARCHIVING.md).
 
@@ -49,9 +52,8 @@ Click a registration or photo to see **Vehicle history**: the latest 100 matchin
 
 | Check | Result and boundary |
 | --- | --- |
-| Offline Windows Server package | **497 packaged Windows tests passed**, revision `70a6691a`, including synthetic administrator/bootstrap tests. Updated VM: Operator logins and trusted HTTPS verified; Admin password preserved. [Receipt](validation/windows-server-admin-login-2026-12-12.json). No actual Admin credential or fresh-installer acceptance is claimed. |
-| Earlier fresh offline restore | Revision `9c9109ee`: **403 packaged tests**, actual fresh-VM restore, held HTTPS/export/native-restart checks. [Original scope and receipt](validation/windows-server-full-backups-2026-12-11.json). No new 414-test fresh-VM restore is claimed. |
-| Prior compact-controls package | **247 packaged tests passed**, revision `b037d65`, including compact controls, five 24-hour passage counters and separate export. [Receipt](validation/windows-server-compact-controls-2026-12-07.json) |
+| Current offline Windows Server software | **546 packaged Windows tests passed**, revision `d603168c`, Python **3.15.2** / SQLite **3.53.4**, including View in reports and the paired New → Update Tester. [Receipt](validation/windows-server-view-reports-2026-12-14.json). Later documentation-only handovers require byte-identical application/setup/dependency files; they are not separate Windows test runs. |
+| Earlier fresh offline restore | Revision `9c9109ee`: **403 packaged tests**, actual fresh-VM restore, held HTTPS/export/native-restart checks. [Original scope and receipt](validation/windows-server-full-backups-2026-12-11.json). The current release has not had another fresh-VM rebuild. |
 | Internal security review | **53 synthetic assertions passed** on 3 December; open site/runtime gates remain. [Receipt](validation/windows-server-security-review-2026-12-03.json) |
 | Ten monitoring desks | **0.37 s** median live-row response. |
 | Eight monitoring, two searching | **0.38 s** live rows; **3.17 s** full-plate searches. |
@@ -72,4 +74,4 @@ The historical 1 December `d26d2c1` load test predates Name/PSF. Test the curren
 
 The **3 December** [SOC 2 readiness review](SOC2-READINESS.md) has four High-priority site gates and open Medium items, including the OpenSSL patch decision. One Medium diagnostics reporting defect was fixed. It is not certification or an independent audit. Use the [hardening guide](HARDENING.md) to record decisions.
 
-**Demo:** **Admin → Axis cameras → Tester → Download Tester**. Tick both registration options to cycle Site Registered, Offboarded User and Site Unregistered with photos. Name and PSF come from the server import. Keep its credential/registration snapshot private. Use **Log only**; explicitly included Tester events can operate real destinations in **Live** mode.
+**Demo:** **Admin → Axis cameras → Tester → Download Tester**. Tick both registration options to cycle Site Registered, Offboarded User and Site Unregistered with photos. Auto-send also mixes In/Out and Front/Rear. Name and PSF come from the server import. Keep its credential/registration snapshot private. Use **Log only**; explicitly included Tester events can operate real destinations in **Live** mode.
