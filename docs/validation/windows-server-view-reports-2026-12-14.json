@@ -1,0 +1,117 @@
+{
+  "result": "Passed within the stated scopes",
+  "date_sydney": "2026-12-14",
+  "application_commit": "d603168c77218bdc57fc4f274f2ab4773db9a807",
+  "tested_zip_sha256": "f31506165ba2dabdbff51ddc1058a7a42cbba448324cead19acbce2bf2193bca",
+  "tested_zip_bytes": 18841969,
+  "manifest_entries": 223,
+  "features": {
+    "view_in_excel_and_nightly_csv": true,
+    "two_packet_mixed_observation_tester": true
+  },
+  "changes": [
+    "Append View as Excel column 17 and scheduled CSV column 18, preserving existing column positions",
+    "Export Front, Rear or Unknown from existing hot/archived packet evidence; Back normalizes to Rear",
+    "Tester sends New then Update per passage, one image on New and no image on Update",
+    "Mix both travel directions and vehicle views across all three existing site-registration scenarios"
+  ],
+  "native_windows_validation": {
+    "result": "Passed",
+    "environment": "Native Windows Server VM",
+    "python": "3.15.2",
+    "sqlite": "3.53.4",
+    "tests": 546,
+    "passed": 546,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 406.421,
+    "log_sha256": "615e297e97677a47c18abae9be5a57e0a13f5e433a4f18edc3e8b4c18a4f092b",
+    "guest_default_routes": 0
+  },
+  "focused_and_synthetic_validation": {
+    "report_tests": 28,
+    "tester_tests": 26,
+    "focused_runs_combined_not_full_suite": true,
+    "synthetic_paired_tester_render_inspected": true,
+    "hot_and_archived_front_rear_unknown": true,
+    "photo_no_photo_and_split_workbooks": true,
+    "header_cell_alignment_and_formula_safety": true,
+    "csv_prior_report_idempotence": true,
+    "sender_new_assertions_corrected": "Two new assertions mistook a packet count for a history list; test-only references were corrected before the final passing focused runs.",
+    "actual_browser_or_export_download_actions": 0,
+    "actual_manual_csv_backup_archive_jobs": 0
+  },
+  "live_proof_continuation": "The first live proof was held because its checker expected every alarm outcome to be logged. A corrected checker verified the same immutable original twelve passages against the existing unregistered rule: registered/offboarded/logged outcomes. No new collection or sender restart was used. This was a proof-harness correction; the application and packaged native validation were unchanged.",
+  "deployment": {
+    "result": "Passed",
+    "source_only": true,
+    "schema_changed": false,
+    "all_29_original_table_definitions_columns_indexes_foreign_keys_views_and_triggers_preserved": true,
+    "original_rows_rowids_and_ten_protected_configuration_tables_preserved": true,
+    "seven_user_accounts_and_existing_credentials_preserved": true,
+    "runtime_existing_venv_launcher_tls_schedules_and_backup_storage_preserved": true,
+    "native_configuration_changed_only_matching_recovery_package": true,
+    "guest_default_routes": 0,
+    "camera_or_relay_commands": 0,
+    "email_actions": 0,
+    "normal_trusted_https_health_verified": true
+  },
+  "tester": {
+    "maintenance": "Previous sender normally closed; one guarded updated sender resumed",
+    "force_kill": false,
+    "duplicate_sender": false,
+    "left_running": true,
+    "complete_passages": 12,
+    "packets": 24,
+    "photos": 12,
+    "packet_states": [
+      "new",
+      "update"
+    ],
+    "same_carid_plate_profile_roi": true,
+    "counter_step": 1,
+    "capture_step_ms": 100,
+    "new_image_only": true,
+    "all_12_site_observation_pairs_verified": true,
+    "site_cycle": [
+      "registered",
+      "offboarded",
+      "unregistered"
+    ],
+    "observation_cycle": [
+      [
+        "in",
+        "front"
+      ],
+      [
+        "out",
+        "rear"
+      ],
+      [
+        "in",
+        "rear"
+      ],
+      [
+        "out",
+        "front"
+      ]
+    ],
+    "nominal_passage_interval_seconds": 5,
+    "alarm_decision_rows_per_passage": 1,
+    "existing_rule_trigger": "unregistered",
+    "verified_outcome_counts": {
+      "registered": 4,
+      "offboarded": 4,
+      "logged": 4
+    },
+    "same_original_first_twelve_reverified_without_new_collection": true,
+    "saved_rule_modes": [
+      "Log only"
+    ],
+    "physical_or_mail_actions": 0,
+    "scope": "Accelerated functional demo traffic; not a capacity or NTP benchmark"
+  },
+  "publication_and_handover": "Not established by this receipt; docs-only handover requires separate byte-identity verification",
+  "scope": "Report View column and paired Tester sequence only. No new browser HTML, actual browser/export download, query filter, schema, stored-data, credentials, schedule, alarm, OS or network policy change. Existing CSV reports are not rewritten. Earlier browser-column and security/recovery evidence retain their dated revisions and scopes. No new SOC 2/security/advisory/capacity/NTP/device-delivery or fresh-VM recovery acceptance claim.",
+  "sensitive_data_boundary": "No credentials, cookies, private records, photos, process IDs, paths or recovery contents are published"
+}

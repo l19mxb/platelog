@@ -2,7 +2,7 @@
 
 Tested on **Windows Server 2025** with **CPython 3.15.2 x64** and **SQLite 3.53.4**.
 
-**Current functional validation:** revision `742b8106` passed **536 packaged Windows tests**. This source-only update adds independently hideable **Direction** and **View** columns to Live and Historic Search. Column visibility and persistence after refresh were checked through trusted HTTPS. Query filters, exports and the database schema are unchanged. [Receipt](docs/validation/windows-server-vehicle-observations-2026-12-14.json). Existing data, passwords, settings and seven user accounts were preserved. Fresh setup offers a one-time initial password requiring replacement; no permanent fallback. Earlier Blacklisted-trigger and recovery evidence retain their original scopes.
+**Current functional validation:** revision `d603168c` passed **546 packaged Windows tests**. **View** is appended to Excel and nightly CSV reports; existing CSV files are retained. The Tester mixes **In/Out** and **Front/Rear**, using New → Update for one passage and one optional photo. [Receipt](docs/validation/windows-server-view-reports-2026-12-14.json). Existing data, passwords, settings, seven user accounts and all schedules were preserved; no database schema change. Fresh setup offers a one-time initial password requiring replacement; no permanent fallback. Earlier browser, Blacklisted-trigger and recovery evidence retain their original scopes.
 
 **Meeting/approval:** [Pilot brief](docs/IT-PILOT-BRIEF.md) · [System architecture](docs/ARCHITECTURE.md). **Starting VM:** 4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data storage, SSD-backed, 1 Gbps LAN. [Sizing assumptions and measured ten-desk performance](docs/PERFORMANCE.md).
 
