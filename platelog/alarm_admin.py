@@ -14,7 +14,7 @@ from .display_time import format_datetime
 from .tester import TESTER_CAMERA
 
 SITE_TRIGGERS = ALARM_TRIGGERS
-RESULTS = {"registered": "Site Registered", "unregistered": "Site Unregistered", "offboarded": "Offboarded User", "held": "Held", "ignored": "Ignored", "logged": "Would send",
+RESULTS = {"registered": "Site Registered", "unregistered": "Site Unregistered", "offboarded": "Offboarded User", "blacklisted": "Blacklisted", "held": "Held", "ignored": "Ignored", "logged": "Would send",
            "dispatching": "Unconfirmed", "accepted": "Accepted", "failed": "Failed", "unconfirmed": "Unconfirmed", "partial": "Partial"}
 
 
@@ -42,7 +42,7 @@ def rule_editor(csrf: str, camera_control: str, fields: dict, *, editing: bool) 
     mode = field("rule-mode", "Mode", f'<select name="mode">{options(ALARM_MODES, fields.get("mode", "log"))}</select>',
                  "Off disables this rule. Log only records a match without sending a command or email. Use Live after testing.")
     trigger = field("rule-trigger", "Trigger", f'<select name="trigger">{options(SITE_TRIGGERS, fields.get("trigger", "unregistered"))}</select>',
-                    "After two seconds, Yes records match Site Registered, No-only records match Offboarded User, and absent plates match Site Unregistered. A shared Yes/No plate stays Site Registered and shows a conflict. An empty directory holds all actions.")
+                    "Site Registered matches Yes records; Offboarded User matches No-only records; Site Unregistered matches plates absent from the imported list. Blacklisted matches an enabled blacklist entry across any site status and works without an import. A shared Yes/No plate stays Site Registered. An empty directory holds the three site-status triggers. Each passage uses one chosen rule.")
     action = field("rule-action", "Action", f'<select name="action">{options(ALARM_ACTIONS, fields.get("action", "vapix"))}</select>',
                    "Choose a timed VAPIX command, an email, or both. Each enabled action is attempted once per qualifying passage.")
     command = field("rule-command", "VAPIX command URL", f'<textarea name="command" rows="2" maxlength="{MAX_COMMAND_LENGTH}" '
@@ -61,7 +61,8 @@ def rule_editor(csrf: str, camera_control: str, fields: dict, *, editing: bool) 
                     "Use {plate}, {camera} and {status} to insert the vehicle details. All other text is sent as written.")
     return f'''<section id="alarm-editor" class="rule-editor"><h3>{"Edit rule" if editing else "Add rule"}</h3>
         <form class="alarm-rule-form" data-rule-editor method="post" action="/admin/alarms">
-        <input type="hidden" name="csrf" value="{escape(csrf)}"><div class="form-grid">{camera_control}{trigger}{mode}{action}</div>{tester}
+        <input type="hidden" name="csrf" value="{escape(csrf)}"><div class="form-grid">{camera_control}{trigger}{mode}{action}</div>
+        <p class="form-note">Blacklisted is an additional flag: a Site Registered vehicle can also be Blacklisted. Each passage uses one effective rule.</p>{tester}
         <fieldset class="alarm-action-fields" data-alarm-action="vapix"><legend>VAPIX action</legend>{command}{username}{secret}</fieldset>
         <fieldset class="alarm-action-fields" data-alarm-action="smtp"><legend>Email action</legend>{recipients}{subject}
         <p class="form-note">Includes plate, camera and event time. No photo attachment.

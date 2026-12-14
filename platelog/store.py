@@ -11,7 +11,7 @@ from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
-from .alarms import ALL_CAMERAS, MAX_LIVE_AGE_MS, MAX_LIVE_FUTURE_MS, SETTLE_MS, AlarmRule
+from .alarms import ALARM_TRIGGERS, ALL_CAMERAS, MAX_LIVE_AGE_MS, MAX_LIVE_FUTURE_MS, SETTLE_MS, AlarmRule
 from .audible import effective_settings as effective_sounds
 from .axis import Event, plate_key
 from .blacklist import BlacklistChanged, MAX_ENTRIES as BLACKLIST_LIMIT, validate_entry
@@ -35,7 +35,7 @@ DEFAULT_HISTORY_DAYS = 30
 ALARM_RULE_SCHEMA = f"""CREATE TABLE IF NOT EXISTS alarm_rules (
     camera TEXT PRIMARY KEY,
     mode TEXT NOT NULL CHECK (mode IN ('off', 'log', 'live')),
-    plate_status TEXT NOT NULL CHECK (plate_status IN ('registered', 'unregistered', 'offboarded')),
+    plate_status TEXT NOT NULL CHECK (plate_status IN ('registered', 'unregistered', 'offboarded', 'blacklisted')),
     module TEXT NOT NULL,
     virtual_input INTEGER NOT NULL,
     pulse_seconds INTEGER NOT NULL,
@@ -286,12 +286,24 @@ class Store:
                 db.execute("ALTER TABLE alarm_rules ADD COLUMN email_recipients TEXT NOT NULL DEFAULT ''")
                 db.execute(f"ALTER TABLE alarm_rules ADD COLUMN email_subject TEXT NOT NULL DEFAULT '{DEFAULT_SUBJECT}'")
             alarm_sql = db.execute("SELECT sql FROM sqlite_schema WHERE name='alarm_rules'").fetchone()[0]
-            if db.execute("PRAGMA foreign_key_list(alarm_rules)").fetchone() or "offboarded" not in alarm_sql:
-                db.execute(ALARM_RULE_SCHEMA.replace("alarm_rules (", "alarm_rules_upgrade (", 1))
-                names = ",".join(row["name"] for row in db.execute("PRAGMA table_info(alarm_rules_upgrade)"))
-                db.execute(f"INSERT INTO alarm_rules_upgrade ({names}) SELECT {names} FROM alarm_rules")
+            if (db.execute("PRAGMA foreign_key_list(alarm_rules)").fetchone()
+                    or any(status not in alarm_sql for status in ("offboarded", "blacklisted"))):
+                # Preserve rule identities and extensions while widening only the
+                # accepted trigger values. Do not reuse a stray upgrade table.
+                objects = db.execute("""SELECT sql FROM sqlite_schema WHERE tbl_name='alarm_rules'
+                                        AND type IN ('index','trigger') AND sql IS NOT NULL
+                                        ORDER BY type,name""").fetchall()
+                db.execute(ALARM_RULE_SCHEMA.replace("IF NOT EXISTS ", "", 1).replace("alarm_rules (", "alarm_rules_upgrade (", 1))
+                names = [row["name"] for row in db.execute("PRAGMA table_info(alarm_rules_upgrade)")]
+                original_names = {row["name"] for row in db.execute("PRAGMA table_info(alarm_rules)")}
+                if original_names != set(names):
+                    raise ValueError("Unexpected alarm rule columns; migration was not applied.")
+                columns = ",".join(names)
+                db.execute(f"INSERT INTO alarm_rules_upgrade (rowid,{columns}) SELECT rowid,{columns} FROM alarm_rules")
                 db.execute("DROP TABLE alarm_rules")
                 db.execute("ALTER TABLE alarm_rules_upgrade RENAME TO alarm_rules")
+                for item in objects:
+                    db.execute(item["sql"])
             run_columns = {column["name"] for column in db.execute("PRAGMA table_info(alarm_runs)")}
             if "deliveries" not in run_columns:
                 db.execute("ALTER TABLE alarm_runs ADD COLUMN deliveries TEXT NOT NULL DEFAULT '{}'")
@@ -557,6 +569,8 @@ class Store:
             tester = run["source_camera"] == TESTER_CAMERA
             overridden = run["camera"] == ALL_CAMERAS and db.execute(
                 "SELECT 1 FROM alarm_rules WHERE camera=?", (run["source_camera"],)).fetchone()
+            trigger_matches = (bool(latest["blacklisted"]) if run["plate_status"] == "blacklisted"
+                               else latest["site_status"] == run["plate_status"])
             if tester and not (run["camera"] in {ALL_CAMERAS, TESTER_CAMERA} and run["include_tester"]):
                 result, detail = "held", "Tester is not included in this alarm rule."
             elif (run["revision"] != run["rule_revision"] or run["mode"] == "off" or overridden
@@ -564,16 +578,16 @@ class Store:
                 result, detail = "held", "Alarm rule or source camera is disabled or changed."
             elif latest["ignored"] or run["ignore_notification_held"]:
                 result, detail = "ignored", "The effective registration is ignored; no device or email action was requested."
-            elif not db.execute("SELECT 1 FROM vehicle_directory LIMIT 1").fetchone():
+            elif run["plate_status"] != "blacklisted" and not db.execute("SELECT 1 FROM vehicle_directory LIMIT 1").fetchone():
                 result, detail = "held", "Load a registered vehicle list before evaluating alarms."
             elif run["review"]:
                 result, detail = "held", "The camera packets could not be matched to one passage."
-            elif latest["site_status"] != run["plate_status"]:
+            elif not trigger_matches:
                 result, detail = latest["site_status"], STATUS_LABELS[latest["site_status"]] + ": rule trigger does not match."
             elif run["mode"] == "log":
                 result = "logged"
                 action = {"vapix": "VAPIX", "smtp": "Email", "both": "VAPIX and email"}[run["action"]]
-                detail = f'{STATUS_LABELS[run["plate_status"]]} plate matched. {action} would be requested in Live mode.'
+                detail = f'{ALARM_TRIGGERS[run["plate_status"]]} plate matched. {action} would be requested in Live mode.'
             elif run["action"] != "smtp" and not (run["username"] and run["secret_name"]):
                 result, detail = "held", "Set the Axis username and password variable for this rule."
             elif run["action"] != "vapix" and not (run["email_recipients"] and smtp_ready(smtp_config)):

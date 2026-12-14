@@ -50,13 +50,15 @@ Keep rules **Off** or **Log only** until their destination is approved. No real 
 
 **Tester only** excludes every real camera source. Use it for a test-only rule. **All cameras** applies to current and future configured sources. A camera-specific rule overrides it, including Off and non-matching triggers; each passage selects one rule. Review this scope before adding cameras. Changing a saved rule's Camera selection cancels pending actions and retains activity under the same logical rule. **Include Tester** is off by default and available only on All cameras. When selected, qualifying built-in Tester events can run real outputs or email in Live mode. Enable it only for an approved test window, start in Log only and remove the opt-in afterwards. Restrict paired sender credentials and test-workstation intake access accordingly.
 
+Select one trigger: **Site Registered**, **Offboarded User**, **Site Unregistered** or **Blacklisted**. Blacklisted matches the enabled manual blacklist independently of the imported directory; a blacklisted vehicle can still have any of the three site statuses. Existing site-status triggers retain their matching, including for blacklisted vehicles. An empty directory holds those three triggers, while a Blacklisted rule can still match. **All vehicles** is a viewer filter and is not a broad alarm trigger.
+
 ### VAPIX
 
 Record the source camera, trigger, destination, virtual input or physical output, duration, expected physical effect and credential mapping. Supply each password through the approved supervisor/vault environment using its `PLATELOG_AXIS_RELAY_PASSWORD_…` reference. Verify certificate trust and effective egress under the runtime identity. In an approved test window, witness a controlled output and its return to idle. **Accepted** confirms the API response, not the physical effect.
 
 For a direct physical output pulse, the accepted form is `https://axis.example.internal/axis-cgi/io/port.cgi?action=2%3A%2F2000%5C`: output 2 active for two seconds, then inactive. Ports are 1–64 and whole-second durations are 1–30. PlateLog reads the port direction and inactive state before sending one camera-timed pulse; an already-active output is held. It checks the reported state after the duration and does not retry an uncertain action or send an extra off command. Actual wiring/polarity still needs witnessed acceptance. [Axis I/O API](https://developer.axis.com/vapix/network-video/input-and-outputs/)
 
-Physical-output, All cameras and Offboarded User rules require a package that supports those features. Before downgrading, stop the service and restore its matching database backup. Older packages cannot safely interpret every newer rule or the three-state directory schema. The schema upgrade preserves saved camera rules and their activity, including existing Tester opt-in.
+Physical-output, All cameras, Offboarded User and Blacklisted rules require a package that supports those features. Before downgrading, stop the service and restore its matching database backup. Older packages cannot safely interpret every newer rule or the three-state directory schema. The schema upgrade preserves saved camera rules and their activity, including existing Tester opt-in.
 
 ### Email (SMTP)
 
@@ -66,7 +68,7 @@ For password authentication, use the `PLATELOG_SMTP_PASSWORD_…` reference and 
 
 ### Operator acceptance
 
-Test Site Registered, Offboarded User and Site Unregistered matches, shared/conflicting records, wrong camera, duplicates, corrections, stale reads, unavailable destinations and Off. Each source selects one effective rule; a specific Off/non-matching rule suppresses the All cameras fallback. Confirm recipients and physical results independently. Actions are processed serially with socket timeouts; test representative peak arrivals and failure conditions. A timeout may follow successful delivery, so **Unconfirmed** is not an instruction to resend. Investigate **Held**, **Failed** and **Partial** results. Browser sound needs an operator gesture, a suitable volume and an active page; verify it at each operator desk. Keep the approved manual procedure available.
+Test Site Registered, Offboarded User, Site Unregistered and Blacklisted matches, including enabled versus disabled blacklist entries and blacklist matches with an empty directory. Also test shared/conflicting records, wrong camera, duplicates, corrections, stale reads, unavailable destinations and Off. Each source selects one effective rule; a specific Off/non-matching rule suppresses the All cameras fallback. Confirm recipients and physical results independently. Actions are processed serially with socket timeouts; test representative peak arrivals and failure conditions. A timeout may follow successful delivery, so **Unconfirmed** is not an instruction to resend. Investigate **Held**, **Failed** and **Partial** results. Browser sound needs an operator gesture, a suitable volume and an active page; verify it at each operator desk. Keep the approved manual procedure available.
 
 ## 6. Handle diagnostic files and operating evidence
 

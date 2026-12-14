@@ -482,7 +482,7 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
                     rule["scope"] = {"*": "all_cameras", "platelog-tester": "tester_only"}.get(row["camera"], "camera")
                     if "include_tester" in selected:
                         rule["include_tester"] = bool(row["include_tester"])
-                    for key, values in (("mode", {"off", "log", "live"}), ("plate_status", {"registered", "unregistered", "offboarded"}),
+                    for key, values in (("mode", {"off", "log", "live"}), ("plate_status", {"registered", "unregistered", "offboarded", "blacklisted"}),
                                         ("action", {"vapix", "smtp", "both"}), ("pulse_kind", {"virtual", "output"})):
                         if key in selected and row[key] in values:
                             rule[key] = row[key]

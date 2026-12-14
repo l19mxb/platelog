@@ -99,6 +99,8 @@ Choose IT-managed or PlateLog-generated and review the expiry. For a generated r
 3. If authentication is required, supply `PLATELOG_SMTP_PASSWORD_RELAY` through IT's approved service environment and enter that variable name plus the username in Admin. Restart through the normal supervisor after changing the supplied password value.
 4. Select **Test connection**, then **Save SMTP settings**. The test sends no email. Add recipients to a rule, start with **Log only**, and verify a controlled **Live** event before handover.
 
+**Rule triggers:** choose **Site Registered**, **Offboarded User**, **Site Unregistered** or **Blacklisted** for either VAPIX or email. Blacklisted matches enabled manual entries across all three site statuses and works without a CSV. Existing site-status rules keep their meaning; each passage uses one effective rule. **All vehicles** is a viewer filter, not an alarm trigger.
+
 ## Change or reset the Admin password
 
 Operators cannot disable accounts or reset passwords themselves. Five failed Operator attempts cause a five-minute connection-IP cooldown; Admin's separate cooldown also lasts five minutes. Admin can reset or re-enable any user account. A changed administrator password never falls back to **admin/admin**.
