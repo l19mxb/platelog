@@ -10,7 +10,7 @@ For the implemented native pilot, see the [system architecture diagram and conne
 
 ## Implemented operator dashboard
 
-**Live** (`/`) and **Search** (`/search`) are separate operator tabs with the same staff access controls. The compact header groups the clock, last received read and Sign out. Live shows the latest retained passages, 50 per page, and refreshes page one every five seconds. Vehicle Registration filters after each keystroke; Camera and Site registration apply immediately. Older pages pause table refresh until **Return to live** is selected.
+**Live** (`/`) and **Historic Search** (`/search`) are separate operator tabs with the same staff access controls. The compact header groups the clock, last received read and Sign out. Live shows the latest retained passages, 50 per page, and refreshes page one every five seconds. Vehicle Registration filters after each keystroke; Camera and Site registration apply immediately. Older pages pause table refresh until **Return to live** is selected.
 
 Live has two visible sound controls with independent per-tab Site Registered/Site Unregistered mute choices; Offboarded uses the unregistered channel. Sound starts automatically when the browser permits it; otherwise, an ordinary click, tap or keypress can resume it, and **Resume sound** remains available. Sounds require a visible tab. Blacklist audio remains Admin-controlled without an operator mute. Search has no sound controls, alert polling or activity chart, so reviewing historical results cannot replay operator sounds. The header clock and Last read received still update.
 

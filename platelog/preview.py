@@ -1138,7 +1138,7 @@ def page(title: str, content: str, *, show_admin: bool = True, header_extra: str
     <script defer src="/audible.js"></script><script defer src="/admin.js"></script></head>
     <body{' class="admin-page"' if tab == 'admin' else ' class="plate-log-page"' if title in {'Plate log', 'Live', 'Search'} else ''}><main><header><div class="header-top"><div><h1 class="platelog-brand creator-hover"><img class="brand-logo" src="/brand-mark.png" width="44" height="44" alt="">PlateLog<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></h1><p>Vehicle passage log</p></div>{header_extra}</div>
     <nav class="tabs" aria-label="PlateLog"><a href="/" class="creator-hover"{register_current}>Live<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></a>
-    <a href="/search"{search_current}>Search</a>
+    <a href="/search"{search_current}>Historic Search</a>
     {admin_link}{account_menu}</nav></header>{content}</main></body></html>"""
 
 

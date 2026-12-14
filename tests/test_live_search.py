@@ -40,7 +40,7 @@ class LiveSearchTests(unittest.IsolatedAsyncioTestCase):
         status, _, live = await self.get('/')
         self.assertEqual(status, 200)
         self.assertIn(b'>Live<span', live)
-        self.assertIn(b'href="/search">Search</a>', live)
+        self.assertIn(b'href="/search">Historic Search</a>', live)
         self.assertIn(b'id="register-audio"', live)
         self.assertIn(b'id="register-activity"', live)
         self.assertNotIn(b'id="timed-search"', live)
@@ -49,7 +49,7 @@ class LiveSearchTests(unittest.IsolatedAsyncioTestCase):
         with patch('platelog.preview.render_stats', side_effect=AssertionError('Search must not run 24-hour activity queries')):
             status, _, search = await self.get('/search')
         self.assertEqual(status, 200)
-        self.assertIn(b'href="/search" aria-current="page">Search</a>', search)
+        self.assertIn(b'href="/search" aria-current="page">Historic Search</a>', search)
         self.assertIn(b'data-view="search"', search)
         self.assertNotIn(b'id="register-audio"', search)
         self.assertNotIn(b'id="register-activity"', search)

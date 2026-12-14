@@ -39,7 +39,7 @@ If photos are kept longer than the live-passage period, their retained reference
 ## Search and reports
 
 - **Live** monitors live storage without scanning archive files every five seconds.
-- **Search** includes relevant archives automatically for the applied date range. Select **All retained** to search live and archived history together.
+- **Historic Search** includes relevant archives automatically for the applied date range. Select **All retained** to search live and archived history together.
 - Vehicle details and **View all history** can include archived passages with the normal access, Ignore and Blacklist behaviour.
 - Excel and scheduled CSV reports include matching archived passages. The existing **10,000-passage Excel limit** applies to the combined selection; photo workbook splitting remains unchanged.
 - Archive access failures produce a clear error. A search or export must not report an incomplete archive selection as a successful empty or partial result.

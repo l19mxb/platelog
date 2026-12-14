@@ -10,6 +10,6 @@ The browser remembers the selection on this PlateLog address. Other desks keep t
 
 New cameras appear automatically after they are configured in **Admin → Axis cameras**. **All cameras** includes additions automatically. With a selected group, new cameras appear unticked. If no cameras are selected, Live shows **Monitoring: No cameras** and no vehicle sounds play.
 
-Camera monitoring is a display preference, not an access restriction. Every enabled camera continues recording. Saved VAPIX/SMTP rules, scheduled reports, archives and backups continue independently. Use **Search** when investigating historical reads from other cameras.
+Camera monitoring is a display preference, not an access restriction. Every enabled camera continues recording. Saved VAPIX/SMTP rules, scheduled reports, archives and backups continue independently. Open **Historic Search** when investigating historical reads from other cameras.
 
 ![Synthetic Live example monitoring Main Gate and Warehouse](images/camera-monitoring.png)

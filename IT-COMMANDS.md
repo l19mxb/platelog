@@ -121,7 +121,7 @@ Use **Admin → Access & security → Change administrator password**. For a for
 
 ## Search and export
 
-**Live** monitors incoming reads and refreshes page one every five seconds. **Search** reviews a fixed time window, starting at **Last 10 minutes**. Set **Timed search**, then press **Search**; time-field edits do not apply until that button is pressed. Search does not poll for new rows. Pagination, other filters and Excel retain the applied window; underlying OCR/import/retention data can still change. **Return to Live** resumes monitoring. Custom fields initially suggest midnight in the site timezone; choose the dates/end time you need. The full To minute is included, not the whole day.
+**Live** monitors incoming reads and refreshes page one every five seconds. Open **Historic Search** to review a fixed time window, starting at **Last 10 minutes**. Set **Timed search**, then press **Search**; time-field edits do not apply until that button is pressed. Search does not poll for new rows. Pagination, other filters and Excel retain the applied window; underlying OCR/import/retention data can still change. **Return to Live** resumes monitoring. Custom fields initially suggest midnight in the site timezone; choose the dates/end time you need. The full To minute is included, not the whole day.
 
 Full timestamps displayed in the browser use **13 December 2026 14:00** in the configured display timezone. Table Date and Time columns remain separate. Payloads, APIs and reports retain machine-readable timestamps, including ISO 8601 and UTC offsets where supplied; the display format does not alter event time.
 
@@ -154,7 +154,7 @@ Open **Admin → Ignored registrations** to add an exact registration and reason
 1. Open **Admin → Archives**. **90 days live** is the age of data kept in the live database. The archive job runs **each day at 02:00** by default, in the site timezone, moving older eligible passages. **Quarterly** describes the archive files' UTC capture-calendar grouping, not the run frequency.
 2. Keep the default local archive folder or enter an approved local data-volume path. Give the runtime identity Modify access and select **Test folder**. UNC shares are not supported for SQLite archive files.
 3. Set **Admin → Data & retention → Keep photos (days)** separately; default **90**. Pausing archiving preserves unarchived records. Archives have no automatic expiry.
-4. Test an older-date **Search**, vehicle history and Excel/CSV output. Matching archives are included automatically; no manual restore is needed for an ordinary search. Back up the main database, all recorded quarter-file locations and photos together. A destination change affects new quarters; it does not move existing files. [Archive recovery and behaviour](docs/ARCHIVING.md).
+4. Test an older-date search in **Historic Search**, vehicle history and Excel/CSV output. Matching archives are included automatically; no manual restore is needed for an ordinary search. Back up the main database, all recorded quarter-file locations and photos together. A destination change affects new quarters; it does not move existing files. [Archive recovery and behaviour](docs/ARCHIVING.md).
 
 ## Schedule full recovery backups
 
