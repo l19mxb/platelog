@@ -52,9 +52,13 @@ function Start-AxisSenderPost {
     $script:Calls.Add([pscustomobject]@{Source=$source;Operation=$operation;Document=$Document})
     return $operation
 }
-function Complete-Send([int]$Status=200,[switch]$Malformed){
+function Complete-Send([int]$Status=200,[switch]$Malformed,[switch]$WrongPassage,[switch]$SamePacket,[switch]$Duplicate){
     $response=[Net.Http.HttpResponseMessage]::new([Net.HttpStatusCode]$Status)
-    $response.Content=[Net.Http.StringContent]::new($(if($Malformed){'not an acceptance'}else{'{"passage_id":"synthetic-pass","packet_id":"synthetic-packet","duplicate":false}'}))
+    $document=$script:Calls[$script:Calls.Count-1].Document
+    $reply=@{passage_id=$document.Event.carID;packet_id=$document.Event.packetCounter;duplicate=[bool]$Duplicate}
+    if($WrongPassage){$reply.passage_id='different-passage'}
+    if($SamePacket){$reply.packet_id=([long]$reply.packet_id-1).ToString()}
+    $response.Content=[Net.Http.StringContent]::new($(if($Malformed){'not an acceptance'}else{$reply|ConvertTo-Json -Compress}))
     $script:Calls[$script:Calls.Count-1].Source.SetResult($response)
     Update-AxisSenderState
 }
@@ -73,35 +77,59 @@ try{
         stop_enabled=$window.Auto.Enabled;copy_locked=(!$window.Copy.Enabled);fresh_timestamp=([Math]::Abs([DateTimeOffset]::Now.ToUnixTimeMilliseconds()-[long]$first.Event.capture_timestamp)-lt3000)}
     $clock.ElapsedMilliseconds=15000;Update-AxisSenderState
     $pendingCount=$script:Calls.Count;Complete-Send
-    $slow=@{pending_count=$pendingCount;after_completion=$script:Calls.Count;accepted=$window.AutoAccepted;next=$window.AutoNextMs}
+    $slow=@{pending_count=$pendingCount;after_new=$script:Calls.Count;accepted_after_new=$window.AutoAccepted;
+        same_track=($script:Calls[0].Document.Event.carID-eq$script:Calls[1].Document.Event.carID)}
+    Complete-Send
+    $slow.after_completion=$script:Calls.Count;$slow.accepted=$window.AutoAccepted;$slow.next=$window.AutoNextMs
     $clock.ElapsedMilliseconds=19999;Update-AxisSenderState;$slow.before_deadline=$script:Calls.Count
     $clock.ElapsedMilliseconds=20000;Update-AxisSenderState;$slow.at_deadline=$script:Calls.Count
-    $slow.new_plate=($script:Calls[1].Document.Registration-ne$first.Registration)
-    $slow.new_track=($script:Calls[1].Document.Event.carID-ne$first.Event.carID)
+    $slow.new_plate=($script:Calls[2].Document.Registration-ne$first.Registration)
+    $slow.new_track=($script:Calls[2].Document.Event.carID-ne$first.Event.carID)
     $window.Auto.PerformClick()
     $stopping=@{running=$window.AutoRunning;pending=([bool]$window.Operation);start_disabled=(!$window.Auto.Enabled)}
+    Complete-Send;$stopping.followup_started=($script:Calls.Count-eq4-and$window.Operation.Document.Event.carState-eq'update')
     Complete-Send;$clock.ElapsedMilliseconds=99000;Update-AxisSenderState
     $stopping.after_stop=$script:Calls.Count;$stopping.accepted=$window.AutoAccepted;$stopping.fields_enabled=$window.Vehicle.Enabled
-    $window.Auto.PerformClick();Complete-Send 401;$clock.ElapsedMilliseconds=99000;Update-AxisSenderState
-    $rejected=@{stopped=(!$window.AutoRunning);count=$script:Calls.Count;status=$window.AutoStatus.Text}
-    $window.Auto.PerformClick();$script:Calls[$script:Calls.Count-1].Source.SetException([TimeoutException]::new('Synthetic timeout'))
+    $before=$script:Calls.Count;$window.Auto.PerformClick();Complete-Send 401;$clock.ElapsedMilliseconds=99000;Update-AxisSenderState
+    $rejected=@{stopped=(!$window.AutoRunning);requests=($script:Calls.Count-$before);status=$window.AutoStatus.Text}
+    $before=$script:Calls.Count;$window.Auto.PerformClick();$script:Calls[$script:Calls.Count-1].Source.SetException([TimeoutException]::new('Synthetic timeout'))
     Update-AxisSenderState;$clock.ElapsedMilliseconds=99000;Update-AxisSenderState
-    $timeout=@{stopped=(!$window.AutoRunning);count=$script:Calls.Count;status=$window.AutoStatus.Text}
-    $window.Auto.PerformClick();$window.Cancel.PerformClick()
+    $timeout=@{stopped=(!$window.AutoRunning);requests=($script:Calls.Count-$before);status=$window.AutoStatus.Text}
+    $before=$script:Calls.Count;$window.Auto.PerformClick();$window.Cancel.PerformClick()
     $cancel=@{stopped=(!$window.AutoRunning);requested=$window.Operation.Cancellation.IsCancellationRequested}
     $script:Calls[$script:Calls.Count-1].Source.SetCanceled();Update-AxisSenderState
-    $clock.ElapsedMilliseconds=99000;Update-AxisSenderState;$cancel.count=$script:Calls.Count
-    $window.Auto.PerformClick();Complete-Send 200 -Malformed
-    $malformed=@{stopped=(!$window.AutoRunning);count=$script:Calls.Count}
+    $clock.ElapsedMilliseconds=99000;Update-AxisSenderState;$cancel.requests=$script:Calls.Count-$before
+    $before=$script:Calls.Count;$window.Auto.PerformClick();Complete-Send 200 -Malformed
+    $malformed=@{stopped=(!$window.AutoRunning);requests=($script:Calls.Count-$before)}
+    $partial=@()
+    foreach($failure in @('reject','timeout','wrong-passage','same-packet','duplicate','cancel-before-update','cancel-update')){
+        $before=$script:Calls.Count;$window.Auto.PerformClick()
+        if($failure-eq'cancel-before-update'){$window.Cancel.PerformClick();Complete-Send}
+        else{
+            Complete-Send
+            switch($failure){
+                'reject'{Complete-Send 503}
+                'timeout'{$script:Calls[$script:Calls.Count-1].Source.SetException([TimeoutException]::new('Synthetic Update timeout'));Update-AxisSenderState}
+                'wrong-passage'{Complete-Send -WrongPassage}
+                'same-packet'{Complete-Send -SamePacket}
+                'duplicate'{Complete-Send -Duplicate}
+                'cancel-update'{$window.Cancel.PerformClick();Complete-Send}
+            }
+        }
+        $clock.ElapsedMilliseconds=99000;Update-AxisSenderState
+        $partial+=@{failure=$failure;requests=($script:Calls.Count-$before);accepted=$window.AutoAccepted;
+            stopped=(!$window.AutoRunning-and$null-eq$window.Operation);message=$window.Response.Text}
+    }
     $empty=Join-Path $Root 'empty';[void][IO.Directory]::CreateDirectory($empty)
-    $window.ImageDirectory=$empty;$window.RandomImage.Checked=$true;$window.Auto.PerformClick()
-    $invalid=@{stopped=(!$window.AutoRunning);count=$script:Calls.Count;message=$window.Response.Text}
+    $before=$script:Calls.Count;$window.ImageDirectory=$empty;$window.RandomImage.Checked=$true;$window.Auto.PerformClick()
+    $invalid=@{stopped=(!$window.AutoRunning);requests=($script:Calls.Count-$before);message=$window.Response.Text}
     $window.RandomImage.Checked=$false;$window.Auto.PerformClick();$last=$window.Operation
     $window.Form.Close()
-    $closed=@{stopped=(!$window.AutoRunning);timer_stopped=(!$window.Timer.Enabled);disposed=$last.Disposed;count=$script:Calls.Count}
+    $closed=@{stopped=(!$window.AutoRunning);timer_stopped=(!$window.Timer.Enabled);disposed=$last.Disposed}
     Save-Result @{started=$started;slow=$slow;stopping=$stopping;rejected=$rejected;timeout=$timeout;cancel=$cancel;
-        malformed=$malformed;invalid=$invalid;closed=$closed}
+        malformed=$malformed;invalid=$invalid;closed=$closed;partial=$partial}
 }finally{if(!$window.Form.IsDisposed){$window.Form.Close()};$window.Form.Dispose()}
+$noRequestCount=$script:Calls.Count
 $pairPath=Join-Path $Root 'mixed-pair.json'
 $pairData=@{version=1;camera_id='platelog-tester';uri='https://localhost:8766/api/axis/platelog-tester/events';username='platelog-tester';password=('A'*43);
     registered_sample=@{total=2;plates=@('KNOWN001','KNOWN002')}}
@@ -114,7 +142,7 @@ try{
     $mixedWindow.MixRegistered.Checked=$true;$selected=@()
     foreach($index in 1..8){Set-AxisSenderRandomFields;$selected+=@{plate=$mixedWindow.Document.Registration;wire=($mixedWindow.Document.Json|ConvertFrom-Json).plateASCII}}
     $mix.selected=$selected;$mix.pool_unchanged=(@($paired.RegisteredPlates).Count-eq2-and$paired.RegisteredPlates[0]-eq'KNOWN001'-and$paired.RegisteredPlates[1]-eq'KNOWN002')
-    $mix.no_request=($script:Calls.Count-eq7)
+    $mix.no_request=($script:Calls.Count-eq$noRequestCount)
 }finally{$mixedWindow.Form.Close();$mixedWindow.Form.Dispose()}
 $pairData.offboarded_sample=@{total=1;plates=@('FORMER001')};$pairData.unregistered_sample=@{total=1;plates=@('UNKNOWN001')}
 [IO.File]::WriteAllText($pairPath,($pairData|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
@@ -125,7 +153,7 @@ try{
     foreach($index in 1..9){Set-AxisSenderRandomFields;$triples+=$threeWindow.Document.Registration}
     $mix.three_selected=$triples
     $threeWindow.OffboardedPlates=@();$threeWindow.MixRegistered.Checked=$false;Start-AxisSenderAuto
-    $mix.empty_offboarded_stopped=(!$threeWindow.AutoRunning-and$null-eq$threeWindow.Operation-and$script:Calls.Count-eq7)
+    $mix.empty_offboarded_stopped=(!$threeWindow.AutoRunning-and$null-eq$threeWindow.Operation-and$script:Calls.Count-eq$noRequestCount)
     $mix.empty_offboarded_message=$threeWindow.Response.Text
 }finally{$threeWindow.Form.Close();$threeWindow.Form.Dispose()}
 $pairData.Remove('registered_sample');[IO.File]::WriteAllText($pairPath,($pairData|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
@@ -133,9 +161,32 @@ $legacy=Get-AxisSenderPairing $pairPath;$emptyWindow=New-AxisSenderWindow $legac
 try{
     $emptyWindow.Form.Show();$emptyWindow.Timer.Stop();$mix.empty_disabled=(!$emptyWindow.MixRegistered.Enabled)
     $emptyWindow.MixRegistered.Checked=$true;Start-AxisSenderAuto
-    $mix.forced_empty_stopped=(!$emptyWindow.AutoRunning-and$null-eq$emptyWindow.Operation-and$script:Calls.Count-eq7)
+    $mix.forced_empty_stopped=(!$emptyWindow.AutoRunning-and$null-eq$emptyWindow.Operation-and$script:Calls.Count-eq$noRequestCount)
     $mix.empty_message=$emptyWindow.Response.Text
 }finally{$emptyWindow.Form.Close();$emptyWindow.Form.Dispose()}
+$cycleWindow=New-AxisSenderWindow $Uri
+try{
+    $cycleWindow.Form.Show();$cycleWindow.Timer.Stop()
+    $cycleWindow.RegisteredPlates=@('KNOWN001');$cycleWindow.OffboardedPlates=@('FORMER001');$cycleWindow.UnregisteredPlates=@('UNKNOWN001')
+    $cycleWindow.MixRegistered.Enabled=$true;$cycleWindow.MixRegistered.Checked=$true
+    $cycleWindow.MixOffboarded.Enabled=$true;$cycleWindow.MixOffboarded.Checked=$true;$cycleWindow.RandomImage.Checked=$true
+    $cycleClock=[pscustomobject]@{ElapsedMilliseconds=[long]0}
+    $cycleClock|Add-Member ScriptMethod Restart {$this.ElapsedMilliseconds=0};$cycleClock|Add-Member ScriptMethod Stop {}
+    $cycleWindow.AutoClock=$cycleClock
+    $cycleWindow.Auto.PerformClick();$coverage=@()
+    foreach($index in 0..11){
+        $new=$cycleWindow.Operation.Document
+        Complete-Send
+        $update=$cycleWindow.Operation.Document
+        Complete-Send
+        $coverage+=@{plate=$new.Registration;direction=$update.Event.carMoveDirection;view=$update.Event.vehicle_info.view;
+            same_track=($new.Event.carID-eq$update.Event.carID);new_image=($new.Event.ImageArray.Count-eq1);
+            update_no_image=($update.Event.ImageArray.Count-eq0);capture_delta=([long]$update.Event.capture_timestamp-[long]$new.Event.capture_timestamp)}
+        if($index-lt11){$cycleClock.ElapsedMilliseconds+=5000;Update-AxisSenderState}
+    }
+    $mix.observation_cycle=@{passages=$cycleWindow.AutoAccepted;coverage=$coverage}
+    $cycleWindow.Auto.PerformClick()
+}finally{$cycleWindow.Form.Close();$cycleWindow.Form.Dispose()}
 $invalid=@()
 foreach($bad in @(@{total=0;plates=@('KNOWN001')},@{total=1;plates=@('bad<script>')},@{total=2;plates=@('KNOWN001','KNOWN001')})){
     $pairData.registered_sample=$bad;[IO.File]::WriteAllText($pairPath,($pairData|ConvertTo-Json -Depth 5),[Text.UTF8Encoding]::new($false))
@@ -175,7 +226,9 @@ class AutoSenderTests(unittest.TestCase):
         for key in ('running', 'now', 'fields_locked', 'stop_enabled', 'copy_locked', 'fresh_timestamp'):
             self.assertTrue(started[key], key)
         slow = self.probe['slow']
-        self.assertEqual([slow[key] for key in ('pending_count', 'after_completion', 'before_deadline', 'at_deadline')], [1, 1, 1, 2])
+        self.assertEqual([slow[key] for key in ('pending_count', 'after_new', 'after_completion', 'before_deadline', 'at_deadline')], [1, 2, 2, 2, 3])
+        self.assertEqual(slow['accepted_after_new'], 0)
+        self.assertTrue(slow['same_track'])
         self.assertEqual((slow['accepted'], slow['next']), (1, 20000))
         self.assertTrue(slow['new_plate'] and slow['new_track'])
 
@@ -209,10 +262,10 @@ class AutoSenderTests(unittest.TestCase):
         stop = self.probe['stopping']
         self.assertFalse(stop['running'])
         self.assertTrue(stop['pending'] and stop['start_disabled'] and stop['fields_enabled'])
-        self.assertEqual((stop['after_stop'], stop['accepted']), (2, 2))
+        self.assertTrue(stop['followup_started'])
+        self.assertEqual((stop['after_stop'], stop['accepted']), (4, 2))
         closed = self.probe['closed']
         self.assertTrue(closed['stopped'] and closed['timer_stopped'] and closed['disposed'])
-        self.assertEqual(closed['count'], 7)
 
     def test_three_scenario_cycle_and_missing_offboarded_pool_stop_before_post(self):
         mix=self.probe['mix']
@@ -224,13 +277,34 @@ class AutoSenderTests(unittest.TestCase):
             else:self.assertEqual(plate,'UNKNOWN001')
 
     def test_rejection_timeout_cancel_and_bad_image_stop_without_retry(self):
-        for key, count in (('rejected', 3), ('timeout', 4), ('cancel', 5), ('malformed', 6), ('invalid', 6)):
+        for key, count in (('rejected', 1), ('timeout', 1), ('cancel', 1), ('malformed', 1), ('invalid', 0)):
             self.assertTrue(self.probe[key]['stopped'], key)
-            self.assertEqual(self.probe[key]['count'], count, key)
+            self.assertEqual(self.probe[key]['requests'], count, key)
         self.assertTrue(self.probe['cancel']['requested'])
         self.assertIn('401', self.probe['rejected']['status'])
         self.assertIn('unconfirmed', self.probe['timeout']['status'])
         self.assertTrue(self.probe['invalid']['message'])
+
+    def test_partial_rejected_cancelled_or_unconfirmed_passages_stop_without_followup_retry(self):
+        for result in self.probe['partial']:
+            with self.subTest(failure=result['failure']):
+                self.assertTrue(result['stopped'], result)
+                self.assertEqual(result['accepted'], 0, result)
+                self.assertEqual(result['requests'], 1 if result['failure'] == 'cancel-before-update' else 2, result)
+                self.assertTrue(result['message'], result)
+                self.assertRegex(result['message'], r'(?i)incomplete|not fully confirmed|cancelled')
+
+    def test_auto_cycles_both_observations_independently_for_all_three_site_statuses(self):
+        cycle = self.probe['mix']['observation_cycle']
+        self.assertEqual(cycle['passages'], 12)
+        combinations = set()
+        for index, result in enumerate(cycle['coverage']):
+            self.assertTrue(result['same_track'] and result['new_image'] and result['update_no_image'], result)
+            self.assertEqual(result['capture_delta'], 100)
+            self.assertEqual(result['plate'], ('KNOWN001', 'FORMER001', 'UNKNOWN001')[index % 3])
+            self.assertEqual((result['direction'], result['view']), (('in', 'front'), ('out', 'rear'), ('in', 'rear'), ('out', 'front'))[index % 4])
+            combinations.add((result['plate'], result['direction'], result['view']))
+        self.assertEqual(len(combinations), 12)
 
     def test_real_timer_sends_three_fresh_photo_events_then_stops(self):
         self.check_real_timer(mixed=False)
@@ -275,6 +349,11 @@ class AutoSenderTests(unittest.TestCase):
             captures = sorted(row['capture_ms'] for row in rows)
             self.assertTrue(all(b-a>=4800 for a, b in zip(captures, captures[1:])), captures)
             self.assertEqual(len({row['id'] for row in rows}), 3)
+            with closing(store.connect()) as db:
+                self.assertEqual(db.execute('SELECT count(*) FROM packets').fetchone()[0], 6)
+            observations = [(r['direction'], r['vehicle_view']) for r in sorted(rows, key=lambda r: r['capture_ms'])]
+            self.assertEqual(observations, [('in', 'front'), ('out', 'rear'), ('in', 'rear')])
+            self.assertEqual(len(list(store.images.glob('*.jpg'))), 3)
             if not mixed:
                 self.assertEqual(len({row['plate'] for row in rows}), 3)
             if mixed:

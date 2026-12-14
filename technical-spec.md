@@ -58,6 +58,8 @@ Alarm rules accept the third `offboarded` trigger; migration preserves existing 
 
 Admin Tester downloads contain separate bounded plate-only snapshots (up to 100 active, 100 offboarded, 100 generated absent keys), with no Name or PSF. Selected categories cycle through active/offboarded/absent; server-side current classification remains authoritative. Downloads retain the existing intake-only credential and require Admin authentication/CSRF. Cardholder details are excluded from diagnostic bundles and public examples; exports and skipped-row reviews require the site's normal access controls.
 
+The GUI tester sends New followed by Update as separate JSON POSTs with one carID/profile/ROI/plate, consecutive counters and a 100 ms capture-time increment. Only New carries the JPEG. Movement and view controls are independent; auto-send cycles all four In/Out × Front/Rear combinations independently of the three registration scenarios. Copy/Save operate on one selected wire packet. Follow-ups require an accepted response for the same passage; rejection, cancellation or an uncertain result stops the sequence without retry. The receiver's New-direction normalization and passage/alarm identity semantics are unchanged.
+
 ## Implemented manual blacklist
 
 Admin maintains an independent `blacklisted_plates` table: stable entry ID, canonical plate key (unique), display registration, plain-text reason, enabled flag and optimistic edit revision. There is no expiry date. CSV replacement and passage retention leave it intact. SQLite database backups retain it.
@@ -130,6 +132,8 @@ Use indexed SQLite tables for cameras, accounts and sessions, passages, packets,
 | `GET /healthz` | Report basic service readiness without exposing plates, cameras or settings. |
 
 XLSX exports use the same filters as the register and write plate values as text. Evidence ZIPs include the records, JPEGs, and a manifest linking passage IDs, packet IDs, filenames and SHA-256 digests. Record the requesting account, time, filters, result count and outcome. Keep the audit log separate from the system log, which reports camera intake failures, storage issues and maintenance results without raw plates or credentials.
+
+XLSX Passages sheets and nightly CSV reports append View after all existing columns, preserving their prior positions. Values are the same latest-known Front/Rear/Unknown projection used by the log, including archived passages. Existing daily CSV files are not rewritten. Column visibility remains a browser preference and does not omit report fields.
 
 ## Implemented retention and searchable quarterly archives
 

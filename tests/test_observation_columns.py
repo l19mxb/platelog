@@ -196,15 +196,16 @@ class ObservationColumnTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(self.observations(search), {"HOT1": ("In", "Rear"), "COLD1": ("Out", "Front")})
 
-    def test_existing_excel_columns_and_direction_values_are_unchanged(self):
+    def test_excel_appends_view_without_moving_existing_direction_column(self):
         self.capture("EXPORT1", direction="out", vehicle_view="front")
         status, workbook = self.call("/register/export?photos=false")
         self.assertEqual(status, 200)
         headers, rows = report_rows(workbook)
         self.assertIn("Direction", headers)
-        self.assertNotIn("View", headers)
+        self.assertEqual(headers[-1], "View")
+        self.assertEqual(headers.index("Direction"), 5)
         self.assertNotIn("Vehicle view", headers)
-        self.assertEqual([(row["Vehicle Registration"], row["Direction"]) for row in rows], [("EXPORT1", "Out")])
+        self.assertEqual([(row["Vehicle Registration"], row["Direction"], row["View"]) for row in rows], [("EXPORT1", "Out", "Front")])
 
 
 if __name__ == "__main__":

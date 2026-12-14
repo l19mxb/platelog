@@ -5,14 +5,21 @@ Windows PowerShell 5.1 GUI. No installation, Administrator access or Python is n
 
 1. In PlateLog Admin > Axis cameras, choose Download Tester on Tester (built in).
 2. Extract the ZIP and double-click Start-AxisSender.cmd.
-3. Enter a rego, make, model and colour, or select Random vehicle.
+3. Enter a rego, make, model, colour, Direction and View, or select Random vehicle.
 4. Optionally choose a JPEG (maximum 3 MB and 12 megapixels).
-5. Select Preview payload, then Send event. See the Response tab for the outcome.
+5. Select Preview payload, then Send passage. See the Response tab for the outcome.
+
+One passage sends two separate camera POSTs: New, then Update. Both use the same
+vehicle track; Update supplies the chosen In/Out direction. Front/Rear view is
+independent of direction. The JPEG is attached only to New. PlateLog records one
+vehicle passage and one photo, rather than counting the two packets as two cars.
+Preview packet selects New or Update. Copy JSON and Save JSON contain the selected
+complete individual packet, not an array of events. The Response tab reports both.
 
 Random photos: tick Attach a random JPG. Ten generic vehicle photos with blank
 number plates are included in VehicleImages. Choose folder selects your own
 JPG/JPEG folder (top level only). Preview keeps its selected photo for sending;
-the next new event selects another, avoiding an immediate repeat where possible.
+the next passage selects another, avoiding an immediate repeat where possible.
 Random image selection does not change the registration, make, model or colour.
 Untick it to choose one image manually or send without a photo. Remove image
 also unticks random selection. No image or event is sent by selecting a folder.
@@ -34,22 +41,23 @@ Events sent to ordinary cameras can run their configured live alarm rules.
 
 Current time is the default and is refreshed immediately before every send.
 Untick it to choose a historical timestamp in this PC's Windows time zone.
-The payload sends UTC epoch milliseconds. Every Send creates a new simulated
-camera track and counter so repeated tests become separate vehicle passages.
+The payload sends UTC epoch milliseconds. Every Send creates a fresh camera
+track. Its Update uses the next packet counter and capture time 100 ms later.
 
-Random vehicle fills the vehicle fields and current timestamp and refreshes the
+Random vehicle fills the vehicle fields, Direction, View and timestamp and refreshes the
 payload preview. It sends nothing. Editing a field clears the previous preview;
 select Preview payload to inspect the edited JSON, or Send to build and send it.
 PlateLog determines Site Registered / Offboarded User / Site Unregistered from its
 current imported directory. Name and PSF come from that directory, not this JSON.
 L19MXB / Subaru / WRX Sportswagon / Black is the initial demo entry.
 
-Start auto-send sends a random vehicle immediately, then every 5 seconds with
-the current timestamp. Your image option is respected: a random JPG each time,
-one manually selected image, or no image. The accepted count is shown beside
+Start auto-send sends a random vehicle passage immediately, then every 5 seconds
+with the current timestamp. It cycles all four In/Out and Front/Rear combinations
+independently of the site-registration scenarios. Your image option is respected: a random JPG each time,
+one manually selected image, or no image. The fully accepted passage count is shown beside
 Stop auto-send. Vehicle and connection fields are locked while it is running.
-Stop auto-send prevents future events; a request already in progress can still
-finish. Cancel send also stops auto-send before requesting cancellation.
+Stop auto-send prevents future passages; the current New/Update pair may still
+finish. Cancel send stops auto-send and requests cancellation, including unsent follow-ups.
 Slow sends never overlap or catch up in a burst. Any error or unconfirmed
 response stops auto-send with details in Response. Nothing is retried.
 Closing the window stops auto-send. It is always stopped when the tester opens.
@@ -65,12 +73,12 @@ PlateLog from its current directory, which also determines the actual status.
 
 The payload follows the supplied Q1700-LE JSON structure, including vehicle_info
 and an optional JPEG in ImageArray.BinaryImage. Source camera metadata uses the
-documentation address 192.0.2.1. It sends a New event; PlateLog keeps direction
-unknown until a subsequent Axis Update/Lost event, as for a real camera.
+documentation address 192.0.2.1. PlateLog initially keeps a New read's direction
+Unknown; the following Update populates In or Out. No receiver behavior is changed.
 
-The preview hides the long image data by default. Tick Show full image base64
-to see it. Copy JSON and Save JSON always contain the complete actual image.
-Saved payloads contain the selected photo; keep personal images out of public Git.
+The preview hides the long image data by default. Tick Show image base64
+to see it. Copy JSON and Save JSON contain the complete selected wire packet;
+the New packet includes its photo and Update has no image. Keep personal images out of public Git.
 Camera credentials are never included in event JSON. The paired download stores
 a Tester-only credential and may include real registrations in PlateLog-Tester.json. Keep that folder within your
 test team; it provides no staff, Admin or other camera access. Do not put paired
@@ -88,4 +96,5 @@ To start from a console, run in the extracted folder:
   powershell.exe -NoProfile -STA -ExecutionPolicy RemoteSigned -File .\Start-AxisSender.ps1
 
 The older Send-AxisEvent.ps1 remains available for command-line captured-payload
-replay. This GUI supports single fresh events and a five-second random stream.
+replay of an individual packet. This GUI sends fresh two-packet passages and a
+five-second passage stream; it does not send a JSON array to the receiver.

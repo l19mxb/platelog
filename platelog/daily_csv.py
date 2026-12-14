@@ -20,7 +20,7 @@ from .directory import STATUS_LABELS
 DEFAULT_SCHEDULE = {"enabled": False, "run_time": "00:05", "folder": "", "include_ignored": False}
 HEADERS = ("Plate", "Device capture time", "Server received time", "Camera", "Direction", "Make", "Model", "Colour",
            "Event count", "Photo count", "Passage ID", "Site status", "Status at read", "Name", "PSF #",
-           "Ignored", "Ignore reason")
+           "Ignored", "Ignore reason", "View")
 _export_lock = Lock()
 _folder_check_lock = Lock()
 
@@ -113,7 +113,8 @@ def write_report(store: Store, target: Path, start: datetime, end: datetime, *, 
                                      row["images"], row["id"], STATUS_LABELS.get(row.get("site_status"), "Site Unregistered"),
                                      STATUS_LABELS.get(row.get("site_status_at_read"), "Unknown"),
                                      csv_text(row.get("cardholder_name")), csv_text(row.get("psf_number")),
-                                     "Yes" if row.get("ignored") else "No", csv_text(row.get("ignored_reason"))))
+                                     "Yes" if row.get("ignored") else "No", csv_text(row.get("ignored_reason")),
+                                     csv_text((row.get("vehicle_view") or "unknown").title())))
                     count += 1
             output.flush()
             os.fsync(output.fileno())

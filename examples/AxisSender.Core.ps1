@@ -109,7 +109,10 @@ function New-AxisSenderPayload {
     param([Parameter(Mandatory)][string]$Registration,[string]$Make='',[string]$Model='',[string]$Colour='',
           [DateTimeOffset]$Timestamp=[DateTimeOffset]::Now,[string]$ImagePath='',
           [string]$CarId=('sim-'+[Guid]::NewGuid().ToString('N')),
-          [string]$PacketCounter=([DateTime]::UtcNow.Ticks.ToString([Globalization.CultureInfo]::InvariantCulture)))
+          [string]$PacketCounter=([DateTime]::UtcNow.Ticks.ToString([Globalization.CultureInfo]::InvariantCulture)),
+          [ValidateSet('new','update','lost')][string]$State='new',
+          [ValidateSet('in','out','unknown')][string]$Direction='in',
+          [ValidateSet('front','rear','unknown')][string]$VehicleView='front')
     $plate = [regex]::Replace($Registration.Normalize([Text.NormalizationForm]::FormKC).ToUpperInvariant(),'[\s-]+','')
     if ($plate -notmatch '^[A-Z0-9]{1,32}$') { throw 'Enter a registration of 1-32 letters or numbers. Spaces and hyphens are removed.' }
     foreach ($item in @($Make,$Model,$Colour)) {
@@ -127,12 +130,12 @@ function New-AxisSenderPayload {
         plateText=$plate;plateUnicode=$plate;plateUTF8=$plate;plateASCII=$plate
         plateCountry='AUS';'plateISO3166-2'='AU-NSW';plateType='(null)';plateRegion='NSW';plateRegionCode='NSW'
         plateList='';plateListMode='';plateListDescription='';plateConfidence='0.950000'
-        carState='new';roiID='1';geotag=[ordered]@{lat=0.0;lon=0.0}
+        carState=$State.ToLowerInvariant();roiID='1';geotag=[ordered]@{lat=0.0;lon=0.0}
         imageType='plate';plateImageType='jpeg';plateImageSize=$(if($photo){[string]$photo.Bytes.Length}else{'0'})
-        carMoveDirection='in';timeProcessing='0';plateCoordinates=@(0,0,0,0);plateCoordinatesRelative=@(0,0,0,0)
+        carMoveDirection=$Direction.ToLowerInvariant();timeProcessing='0';plateCoordinates=@(0,0,0,0);plateCoordinatesRelative=@(0,0,0,0)
         carID=$CarId;GEOtarget='Camera';imagesURI=@();ImageArray=@()
         imageFile='';imageFile2='';profileID='1'
-        vehicle_info=[ordered]@{view='front';type='CAR';make=$Make.Trim();model=$Model.Trim();color=$Colour.Trim()}
+        vehicle_info=[ordered]@{view=$VehicleView.ToLowerInvariant();type='CAR';make=$Make.Trim();model=$Model.Trim();color=$Colour.Trim()}
         camera_info=[ordered]@{SerialNumber='020000000001';ProdShortName='AXIS Q1700-LE';IPAddress='192.0.2.1';MACAddress='020000000001'}
         sensorProviderID='192.0.2.1'
     }
@@ -146,6 +149,32 @@ function New-AxisSenderPayload {
     $body = [Text.UTF8Encoding]::new($false).GetBytes($json)
     if ($body.Length -gt 13MB) { throw 'The event exceeds PlateLog''s 13 MB request limit.' }
     return [pscustomobject]@{Event=$event;Json=$json;Body=$body;Registration=$plate;Timestamp=$Timestamp;Image=$photo}
+}
+
+function New-AxisSenderPassage {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Registration,[string]$Make='',[string]$Model='',[string]$Colour='',
+          [DateTimeOffset]$Timestamp=[DateTimeOffset]::Now,[string]$ImagePath='',
+          [ValidateSet('in','out')][string]$Direction='in',
+          [ValidateSet('front','rear')][string]$VehicleView='front',
+          [string]$CarId=('sim-'+[Guid]::NewGuid().ToString('N')),
+          [string]$PacketCounter=([DateTime]::UtcNow.Ticks.ToString([Globalization.CultureInfo]::InvariantCulture)))
+    if($PacketCounter -notmatch '^\d{1,18}$' -or [long]$PacketCounter -ge 999999999999999999) {
+        throw 'Choose a packet counter that leaves room for the Update packet.'
+    }
+    $common=@{Registration=$Registration;Make=$Make;Model=$Model;Colour=$Colour;CarId=$CarId;VehicleView=$VehicleView}
+    $first=New-AxisSenderPayload @common -Timestamp $Timestamp -PacketCounter $PacketCounter -ImagePath $ImagePath -State 'new' -Direction 'unknown'
+    $nextCounter=([long]$PacketCounter+1).ToString([Globalization.CultureInfo]::InvariantCulture)
+    $update=New-AxisSenderPayload @common -Timestamp ($Timestamp.AddMilliseconds(100)) -PacketCounter $nextCounter -State 'update' -Direction $Direction
+    return [pscustomobject]@{Packets=@($first,$update);Registration=$first.Registration;Timestamp=$Timestamp;Image=$first.Image;
+        Direction=$Direction.ToLowerInvariant();VehicleView=$VehicleView.ToLowerInvariant()}
+}
+
+function Get-AxisSenderObservationChoice([long]$Index) {
+    if($Index-lt0){throw 'Choose a non-negative observation index.'}
+    $choices=@(@('in','front'),@('out','rear'),@('in','rear'),@('out','front'))
+    $choice=$choices[$Index%$choices.Count]
+    return [pscustomobject]@{Direction=$choice[0];VehicleView=$choice[1]}
 }
 
 function Get-AxisSenderPreview($Document,[switch]$FullImage) {
@@ -163,7 +192,8 @@ function Get-AxisSenderRandomVehicle {
     $letters = -join (1..3 | ForEach-Object { [char](Get-Random -Minimum 65 -Maximum 91) })
     $colours = @('Black','White','Silver','Grey','Blue','Red','Green')
     return [pscustomobject]@{Registration=($letters+(Get-Random -Minimum 0 -Maximum 1000).ToString('D3'));
-        Make=$vehicle[0];Model=$vehicle[1];Colour=$colours[(Get-Random -Minimum 0 -Maximum $colours.Count)];Timestamp=[DateTimeOffset]::Now}
+        Make=$vehicle[0];Model=$vehicle[1];Colour=$colours[(Get-Random -Minimum 0 -Maximum $colours.Count)];Timestamp=[DateTimeOffset]::Now;
+        Direction=@('in','out')[(Get-Random -Minimum 0 -Maximum 2)];VehicleView=@('front','rear')[(Get-Random -Minimum 0 -Maximum 2)]}
 }
 
 function Start-AxisSenderPost {

@@ -68,7 +68,7 @@ if($Post){
             $window.Send.PerformClick();$deadline=[DateTime]::UtcNow.AddSeconds(25)
             do{[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 25}while($window.Operation-and[DateTime]::UtcNow-lt$deadline)
             $parsed=$window.Response.Text|ConvertFrom-Json
-            Save-Value 'post.json' @{result=@{Accepted=($window.Status.Text-match'new event accepted');Status=200;Parsed=$parsed};
+            Save-Value 'post.json' @{result=@{Accepted=($window.Status.Text-match'passage accepted');Status=200;Parsed=$parsed};
                 json=$window.Document.Json;image_name=[IO.Path]::GetFileName($window.ImagePath)}
         }finally{$window.Form.Close();$window.Form.Dispose()}
         exit
@@ -94,6 +94,9 @@ $unicode=New-AxisSenderPayload -Registration 'ABC123' -Make ('Citro'+[char]0xeb+
 [IO.File]::WriteAllBytes((Join-Path $Root 'unicode.json'),$unicode.Body)
 $second=New-AxisSenderPayload -Registration 'L19MXB' -Timestamp $time
 [IO.File]::WriteAllBytes((Join-Path $Root 'second.json'),$second.Body)
+$passage=New-AxisSenderPassage -Registration 'PAIR001' -Make 'Subaru' -Model 'WRX Sportswagon' -Colour 'Black' -Timestamp $time -ImagePath $Photo -Direction 'out' -VehicleView 'rear' -PacketCounter '1000' -CarId 'one-synthetic-passage'
+[IO.File]::WriteAllBytes((Join-Path $Root 'passage-new.json'),$passage.Packets[0].Body)
+[IO.File]::WriteAllBytes((Join-Path $Root 'passage-update.json'),$passage.Packets[1].Body)
 $bad=Join-Path $Root 'bad.jpg';[IO.File]::WriteAllText($bad,'not a photo')
 $large=Join-Path $Root 'large.jpg';$largeStream=[IO.File]::Create($large);$largeStream.SetLength(3MB+1);$largeStream.Dispose()
 $rejected=@{}
@@ -127,6 +130,15 @@ try{
         now=$window.Now.Checked;password_masked=$window.Password.UseSystemPasswordChar;no_request=($null-eq$window.Operation);
         changed_preview_invalidated=$invalidated;old_preview_cleared=$oldPreviewCleared;
         random_preview_matches=$randomPreviewMatches;rebuilt_plate=$rebuilt.Registration}
+    $window.Direction.SelectedIndex=1;$window.VehicleView.SelectedIndex=1
+    $gui.observation_invalidated=($null-eq$window.Document-and$null-eq$window.Passage)
+    $null=New-AxisSenderFormDocument;$newJson=$window.Document.Json
+    $window.PreviewPacket.SelectedIndex=1
+    $updateJson=$window.Document.Json
+    $gui.preview_new=($newJson|ConvertFrom-Json);$gui.preview_update=($updateJson|ConvertFrom-Json)
+    $gui.preview_preserved_passage=($window.Passage.Packets[0].Json-eq$newJson-and$window.Passage.Packets[1].Json-eq$updateJson)
+    $window.PreviewPacket.SelectedIndex=0
+    $gui.preview_returns_original=($window.Document.Json-eq$newJson)
     $window.Registration.Text='!!!'
     $invalidRejected=$false;try{$null=New-AxisSenderFormDocument}catch{$invalidRejected=$true}
     $gui.invalid_preview_cleared=($invalidRejected-and$null-eq$window.Document-and![bool]$window.Preview.Text)
@@ -234,6 +246,8 @@ class AxisSenderTests(unittest.TestCase):
         for sample in self.cases['samples']:
             self.assertRegex(sample['Registration'], r'^[A-Z]{3}\d{3}$')
             self.assertTrue(sample['Make'] and sample['Model'] and sample['Colour'])
+            self.assertIn(sample['Direction'], {'in', 'out'})
+            self.assertIn(sample['VehicleView'], {'front', 'rear'})
             registrations.add(sample['Registration'])
         self.assertGreater(len(registrations), 20)
 
@@ -247,6 +261,42 @@ class AxisSenderTests(unittest.TestCase):
         self.assertTrue(gui['random_preview_matches'])
         self.assertTrue(gui['invalid_preview_cleared'])
         self.assertEqual(gui['rebuilt_plate'], 'EDIT999')
+
+    def test_passage_packets_keep_one_identity_photo_and_independent_observations(self):
+        first = parse_event('application/json', (self.root / 'passage-new.json').read_bytes())
+        update = parse_event('application/json', (self.root / 'passage-update.json').read_bytes())
+        wire_first = json.loads(first.metadata)
+        wire_update = json.loads(update.metadata)
+        self.assertEqual((first.state, update.state), ('new', 'update'))
+        self.assertEqual((first.direction, update.direction), ('unknown', 'out'))
+        self.assertEqual(first.runtime_id, update.runtime_id)
+        for key in ('carID', 'plateASCII', 'profileID', 'roiID'):
+            self.assertEqual(wire_first[key], wire_update[key])
+        self.assertEqual(int(wire_update['packetCounter']), int(wire_first['packetCounter']) + 1)
+        self.assertEqual(update.capture_ms, first.capture_ms + 100)
+        self.assertEqual(first.images, (self.photo.read_bytes(),))
+        self.assertEqual(update.images, ())
+        self.assertEqual((wire_first['vehicle_info']['view'], wire_update['vehicle_info']['view']), ('rear', 'rear'))
+        store = Store(self.root / 'passage-ingest')
+        saved = store.save('sender-test', first)
+        final = store.save('sender-test', update)
+        self.assertEqual(saved['passage_id'], final['passage_id'])
+        self.assertNotEqual(saved['packet_id'], final['packet_id'])
+        self.assertEqual(len(store.passages('', 'sender-test', 10)), 1)
+        detail = store.detail(final['passage_id'])
+        self.assertEqual((detail['direction'], detail['vehicle_view']), ('out', 'rear'))
+        self.assertEqual(len(detail['history']), 2)
+        self.assertEqual(len(list(store.images.glob('*.jpg'))), 1)
+
+    def test_gui_preview_selects_one_valid_wire_packet_without_building_another_passage(self):
+        gui = self.cases['gui']
+        self.assertTrue(gui['observation_invalidated'] and gui['preview_preserved_passage'] and gui['preview_returns_original'])
+        first, update = gui['preview_new'], gui['preview_update']
+        self.assertEqual((first['carState'], update['carState']), ('new', 'update'))
+        self.assertEqual(first['carID'], update['carID'])
+        self.assertEqual(update['carMoveDirection'], 'out')
+        self.assertEqual(update['vehicle_info']['view'], 'rear')
+        self.assertEqual(update['ImageArray'], [])
 
     def test_paired_and_manual_send_credential_loading_with_inherited_module_path(self):
         self.run_ps('-CredentialProbe', inherit_module_path=True)
@@ -327,6 +377,8 @@ class AxisSenderTests(unittest.TestCase):
             self.assertTrue(result['result']['Accepted'], result)
             detail = store.detail(result['result']['Parsed']['passage_id'])
             self.assertEqual(detail['plate'], 'PSGUI123')
+            self.assertEqual(len(detail['history']), 2)
+            self.assertEqual(len(store.passages('', 'sender-test', 10)), 1)
             image = EXAMPLES / 'VehicleImages' / result['image_name']
             self.assertEqual(store.image_path(detail['photo_id']).read_bytes(), image.read_bytes())
         finally:

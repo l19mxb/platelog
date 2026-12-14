@@ -74,6 +74,7 @@ class DailyCSVTests(unittest.TestCase):
         self.assertEqual((row['Site status'], row['Status at read']), ('Site Registered', 'Site Unregistered'))
         self.assertEqual((row['Name'], row['PSF #']), ("'=Synthetic Name", '00123'))
         self.assertEqual((row['Ignored'], row['Ignore reason']), ('No', ''))
+        self.assertEqual(row['View'], 'Unknown')
         self.assertEqual(self.store.calls, [(int(self.start.timestamp() * 1000), int(self.end.timestamp() * 1000), False)])
 
     def test_manual_writer_passes_explicit_ignored_opt_in_to_store(self):
@@ -83,6 +84,25 @@ class DailyCSVTests(unittest.TestCase):
         self.assertTrue(self.store.calls[-1][2])
         row = self.read(target)[0]
         self.assertEqual((row['Ignored'], row['Ignore reason']), ('Yes', "'=Synthetic ignore reason"))
+
+    def test_view_is_appended_and_title_cased_without_changing_existing_column_positions(self):
+        self.store.rows = [{**report_row(), 'plate': f'DEMO{index}', 'vehicle_view': value}
+                           for index, value in enumerate(('front', 'rear', 'unknown'))]
+        target = self.folder / 'views.csv'
+        self.assertEqual(write_report(self.store, target, self.start, self.end), 3)
+        with target.open(encoding='utf-8', newline='') as stream:
+            values = list(csv.reader(stream))
+        self.assertEqual(values[0][-1], 'View')
+        self.assertEqual(values[0].index('Direction'), 4)
+        self.assertEqual(values[0][-2], 'Ignore reason')
+        self.assertTrue(all(len(row) == len(HEADERS) for row in values))
+        self.assertEqual([row['View'] for row in self.read(target)], ['Front', 'Rear', 'Unknown'])
+
+    def test_added_view_text_uses_existing_csv_formula_protection(self):
+        self.store.rows[0]['vehicle_view'] = '=SYNTHETIC_VIEW()'
+        target = self.folder / 'formula.csv'
+        write_report(self.store, target, self.start, self.end)
+        self.assertEqual(self.read(target)[0]['View'], "'=Synthetic_View()")
 
     def test_scheduled_opt_in_and_previous_calendar_day_work_across_dst(self):
         for include in (False, True):

@@ -1055,7 +1055,7 @@ def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | Zo
     if part_info:
         index, count, total_rows = part_info
         summary[1:1] = [("Workbook part", f"{index} of {count}"), ("Passages across all parts", total_rows)]
-    passages = [("Image", "Vehicle Registration", "Device capture time", "Server received time", "Camera", "Direction", "Make", "Model", "Colour", "Photos", "Site status", "Status at read", "Name", "PSF #", "Ignored", "Ignore reason")]
+    passages = [("Image", "Vehicle Registration", "Device capture time", "Server received time", "Camera", "Direction", "Make", "Model", "Colour", "Photos", "Site status", "Status at read", "Name", "PSF #", "Ignored", "Ignore reason", "View")]
     output = BytesIO()
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
         anchors = []
@@ -1095,7 +1095,8 @@ def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | Zo
                              STATUS_LABELS.get(row.get("site_status"), "Site Unregistered"),
                              STATUS_LABELS.get(row.get("site_status_at_read"), "Unknown"),
                              row.get("cardholder_name", ""), row.get("psf_number", ""),
-                             "Yes" if row.get("ignored") else "No", row.get("ignored_reason", "")))
+                             "Yes" if row.get("ignored") else "No", row.get("ignored_reason", ""),
+                             (row.get("vehicle_view") or "unknown").title()))
 
         types = ['<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>']
         if anchors:
