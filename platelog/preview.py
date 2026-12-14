@@ -61,7 +61,7 @@ from .store import RegistrationChanged, Store
 from .time_ranges import form_controls as time_range_controls, resolve_window, time_bound
 from .vehicle_import import IMPORT_BYTES, parse_plate_import
 from .directory import STATUS_LABELS, REGISTRATION_FILTER_LABELS, REGISTRATION_FILTER_ERROR
-from .display_time import DISPLAY_TIME_JS, format_date, format_time, format_datetime, format_timestamp
+from .display_time import DISPLAY_TIME_JS, format_time, format_datetime, format_timestamp
 from .export_media import export_thumbnail, prepare_photos, PhotoPreparationCancelled
 from .export_bundle import build_export, ExportLimitError
 from .vehicle_history_ui import CSS as VEHICLE_HISTORY_CSS, render_history
@@ -3002,7 +3002,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                 photo = (f'<a href="{link}"><img class="photo" src="/images/{row["photo_id"]}" '
                          f'alt="Vehicle image for {plate_text}" loading="lazy" decoding="async"></a>')
             capture = datetime.fromtimestamp(row["capture_ms"] / 1000, filters.zone)
-            date = format_date(capture)
+            date = capture.strftime("%d/%m/%Y")
             time = format_time(capture)
             camera_name = escape(CAMERA_NAMES.get(row["camera"], row["camera"]))
             cells = "".join(f'<td data-column="{key}">{escape(row[key]) if row[key] else "—"}</td>'
