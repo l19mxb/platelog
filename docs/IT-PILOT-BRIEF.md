@@ -1,8 +1,10 @@
 # PlateLog: IT pilot brief
 
+**Historical proposal and evidence.** This document describes the earlier evaluation build. Use the [current deployment overview](DEPLOYMENT.md), [production readiness review](PRODUCTION-READINESS.md) and [IT commands](../IT-COMMANDS.md) for the supported release. Original dated results below remain unchanged.
+
 [System architecture diagram](ARCHITECTURE.md) · [IT commands](../IT-COMMANDS.md)
 
-**Updated 15 December 2026. Decision requested:** approve a time-limited, offline Windows Server pilot with one Axis camera and up to ten staff browsers.
+**Proposal updated 15 December 2026:** a time-limited evaluation with one Axis camera and up to ten staff browsers; superseded by the deployment overview above.
 
 PlateLog receives camera events, displays a live vehicle log, checks an imported registration list, and exports Excel and daily CSV reports. The application is readable Python/PowerShell source; third-party wheels include compiled dependencies.
 
@@ -52,7 +54,7 @@ Click a registration or photo to see **Vehicle history**: the latest 100 matchin
 
 | Check | Result and boundary |
 | --- | --- |
-| Current offline Windows Server software | **546 packaged Windows tests passed**, revision `d603168c`, Python **3.15.2** / SQLite **3.53.4**, including View in reports and the paired New → Update Tester. [Receipt](validation/windows-server-view-reports-2026-12-14.json). Later documentation-only handovers require byte-identical application/setup/dependency files; they are not separate Windows test runs. |
+| 14 December software build | **546 packaged Windows tests passed**, revision `d603168c`, Python **3.15.2** / SQLite **3.53.4**, including View in reports and the paired New → Update Tester. [Receipt](validation/windows-server-view-reports-2026-12-14.json). This is dated evidence for that build, not validation of the current release. |
 | Earlier fresh offline restore | Revision `9c9109ee`: **403 packaged tests**, actual fresh-VM restore, held HTTPS/export/native-restart checks. [Original scope and receipt](validation/windows-server-full-backups-2026-12-11.json). The current release has not had another fresh-VM rebuild. |
 | Internal security review | **53 synthetic assertions passed** on 3 December; open site/runtime gates remain. [Receipt](validation/windows-server-security-review-2026-12-03.json) |
 | Ten monitoring desks | **0.37 s** median live-row response. |

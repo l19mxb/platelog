@@ -23,7 +23,11 @@ Request limits bound application work; they do not replace source firewall restr
 
 ## Release validation
 
-The working release is undergoing exact-package Windows validation. The final handover must include its source revision, ZIP SHA-256, runtime versions, packaged-suite result, fresh installation/startup checks and isolated recovery result. Do not substitute earlier build results for this release.
+The exact software candidate completed **590 tests / 0 failures / 0 errors / 0 skips** on offline Windows Server 2025 with **CPython 3.15.3 x64, SQLite 3.53.4 and OpenSSL 3.5.10**. Canonical fresh setup and Local Service startup passed. Separate continuation checks verified trusted HTTPS, six synthetic photo passages, both Excel variants, scheduled archiving, a full backup and searchable fresh-target recovery in recovery hold. These used isolated ports **24443/28766** on the existing OS.
+
+The [dated validation record](validation/windows-server-production-2026-12-15.json) preserves the original test-observer and worksheet-checker holds and explains their independent review/correction. The suite, setup, imports and camera events were not replayed to replace that evidence. Final documentation packaging retains the tested application, setup, tests, examples and dependencies byte for byte; it has no separate native rerun.
+
+The 15 December dependency review matched all **16** pinned wheel hashes to version-specific PyPI metadata. The checked PyPI fields and exact-version OSV batch listed no advisories at review time. These feed results do not establish absence of vulnerabilities.
 
 Official runtime references: [Python 3.15.3](https://www.python.org/downloads/release/python-3153/), [Windows x64 runtime SBOM](https://www.python.org/ftp/python/3.15.3/python-3.15.3-amd64.exe.spdx.json), [OpenSSL 3.5 maintenance notes](https://openssl-library.org/news/openssl-3.5-notes/).
 

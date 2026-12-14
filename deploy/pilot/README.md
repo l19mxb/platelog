@@ -1,5 +1,7 @@
 # PlateLog offline Windows setup
 
+**Archived deployment procedure.** Retained for compatibility with older recovery media. For the current release, use [Windows Server deployment](../windows-server/README.md) and [IT commands](../../IT-COMMANDS.md). This older procedure and its runtime are excluded from the current deployment ZIP.
+
 Use IT-approved Windows x64 Python 3.15. The tested reference is **Python 3.15.2 / SQLite 3.53.4**. The ZIP contains readable Python and PowerShell source and local, hash-locked wheels. No internet connection is needed on the server.
 
 For approval, start with the [IT pilot brief](../../docs/IT-PILOT-BRIEF.md) and [benchmarks/server sizing](../../docs/PERFORMANCE.md). Starting VM: **4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data**, SSD-backed, 1 Gbps LAN. Validate that allocation on the actual server. The approved Python runtime is supplied separately; GitHub's source ZIP is not the offline handover ZIP.

@@ -1,0 +1,126 @@
+{
+  "result": "Passed within the stated scopes",
+  "date_sydney": "2026-12-15",
+  "application_commit": "f46852d849f2cd8643c74d9279a2365a173df0fb",
+  "tested_zip_sha256": "def0ec0a37e9680ce62adf35cede64a61e7af2f26d32ca47f23e423a0db56748",
+  "native_windows_validation": {
+    "result": "590 tests passed; independent unit-interval review accepted",
+    "environment": "Existing offline Windows Server 2025 VM; isolated test package and data",
+    "python": "3.15.3",
+    "sqlite": "3.53.4",
+    "openssl": "3.5.10",
+    "architecture": "x64",
+    "tests": 590,
+    "passed": 590,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "suite_runner_seconds": 352.298,
+    "wrapper_seconds": 353.494,
+    "log_sha256": "cffee878d665ee06170eb2684123bf4b7a6ed44dd568b19a4c2a1df7dd4a8f1e",
+    "suite_executions": 1,
+    "unit_evidence_review_sha256": "885026d9b7ba7a9a0fba66c5fb9ed36370479c9031546daccae5ebadc020455f"
+  },
+  "validation_history": [
+    "An initial detached launch exited before the validation body began. The exact packaged suite then ran once in a foreground session; no suite replay occurred.",
+    "All 590 tests passed, but the original wrapper remained Held because its in-process intake observer saw two unit-test mocks of the shared clock.",
+    "A separate, unmocked monitor process recorded 61 samples covering the complete unit interval. Independent review accepted that original evidence for continuity and preservation; the original Held receipt and all source evidence remain unchanged.",
+    "Canonical fresh setup and Local Service startup completed. The first HTTP checker then inspected the Summary worksheet instead of Passages; its original Held result and synthetic dataset were retained.",
+    "A separately reviewed continuation resolved the Passages sheet through workbook relationships and completed exports, scheduled archiving, full backup and fresh-target recovery using that same dataset. No application, setup, dependency or test-suite bytes changed; Unit, Setup, imports and camera events were not replayed.",
+    "The management transport encountered additional JSON after execution. Acceptance uses the independently collected, hash-verified terminal files and full HTTP logs; no lifecycle action was repeated to replace that evidence."
+  ],
+  "independent_unit_interval_observation": {
+    "result": "Passed by independent evidence review",
+    "samples": 61,
+    "complete_suite_interval_covered": true,
+    "maximum_read_age_ms": 5007,
+    "maximum_observation_gap_ms": 6696,
+    "existing_application_configuration_and_access_preserved": true,
+    "existing_host_isolation_configuration_preserved": true,
+    "existing_application_or_sender_lifecycle_actions": 0,
+    "scope": "Continuity observations during this functional run; not an NTP, latency or capacity benchmark"
+  },
+  "production_controls_covered_by_packaged_tests": [
+    "Configured strong administrator credential and required staff sign-in",
+    "Persisted production boundaries across compatibility entry points",
+    "Admin-only commissioning Tester, disabled by default, with intake and pending-action gates",
+    "Authenticated camera intake, request size/time/admission limits and listener failure handling",
+    "Protected setup, certificate, report, archive and recovery behavior within the suite's fixture scopes"
+  ],
+  "dependency_metadata_review": {
+    "date_sydney": "2026-12-15",
+    "packages": 16,
+    "version_and_published_wheel_sha256_matches": 16,
+    "yanked_wheels": 0,
+    "pypi_version_advisory_fields_read": 16,
+    "pypi_listed_advisories": 0,
+    "osv_exact_versions_queried": 16,
+    "osv_listed_advisory_ids": 0,
+    "review_receipt_sha256": "7f046c4954115203387be94b33b4706586b8e7717aff0e0c2c03ba6804739efc",
+    "scope": "Point-in-time public metadata checks; empty advisory responses do not prove absence of vulnerabilities"
+  },
+  "isolated_setup_and_recovery": {
+    "result": "Passed across the retained setup and separately reviewed continuation",
+    "environment": "Existing offline Windows Server 2025 VM; separate application, configuration and data paths",
+    "staff_test_port": 24443,
+    "camera_test_port": 28766,
+    "canonical_fresh_setup": true,
+    "local_service_task_startup": true,
+    "hostname_and_certificate_validation": true,
+    "windows_trust_store_changed": false,
+    "empty_initial_log_and_disabled_tester": true,
+    "admin_and_operator_separation": true,
+    "authenticated_new_update_passages": 6,
+    "unique_packets": 12,
+    "photos": 6,
+    "duplicate_replay_and_disabled_intake_rejection": true,
+    "excel_without_photos": {
+      "rows": 6,
+      "images": 0
+    },
+    "excel_with_photos": {
+      "rows": 6,
+      "images": 6
+    },
+    "scheduled_archive_after_saved_revision": {
+      "live": 3,
+      "archived": 3,
+      "searchable_total": 6
+    },
+    "service_context_backup_folder_test": true,
+    "full_backup_manifest_verified": true,
+    "fresh_target_restore": true,
+    "recovered_photos_search_and_both_exports": true,
+    "recovery_hold_verified_and_camera_listener_closed": true,
+    "owned_task_cleanup_verified": true,
+    "photo_retention_default_verified_days": 90,
+    "synthetic_photo_retention_override_days": 180,
+    "official_installer_executed": false,
+    "new_os_or_vm": false,
+    "continuation_monitor_samples": 24,
+    "complete_action_interval_covered": true,
+    "continuation_seconds": 133.129,
+    "maximum_monitor_gap_ms": 6561,
+    "monitor_stopped_by_owned_marker": true,
+    "existing_application_and_host_preserved": true,
+    "controller_receipt_sha256": "90c9968aa7f0d1e0f323576f7ebd7a27e1db50f5803252bd9eb407d4e1febeac",
+    "workflow_receipt_sha256": "310d477466aaf11c2e2c799f6c549b9f80d6f744c8e72e361559aab7f94b8db7"
+  },
+  "publication_and_handover": {
+    "scope": "Final documentation packaging is checked separately for exact protected-member identity to this tested candidate; its Build-Receipt and checksum identify the delivered file.",
+    "independent_native_run_of_docs_only_handover": false,
+    "application_setup_tests_examples_and_dependencies_must_remain_byte_identical": true
+  },
+  "limitations": [
+    "No new operating-system or VM installation is established by this record.",
+    "The official Python installer is recovery media only; this run is not an official-installer execution test.",
+    "The isolated HTTPS checks use alternate ports; default-port 443 acceptance is not established by this run.",
+    "No production-site capacity, clock synchronisation, physical relay effect or email delivery result is implied.",
+    "No independent SOC 2 attestation or complete security certification is implied.",
+    "Existing operational installation deployment is outside this isolated validation scope."
+  ],
+  "sensitive_data_boundary": "No private paths, addresses, process identifiers, accounts, credential values, record values, photos or recovery contents are published",
+  "tested_zip_bytes": 17954153,
+  "manifest_entries": 196,
+  "application_members": 106
+}
