@@ -1,0 +1,78 @@
+{
+  "result": "Passed within the stated scopes",
+  "date_sydney": "2026-12-14",
+  "application_commit": "3f9b1c1135b48517288b4fc38863ac4cbfcd7937",
+  "tested_zip_sha256": "49f98d6952a8bbba988c26d73c0073b14251df1d45793dfd53c07d404759e764",
+  "tested_zip_bytes": 18820928,
+  "manifest_entries": 216,
+  "changes": [
+    "Add the specific Blacklisted alarm trigger alongside the three existing site-status triggers",
+    "Blacklisted matches enabled latest-plate blacklist entries independently of the imported directory",
+    "Keep existing site-status matching and one effective rule per passage; do not add an All vehicles trigger"
+  ],
+  "native_windows_validation": {
+    "result": "Passed",
+    "environment": "Native Windows Server VM",
+    "python": "3.15.2",
+    "sqlite": "3.53.4",
+    "tests": 523,
+    "passed": 523,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 379.574,
+    "log_sha256": "5a0159f62da1fba099ac0bbc0490a0d7b72e2822f0650ee1bde9084a7ad5f5eb",
+    "guest_default_routes": 0
+  },
+  "synthetic_browser_ui": {
+    "result": "Passed",
+    "method": "CUA normal browser controls",
+    "four_specific_trigger_options_without_all_vehicles_aggregate": true,
+    "blacklisted_log_only_save_and_would_send_without_csv": true,
+    "smtp_and_vapix_action_choices": true,
+    "device_or_email_actions": 0,
+    "relevant_console_errors_or_warnings": 0
+  },
+  "actual_updated_vm_browser": {
+    "checked": true,
+    "normal_system_trusted_ui_check_passed": true,
+    "scope": "Dropdown read only; no actual rule saved and existing Log-only rule preserved. No additional credential-acceptance scope is inferred."
+  },
+  "deployment": {
+    "result": "Passed",
+    "source_only": false,
+    "source_and_alarm_rule_check_update_only": true,
+    "schema_changed": true,
+    "allowed_schema_change": "alarm_rules.plate_status_check_add_blacklisted",
+    "allowed_schema_change_count": 1,
+    "no_new_tables_and_all_other_original_schema_unchanged": true,
+    "original_table_count": 29,
+    "alarm_rule_check_only_changed": true,
+    "original_rows_rowids_and_ten_protected_configuration_tables_preserved": true,
+    "seven_user_accounts_and_existing_credentials_preserved": true,
+    "runtime_existing_venv_launcher_and_backup_storage_preserved": true,
+    "native_configuration_changed_only_matching_recovery_package": true,
+    "guest_default_routes": 0,
+    "camera_or_relay_commands": 0,
+    "email_actions": 0
+  },
+  "tester": {
+    "maintenance": "Previous sender normally closed; one guarded sender resumed",
+    "force_kill": false,
+    "duplicate_sender": false,
+    "left_running": true,
+    "six_unique_photographed_passages_and_advancing_intake_verified": true,
+    "cycle": [
+      "registered",
+      "offboarded",
+      "unregistered"
+    ],
+    "interval_seconds": 5,
+    "saved_rule_modes": [
+      "Log only"
+    ],
+    "scope": "Accelerated demo traffic; not a capacity or NTP benchmark"
+  },
+  "publication_and_handover": "Not established by this receipt; docs-only handover requires separate byte-identity verification",
+  "scope": "Functional Blacklisted-trigger acceptance and one exact alarm-rule CHECK expansion. No new physical delivery, export, sound, recovery, SOC 2/security assessment, advisory scan or capacity/NTP claim. Earlier evidence retains its dated scope.",
+  "sensitive_data_boundary": "No credentials, cookies, private records, photos, process IDs, paths or recovery contents are published"
+}
