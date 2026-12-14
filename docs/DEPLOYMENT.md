@@ -1,0 +1,48 @@
+# PlateLog deployment overview
+
+Use one reviewed release for acceptance testing and production. Installation is offline and source remains readable.
+
+## What IT needs
+
+| Item | Requirement |
+| --- | --- |
+| Windows | Supported/licensed Windows Server 2025 x64 |
+| Python | Approved **CPython 3.15.3 x64**; reference libraries **SQLite 3.53.4 / OpenSSL 3.5.10** |
+| Package | **PlateLog-Windows-Offline.zip**, trusted SHA-256 and matching official Python installer |
+| Resources | Start at **4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data**, SSD, 1 Gbps LAN |
+| Identity | **Local Service** by default; approved non-admin service identity for alternate supervision |
+| Name/certificate | Internal DNS name and trusted Server Authentication certificate; generated fallback available |
+
+The offline ZIP contains the app, setup/maintenance scripts, hash-locked wheels and guides. Python is supplied separately. GitHub's source download is not the deployment ZIP.
+
+## Connections
+
+| Flow | Default | Restriction |
+| --- | --- | --- |
+| Staff/Admin → PlateLog | **HTTPS TCP 443** | Approved staff networks; internal DNS and certificate trust |
+| Cameras → PlateLog | **HTTPS TCP 8766**, off until enabled | Approved source IPs; separate Basic credential per camera |
+| PlateLog → report/backup server | Optional **SMB TCP 445** | Approved server only; authenticated storage account and service-context access test |
+| PlateLog → Axis/SMTP | Optional configured port | Approved destination and effective outbound allowlist |
+| Management/DNS/time/monitoring | Site-specific | Required internal services only; no public internet needed |
+
+See the [architecture diagram](ARCHITECTURE.md) and [IT commands](../IT-COMMANDS.md).
+
+## Deployment sequence
+
+1. Verify the ZIP and approved Python installer. Install to separate application, configuration and local data paths; the fresh data path must not exist.
+2. Run **Setup.ps1**, choose certificate management and set a unique **14+ character** Admin password. A fresh install contains no example reads.
+3. Register the built-in **PlateLog** startup task, or use IT's approved supervisor. Run under the configured non-admin identity and verify trusted HTTPS from a staff PC.
+4. Sign in as **admin** and create **User accounts**. Staff authentication is required. Import the complete vehicle directory and review skips, duplicates and authorisation conflicts.
+5. Configure a camera and its HTTPS trust/credential. Re-register matching recovery media after launch/certificate changes. Verify a controlled crossing, time, photo, direction and replay.
+6. Test report destinations under the runtime identity, enable daily CSV, configure full backups and prove a restore. Verify startup and share access after reboot.
+7. Commission sounds and approved VAPIX/SMTP destinations in **Log only**, then enable required operational rules. Disable commissioning intake after use.
+
+## Storage defaults
+
+**90 days live**, a **daily 02:00** archive job, quarter-grouped files and **90 days of photos** independently. Archives remain searchable and have no automatic expiry. Full backups default to **03:00 / 7 successful copies / disabled until configured**. Agree disposal and storage capacity for archives, reports, backups and imported identity records.
+
+## Acceptance and support
+
+Record the exact package/runtime/checksum, owners, camera firmware/app version, network/ACL evidence, trusted TLS, NTP, reboot startup, backup/restore and report results. Keep operational alerts disabled or Log only until their effects are witnessed. Define outage/manual procedures, recovery objectives and upgrade/rollback ownership.
+
+The [production readiness review](PRODUCTION-READINESS.md) describes code controls and remaining site acceptance. [Hardening](HARDENING.md), [backup/rebuild](BACKUP-RESTORE.md) and [performance measurements](PERFORMANCE.md) provide the supporting detail. Historical test results are evidence of their named builds, not automatic approval of another environment.

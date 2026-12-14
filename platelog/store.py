@@ -24,7 +24,7 @@ from .vehicle_observations import packet_view
 from .directory import (SCHEMA as DIRECTORY_SCHEMA, STATUS_LABELS, REGISTRATION_FILTER_LABELS,
                         REGISTRATION_FILTER_ERROR, RegistrationChanged,
                         changes as directory_changes, details as directory_details, status_sql)
-from .tester import TESTER_CAMERA, tester_credentials
+from .tester import TESTER_CAMERA, TesterDisabledError, tester_credentials
 from . import archives, post_accounts
 
 TRACK_WINDOW_MS = 60_000
@@ -371,6 +371,44 @@ class Store:
         saved = self.setting("register_access")
         return json.loads(saved) if saved else DEFAULT_REGISTER_ACCESS.copy()
 
+    def initialize_production_settings(self) -> None:
+        """Initialize explicit production mode without resetting prior choices."""
+        # Full recovery sets include the protected pairing file even while the
+        # commissioning endpoint is disabled. Never print or replace its secret.
+        tester_credentials(self.database.parent)
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            access = json.dumps({"required": True, "verifier": "", "revision": uuid4().hex})
+            db.execute("INSERT OR IGNORE INTO settings VALUES ('register_access',?)", (access,))
+            db.execute("INSERT OR IGNORE INTO settings VALUES ('tester_enabled','false')")
+            db.execute("INSERT OR IGNORE INTO settings VALUES ('production_initialized','true')")
+
+    @staticmethod
+    def _tester_enabled(db: sqlite3.Connection) -> bool:
+        saved = db.execute("SELECT value FROM settings WHERE name='tester_enabled'").fetchone()
+        if saved is not None:
+            return saved[0] == "true"
+        # Existing installations keep their prior behaviour. A marked
+        # production database with a missing/invalid gate fails closed.
+        return db.execute("SELECT 1 FROM settings WHERE name='production_initialized'").fetchone() is None
+
+    def tester_enabled(self) -> bool:
+        with closing(self.connect()) as db:
+            return self._tester_enabled(db)
+
+    def set_tester_enabled(self, enabled: bool) -> None:
+        if type(enabled) is not bool:
+            raise ValueError("Choose whether the commissioning Tester is enabled.")
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT INTO settings VALUES ('tester_enabled',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+                       (json.dumps(enabled),))
+            if not enabled:
+                db.execute("""UPDATE alarm_runs SET result='held',result_ms=?,detail='Commissioning Tester is disabled.'
+                              WHERE result='pending' AND passage_id IN (SELECT id FROM passages WHERE camera=?)""",
+                           (time.time_ns() // 1_000_000, TESTER_CAMERA))
+            self._audit(db, f"Commissioning Tester {'enabled' if enabled else 'disabled'}")
+
     def set_register_access(self, required: bool, verifier: str) -> None:
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -414,10 +452,13 @@ class Store:
     def cameras(self) -> list[sqlite3.Row | dict[str, str]]:
         with closing(self.connect()) as db:
             rows = db.execute("SELECT id, mode, username FROM camera_settings WHERE id!=? ORDER BY id", (TESTER_CAMERA,)).fetchall()
-        return [*rows, {"id": TESTER_CAMERA, "mode": "basic", "username": TESTER_CAMERA}]
+            tester_mode = "basic" if self._tester_enabled(db) else "disabled"
+        return [*rows, {"id": TESTER_CAMERA, "mode": tester_mode, "username": TESTER_CAMERA}]
 
     def camera(self, camera_id: str) -> sqlite3.Row | dict[str, str] | None:
         if camera_id == TESTER_CAMERA:
+            if not self.tester_enabled():
+                return {"mode": "disabled", "username": TESTER_CAMERA, "verifier": ""}
             credential = tester_credentials(self.database.parent)
             return {"mode": "basic", "username": credential["username"], "verifier": credential["verifier"]}
         with closing(self.connect()) as db:
@@ -572,7 +613,9 @@ class Store:
                 "SELECT 1 FROM alarm_rules WHERE camera=?", (run["source_camera"],)).fetchone()
             trigger_matches = (bool(latest["blacklisted"]) if run["plate_status"] == "blacklisted"
                                else latest["site_status"] == run["plate_status"])
-            if tester and not (run["camera"] in {ALL_CAMERAS, TESTER_CAMERA} and run["include_tester"]):
+            if tester and not self._tester_enabled(db):
+                result, detail = "held", "Commissioning Tester is disabled."
+            elif tester and not (run["camera"] in {ALL_CAMERAS, TESTER_CAMERA} and run["include_tester"]):
                 result, detail = "held", "Tester is not included in this alarm rule."
             elif (run["revision"] != run["rule_revision"] or run["mode"] == "off" or overridden
                   or (not tester and run["source_mode"] not in {"basic", "none"})):
@@ -1079,6 +1122,8 @@ class Store:
         try:
             with closing(self.connect()) as db, db:
                 db.execute("BEGIN IMMEDIATE")
+                if camera == TESTER_CAMERA and not self._tester_enabled(db):
+                    raise TesterDisabledError("Commissioning Tester is disabled.")
                 found = db.execute(
                     "SELECT id, passage_id FROM packets WHERE camera=? AND fingerprint=?",
                     (camera, event.fingerprint),
@@ -1159,6 +1204,8 @@ class Store:
                                       WHERE passage_id=? AND result='ignored' AND deliveries='{}'""",
                                    (due_ms, passage))
             return {"packet_id": packet, "passage_id": passage, "duplicate": False}
+        except TesterDisabledError:
+            raise
         except (OSError, sqlite3.Error):
             # Reconciliation takes a writer lock and checks committed references before deleting.
             # If storage is still unavailable, the original error takes precedence.

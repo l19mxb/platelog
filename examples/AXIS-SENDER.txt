@@ -49,7 +49,7 @@ payload preview. It sends nothing. Editing a field clears the previous preview;
 select Preview payload to inspect the edited JSON, or Send to build and send it.
 PlateLog determines Site Registered / Offboarded User / Site Unregistered from its
 current imported directory. Name and PSF come from that directory, not this JSON.
-L19MXB / Subaru / WRX Sportswagon / Black is the initial demo entry.
+L19MXB / Subaru / WRX Sportswagon / Black is the initial example vehicle.
 
 Start auto-send sends a random vehicle passage immediately, then every 5 seconds
 with the current timestamp. It cycles all four In/Out and Front/Rear combinations

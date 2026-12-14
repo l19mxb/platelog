@@ -1,12 +1,12 @@
-# PlateLog IT quick start
+# PlateLog IT deployment commands
 
-Tested on **Windows Server 2025** with **CPython 3.15.2 x64** and **SQLite 3.53.4**.
+Tested on **Windows Server 2025** with **CPython 3.15.3 x64** and **SQLite 3.53.4**.
 
-**Current functional validation:** revision `d603168c` passed **546 packaged Windows tests**. **View** is appended to Excel and nightly CSV reports; existing CSV files are retained. The Tester mixes **In/Out** and **Front/Rear**, using New → Update for one passage and one optional photo. [Receipt](docs/validation/windows-server-view-reports-2026-12-14.json). Existing data, passwords, settings, seven user accounts and all schedules were preserved; no database schema change. Fresh setup offers a one-time initial password requiring replacement; no permanent fallback. Earlier browser, Blacklisted-trigger and recovery evidence retain their original scopes.
+**Release evidence:** use the exact package SHA-256, runtime versions and [production readiness record](docs/PRODUCTION-READINESS.md). Earlier validation results retain their original versions and scopes.
 
-**Meeting/approval:** [Pilot brief](docs/IT-PILOT-BRIEF.md) · [System architecture](docs/ARCHITECTURE.md). **Starting VM:** 4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data storage, SSD-backed, 1 Gbps LAN. [Sizing assumptions and measured ten-desk performance](docs/PERFORMANCE.md).
+**Deployment:** [Deployment overview](docs/DEPLOYMENT.md) · [System architecture](docs/ARCHITECTURE.md). **Starting VM:** 4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data storage, SSD-backed, 1 Gbps LAN. [Sizing assumptions and measured ten-desk performance](docs/PERFORMANCE.md).
 
-**Before live use:** follow the [hardening guide](docs/HARDENING.md) and record decisions on the [current readiness findings](docs/SOC2-READINESS.md#findings-and-owners). The **3 December** assessment supersedes earlier reviews. Require staff sign-in for workplace identity data; agree the OpenSSL 3.5.9 → supported patched Python runtime decision before live use.
+**Before operational use:** complete the [hardening and site acceptance checks](docs/HARDENING.md). The supported runtime is Python **3.15.3**, SQLite **3.53.4** and OpenSSL **3.5.10**.
 
 ## Before you start
 
@@ -16,16 +16,16 @@ Tested on **Windows Server 2025** with **CPython 3.15.2 x64** and **SQLite 3.53.
 
 ## 1. Install and start on the server
 
-For a fresh install, edit the paths and paste the block into **Administrator PowerShell**. The setup wizard asks for the certificate option and an Admin passphrase. Enter 14+ characters, or press Enter for one-time **admin/admin** and set the new password at first sign-in. Unattended setup must explicitly select `-UseInitialAdmin` when no strong `-AdminPassword` is supplied; the two options cannot be combined. Keep the application, data and configuration folders separate. **The data folder must not already exist, even if empty**; setup creates it.
+For a fresh install, edit the paths and paste the block into **Administrator PowerShell**. Setup asks for certificate management and a unique **14+ character Admin password**. There is no default administrator password. Keep application, data and configuration folders separate. **The data folder must not already exist, even if empty**; setup creates it.
 
 ```powershell
 & {
     $ErrorActionPreference = 'Stop'
-    $Zip = 'C:\Staging\PlateLog-IT-Pilot.zip'
+    $Zip = 'C:\Staging\PlateLog-Windows-Offline.zip'
     $Python = 'C:\Path\To\Approved\Python315\python.exe'
-    $PythonInstaller = 'C:\Staging\python-3.15.2-amd64.exe'
-    $Package = 'C:\Program Files\PlateLog\pilot'
-    $Data = 'C:\ProgramData\PlateLog\pilot-data'
+    $PythonInstaller = 'C:\Staging\python-3.15.3-amd64.exe'
+    $Package = 'C:\Program Files\PlateLog\server'
+    $Data = 'C:\ProgramData\PlateLog\data'
     $SiteName = 'platelog.example.internal'
     $Configuration = 'C:\ProgramData\PlateLog\config'
 
@@ -41,11 +41,14 @@ For a fresh install, edit the paths and paste the block into **Administrator Pow
     & (Join-Path $Package 'Setup.ps1') -PythonPath $Python -SiteName $SiteName `
         -DataDirectory $Data -ConfigurationDirectory $Configuration `
         -OfflinePackagePath $Zip -PythonInstallerPath $PythonInstaller
-    & (Join-Path $Package 'Start-PlateLog.ps1') -SettingsPath (Join-Path $Configuration 'installation.json')
+    & (Join-Path $Package 'Install-PlateLogTask.ps1') -SettingsPath (Join-Path $Configuration 'installation.json')
+    Start-ScheduledTask -TaskName 'PlateLog'
 }
 ```
 
-After Step 2, stop the foreground process. Use `Start-PlateLog.ps1` with the selected runtime identity in IT's approved supervisor for startup after reboot. Setup does not create a service, startup task or firewall rule.
+The explicit task-install step registers **PlateLog** under **Local Service**, starts at Windows startup and permits one instance. Setup itself does not register a task or change firewall/trust. For a custom runtime identity, use IT's approved supervisor with `Start-PlateLog.ps1 -SettingsPath <active settings>`. The launcher checks the runtime identity and refuses an administrative token.
+
+Use `Get-ScheduledTask -TaskName PlateLog`, `Get-ScheduledTaskInfo -TaskName PlateLog`, `Start-ScheduledTask -TaskName PlateLog` and `Stop-ScheduledTask -TaskName PlateLog` for status/start/stop. Check health after startup and after reboot; a running task alone is not acceptance.
 
 **Certificate options:** IT-managed is selected by default and uses the expiry set by IT. The generated fallback defaults to **365 days**, selectable from **1–730 days**. Setup displays the exact expiry and public certificate SHA-256. Distribute only its public `.cer` to PCs/cameras; renewal of a self-signed certificate requires distributing the replacement. No automatic renewal is configured.
 
@@ -59,7 +62,7 @@ Use the DNS name from Step 1 in the health check.
 Invoke-RestMethod -Uri 'https://platelog.example.internal/healthz' -TimeoutSec 10 -ErrorAction Stop
 ```
 
-Expect **ready** in **pilot** mode. Open `/login`, enter username **admin** and the configured Admin password (or one-time **admin** if selected during setup), then complete any required password change. `/admin/login` remains an alternate administrator sign-in page. Create each operator login under **User accounts**, for example **Main Gate** and **Reception**. Use separate passwords of at least 14 characters. Under **Access & security**, enable **Require staff sign-in**, then test an Operator login in a private browser window. Creating the first user account retires legacy **Staff** access. Keep the separate administrator password available. Password reset, Disable and Sign out all sessions end only that account's sessions.
+Expect **ready** in **production** mode. Open `/login`, enter username **admin** and the configured Admin password. `/admin/login` remains an alternate administrator sign-in page. Create each operator login under **User accounts**, for example **Main Gate** and **Reception**. Use separate passwords of at least 14 characters. Staff sign-in is required. Test an Operator login in a private browser window. Creating the first user account retires legacy **Staff** access. Keep the separate administrator password available. Password reset, Disable and Sign out all sessions end only that account's sessions.
 
 Use **Search settings** in Admin to find a section by name or setting, such as password, SMTP or backup. Choose a result to open it; searching does not change settings.
 
@@ -76,9 +79,17 @@ Open **Live → Monitor cameras** and select this desk's cameras. Confirm the **
 
 ## Connect one camera
 
-1. Allow **TCP 8766** from the approved camera IP. Use `Start-PlateLog.ps1 -EnableCamera` in the supervisor startup command and restart PlateLog.
-2. Give the camera its own credential in **Admin → Axis cameras**. Set its HTTPS POST URL to `https://<name>:8766/api/axis/<id>/events`.
-3. Verify camera trust. Send one controlled pass and check the plate, time and photo.
+1. Allow **TCP 8766** from the approved camera IP. The initial setup can include `-EnableCamera`; otherwise enable it in the startup definition. For the built-in task, run the following during the approved restart window:
+
+```powershell
+Stop-ScheduledTask -TaskName 'PlateLog'
+& 'C:\Program Files\PlateLog\server\Install-PlateLogTask.ps1' `
+    -SettingsPath 'C:\ProgramData\PlateLog\config\installation.json' -UpdateExisting -EnableCamera
+```
+
+2. [Re-register recovery media](#schedule-full-recovery-backups) with camera transport **https** and the active options/bindings, then run `Start-ScheduledTask -TaskName 'PlateLog'`. Repeat applicable `-EnableCamera` / `-ResumeAfterRecovery` switches whenever updating the task; omitted switches are removed. For another supervisor, use `Start-PlateLog.ps1 -EnableCamera` under the configured runtime identity.
+3. Give the camera its own Basic credential in **Admin → Axis cameras**. Set its HTTPS POST URL to `https://<name>:8766/api/axis/<id>/events`.
+4. Verify camera trust. Send one controlled pass and check the plate, time and photo.
 
 Keep the same `-SettingsPath` when non-default. This enables camera HTTPS on the saved camera port. For direct Python startup, the equivalent options are `--camera-transport https --camera-port 8766`.
 
@@ -92,7 +103,7 @@ In Administrator PowerShell from the installed package folder:
 .\Set-PlateLogCertificate.ps1
 ```
 
-Choose IT-managed or PlateLog-generated and review the expiry. For a generated replacement, prepare its new public trust on clients before the normal supervisor restart. IT can renew managed PEM files at the same paths and restart directly. See [certificate maintenance](docs/CERTIFICATES.md#renewal).
+Choose IT-managed or PlateLog-generated and review the expiry. For a generated replacement, prepare its new public trust on clients. After any TLS asset changes, including managed PEM replacement at the same path, [re-register recovery media](#schedule-full-recovery-backups) with the active files/options, preserving aliases and storage bindings, then restart through the supervisor. Otherwise full backups remain unavailable. See [certificate maintenance](docs/CERTIFICATES.md#renewal).
 
 ## Optional email alerts (SMTP)
 
@@ -105,14 +116,14 @@ Choose IT-managed or PlateLog-generated and review the expiry. For a generated r
 
 ## Change or reset the Admin password
 
-Operators cannot disable accounts or reset passwords themselves. Five failed Operator attempts cause a five-minute connection-IP cooldown; Admin's separate cooldown also lasts five minutes. Admin can reset or re-enable any user account. A changed administrator password never falls back to **admin/admin**.
+Operators cannot disable accounts or reset passwords themselves. Five failed Operator attempts cause a five-minute connection-IP cooldown; Admin's separate cooldown also lasts five minutes. Admin can reset or re-enable any user account. There is no fallback administrator password.
 
 Use **Admin → Access & security → Change administrator password**. For a forgotten Admin password, IT can run the interactive local reset below against the active data folder. Existing Admin sessions end.
 
 ```powershell
 & {
-    $Package = 'C:\Program Files\PlateLog\pilot'
-    $Data = 'C:\ProgramData\PlateLog\pilot-data'
+    $Package = 'C:\Program Files\PlateLog\server'
+    $Data = 'C:\ProgramData\PlateLog\data'
     if (!(Test-Path -LiteralPath (Join-Path $Data 'platelog.sqlite3') -PathType Leaf)) {
         throw 'Set $Data to the active PlateLog data directory.'
     }
@@ -129,7 +140,7 @@ Use **Columns → Direction** and **Columns → View** on Live or Historic Searc
 
 Full timestamps displayed in the browser use **13 December 2026 14:00** in the configured display timezone. Table Date and Time columns remain separate. Payloads, APIs and reports retain machine-readable timestamps, including ISO 8601 and UTC offsets where supplied; the display format does not alter event time.
 
-Open **Export Excel** beside **Columns**, then **Download Excel**. It always includes matching ignored reads, labelled **Ignored** and **Ignore reason**. Photos start unticked and take longer. The entire export is limited to **10,000 passages**, including ignored reads. Photo workbooks split at **5,000 photos or 32 MiB of thumbnails** and download together in one ZIP. Progress and **Cancel export** remain available. [Export safeguards](README.md#open-the-browser-preview).
+Open **Export Excel** beside **Columns**, then **Download Excel**. It always includes matching ignored reads, labelled **Ignored** and **Ignore reason**. Photos start unticked and take longer. The entire export is limited to **10,000 passages**, including ignored reads. Photo workbooks split at **5,000 photos or 32 MiB of thumbnails** and download together in one ZIP. Progress and **Cancel export** remain available. [Export safeguards](README.md#exports-and-daily-reports).
 
 Excel and nightly CSV reports append **View** as the last column: **Front**, **Rear** or **Unknown**. Existing column positions stay the same. Hiding a column on screen does not remove it from reports. Existing CSV files are preserved; newly generated reports use the added header.
 
@@ -192,12 +203,12 @@ The SID is an identity, not a password; obtain the actual value from IT. Store t
 ```powershell
 & {
     $ErrorActionPreference = 'Stop'
-    $Package = 'C:\Program Files\PlateLog\pilot'
+    $Package = 'C:\Program Files\PlateLog\server'
     Set-Location -LiteralPath (Join-Path $Package 'app')
     & (Join-Path $Package '.venv\Scripts\python.exe') -E -s -B -m platelog recovery-register `
         --settings 'C:\ProgramData\PlateLog\config\installation.json' `
-        --package-zip 'C:\Staging\PlateLog-IT-Pilot.zip' `
-        --python-installer 'C:\Staging\python-3.15.2-amd64.exe' `
+        --package-zip 'C:\Staging\PlateLog-Windows-Offline.zip' `
+        --python-installer 'C:\Staging\python-3.15.3-amd64.exe' `
         --camera-transport https --timezone Australia/Sydney --replace
     if ($LASTEXITCODE) { throw 'Recovery registration failed; review the active paths and launch options.' }
 }
@@ -207,17 +218,19 @@ Restart through IT's normal supervisor so the application loads the registration
 
 ## Restore on a fresh server
 
-From the approved offline handover folder in **Administrator PowerShell**, use a target path that **does not exist** and the independently retained backup SHA-256. Do not create the target folder first:
+From the approved offline handover folder on a fresh server in **Administrator PowerShell**, use a target path that **does not exist** and the independently retained backup SHA-256. Do not create the target folder first. The optional `-PythonPath` uses an existing approved runtime that matches the backup; omit it to install the matching bundled official runtime into the new target.
 
 ```powershell
 .\Restore-PlateLog.ps1 -BackupPath 'D:\Recovery\platelog-full-<timestamp>-<id>.zip' `
-    -BackupSHA256 '<trusted backup SHA-256>' -TargetDirectory 'C:\ProgramData\PlateLog-Restored'
+    -BackupSHA256 '<trusted backup SHA-256>' -TargetDirectory 'C:\ProgramData\PlateLog-Restored' `
+    -PythonPath 'C:\Program Files\Python315\python.exe'
 
-& 'C:\ProgramData\PlateLog-Restored\package\Start-PlateLog.ps1' `
+& 'C:\ProgramData\PlateLog-Restored\package\Install-PlateLogTask.ps1' `
     -SettingsPath 'C:\ProgramData\PlateLog-Restored\config\installation.json'
+Start-ScheduledTask -TaskName 'PlateLog'
 ```
 
-This recreates the environment offline and starts in **Recovery hold**: staff access only, camera intake and automated jobs paused. Verify sign-in, counts/photos, an archived Search and an export. IT then checks DNS/certificate trust, NTP, source/report/backup paths, permissions, firewall and its startup supervisor. After acceptance, add **`-ResumeAfterRecovery`** to the approved start command. Nothing reconfigures DNS, firewall, trust or the supervisor automatically. [Full recovery checklist and exclusions](docs/BACKUP-RESTORE.md).
+This recreates the environment offline and starts in **Recovery hold**: staff access only, camera intake and automated jobs paused. Verify sign-in, counts/photos, an archived Search and an export. IT then checks DNS/certificate trust, NTP, source/report/backup paths, permissions, firewall and startup. After acceptance, stop the owned task and update it with **`-UpdateExisting -ResumeAfterRecovery`**, repeating **`-EnableCamera`** if previously used; then start it again. For another supervisor, add `-ResumeAfterRecovery` to its approved command. Nothing reconfigures DNS, firewall, trust or startup automatically. [Full recovery checklist and exclusions](docs/BACKUP-RESTORE.md).
 
 ## Download diagnostics
 
@@ -227,8 +240,8 @@ If PlateLog will not start, edit the paths and run this from PowerShell. It uses
 
 ```powershell
 & {
-    $Package = 'C:\Program Files\PlateLog\pilot'
-    $Data = 'C:\ProgramData\PlateLog\pilot-data'
+    $Package = 'C:\Program Files\PlateLog\server'
+    $Data = 'C:\ProgramData\PlateLog\data'
     $Output = 'C:\Staging\platelog-support.zip'
     & (Join-Path $Package '.venv\Scripts\python.exe') -I -S -B `
         (Join-Path $Package 'app\platelog\diagnostics.py') --data-dir $Data --days 1 --output $Output
@@ -240,10 +253,10 @@ Change `--days 1` to `2`, `3` or `all`. Detailed logs keep up to **30 days or 8 
 
 **CSV imports:** **Admin → Registered vehicles → Upload**. Headers: `Cardholder Name,PSF #,Vehicle,Cardholder Authorised`. Both **Yes** and **No** are imported: Yes = **Site Registered**, No = **Offboarded User**; absent = **Site Unregistered**. Name and PSF are optional and hideable on the log. Keep PSF as text. Commas separate plates and spaces are removed. **Replace entire list** is the default; preview totals and confirm. Scheduled refreshes also replace the directory. Review **Skipped entries** and the adjacent **Duplicate registrations** view (registration, Name, PSF, Yes/No and source row). Details are retained for the latest 30 imports; older runs need a fresh import for duplicate details. The log shows **Shared vehicle** for multiple Name/PSF records; click it for the linked people. Sharing is informational. A shared Yes/No plate remains Site Registered and keeps its conflict warning. Names/PSF appear in exports and vehicle details, but not diagnostics or Tester downloads.
 
-**Blacklist:** use **Admin → Blacklisted vehicles** to add a registration, reason/operator instructions and Enabled. No expiry date. CSV imports leave it intact. Operators click the flagged registration or photo to see the reason. The rounded whoop-whoop chirp defaults on; only **Admin → Audible alerts** can disable it or preview it with **Test blacklist sound**. Main-page mute buttons leave this alert armed. Browser sound permission and a visible tab are required. Relay/email rules and gate access are unchanged. [Details](README.md#blacklisted-vehicles)
+**Blacklist:** use **Admin → Blacklisted vehicles** to add a registration, reason/operator instructions and Enabled. No expiry date. CSV imports leave it intact. Operators click the flagged registration or photo to see the reason. The rounded whoop-whoop chirp defaults on; only **Admin → Audible alerts** can disable it or preview it with **Test blacklist sound**. Main-page mute buttons leave this alert armed. Browser sound permission and a visible tab are required. Blacklisting does not operate an output automatically; configure an explicit **Blacklisted** rule where required. [Details](README.md#blacklisted-vehicles)
 
-`START-HERE.md` and `HARDENING.md` inside the ZIP cover full deployment, live acceptance and rollback.
+`START-HERE.md` and `docs/HARDENING.md` inside the ZIP cover deployment, acceptance and rollback.
 
-**Test sender:** use **Admin → Axis cameras → Tester (built in) → Download Tester**. Extract the ZIP and run **Start-AxisSender.cmd**. Its server and dedicated credential are already configured. Allow camera HTTPS from the approved test workstation and retain certificate trust. Tester stays enabled and cannot be deleted. Rules exclude its events unless an Admin selects **Tester only** or **All cameras → Include Tester**; Live mode can then operate outputs or send email. Start in Log only. Its passes remain in normal logs and reports under `platelog-tester`. Tick **Mix in registered plates** and **Include offboarded vehicles** to cycle Yes → No → absent plates. Download again after import changes; names and PSF come from the server directory. **Offboarded User** is a separate rule trigger; existing Unregistered rules continue to match absent plates only.
+**Commissioning sender:** use **Admin → Axis cameras → Tester**; enable commissioning intake, save, then select **Download Tester**. Extract the ZIP and run **Start-AxisSender.cmd**. Its server and dedicated credential are already configured. Allow camera HTTPS from the approved test workstation and retain certificate trust. Enable **Commissioning intake** before downloading; it is disabled by default and can be turned off without deleting its protected credential. Rules exclude its events unless an Admin selects **Tester only** or **All cameras → Include Tester**; Live mode can then operate outputs or send email. Start in Log only. Its passes remain in normal logs and reports under `platelog-tester`. Tick **Mix in registered plates** and **Include offboarded vehicles** to cycle Yes → No → absent plates. Download again after import changes; names and PSF come from the server directory. **Offboarded User** is a separate rule trigger; existing Unregistered rules continue to match absent plates only.
 
 Choose **Direction** and **View**, then **Send passage**. The tester sends **New → Update** as separate POSTs for one track, with the JPEG only on New. Auto-send mixes all four In/Out and Front/Rear combinations. **Preview packet** selects one complete New or Update JSON packet for inspection, copying or saving. Completed passages count once in PlateLog; errors or uncertain delivery stop auto-send without retry.

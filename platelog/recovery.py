@@ -32,7 +32,13 @@ ROLES = frozenset(('package_zip', 'python_installer', 'installation', 'certifica
 REQUIRED_ROLES = ROLES - {'tls_trust_bundle', 'tls_public_certificate'}
 SECRET_NAME = re.compile(r'(?:PLATELOG_AXIS_RELAY_PASSWORD_|PLATELOG_SMTP_PASSWORD_)[A-Z0-9_]{1,48}')
 MAX_PROFILE_BYTES = 65536
-APPROVED_PYTHON_INSTALLER_SHA256 = '06e225a228191b0f4d1dcf6905fbb21bf9f6970d13a2ec63137ab9bee76f15aa'
+APPROVED_PYTHON_INSTALLER_SHA256 = 'fe13ff24929b14629d05df373260205465162c847e940ecd00afe7a30b182403'
+# Keep the previous approved installer available for its existing recovery sets.
+# Selection is by verified bytes, never by a supplied filename or version label.
+APPROVED_PYTHON_INSTALLERS = MappingProxyType({
+    '06e225a228191b0f4d1dcf6905fbb21bf9f6970d13a2ec63137ab9bee76f15aa': 'python-3.15.2-amd64.exe',
+    APPROVED_PYTHON_INSTALLER_SHA256: 'python-3.15.3-amd64.exe',
+})
 
 
 @dataclass(frozen=True)
@@ -118,6 +124,12 @@ def _require(condition, message):
         raise RecoveryError(message)
 
 
+def approved_python_installer_name(digest: str) -> str:
+    _require(isinstance(digest, str) and digest in APPROVED_PYTHON_INSTALLERS,
+             'Register an approved official Windows x64 Python 3.15.2 or 3.15.3 installer.')
+    return APPROVED_PYTHON_INSTALLERS[digest]
+
+
 def plain_path(value, *, file=False, exists=True) -> Path:
     """Require an absolute non-link path, including every existing ancestor."""
     _require(isinstance(value, (str, Path)) and '\x00' not in str(value), 'A recovery location is invalid.')
@@ -200,7 +212,7 @@ def validate_launch(value) -> dict:
     return result
 
 
-def verify_package(path: Path, package_dir: Path) -> str:
+def verify_package(path: Path, package_dir: Path, *, python_installer_sha256: str | None = None) -> str:
     """Verify the complete package and compare its recorded app with this install."""
     try:
         with ZipFile(path) as package:
@@ -221,6 +233,11 @@ def verify_package(path: Path, package_dir: Path) -> str:
             _require(set(manifest) == set(names) - {'SHA256SUMS.txt'}, 'The registered package manifest is incomplete.')
             revision = json.loads(package.read('SOURCE-REVISION.json'))
             _require(bool(re.fullmatch('[a-f0-9]{40}', revision.get('commit', ''))), 'The registered package revision is invalid.')
+            if python_installer_sha256 is not None:
+                reference = revision.get('python_reference', '3.15.2')
+                _require(reference in ('3.15.2', '3.15.3'), 'The registered package requires an unsupported Python runtime.')
+                _require(approved_python_installer_name(python_installer_sha256) == f'python-{reference}-amd64.exe',
+                         'The approved Python installer does not match the registered package runtime.')
             installed_revision = _json_file(plain_path(package_dir / 'SOURCE-REVISION.json', file=True), maximum=1024 * 1024)
             _require(installed_revision.get('commit') == revision['commit'],
                      'The registered offline package does not match the installed source revision.')
@@ -269,8 +286,7 @@ def load_profile(path: Path, *, data_dir: Path | None = None, launch: dict | Non
         seen.add(role)
     _require(REQUIRED_ROLES <= seen, 'Register the offline package, Python installer, configuration and TLS files before a full backup.')
     by_role = {asset.role: asset for asset in assets}
-    _require(by_role['python_installer'].sha256 == APPROVED_PYTHON_INSTALLER_SHA256,
-             'Register the approved official Windows x64 Python 3.15.2 installer.')
+    approved_python_installer_name(by_role['python_installer'].sha256)
     installation = _json_file(by_role['installation'].path)
     certificate = _json_file(by_role['certificate_config'].path)
     _require(installation.get('SchemaVersion') == certificate.get('SchemaVersion') == 1,
@@ -284,7 +300,8 @@ def load_profile(path: Path, *, data_dir: Path | None = None, launch: dict | Non
              and plain_path(certificate.get('CertificatePath', ''), file=True) == by_role['tls_certificate'].path
              and plain_path(certificate.get('PrivateKeyPath', ''), file=True) == by_role['tls_private_key'].path,
              'The registered TLS configuration disagrees.')
-    verify_package(by_role['package_zip'].path, package)
+    verify_package(by_role['package_zip'].path, package,
+                   python_installer_sha256=by_role['python_installer'].sha256)
     return RecoveryProfile(path, data, package, configuration, tuple(assets), MappingProxyType(registered_launch),
                            file_sha256(path), backup_storage)
 
@@ -392,12 +409,17 @@ def restore_backup(backup: Path, target: Path, *, expected_sha256: str,
     payload = target / 'verified-backup'
     manifest = extract_backup(backup, payload)
     components = manifest['components']
-    configuration = target / 'config'
-    configuration.mkdir()
     assets = {asset['role']: asset for asset in components['assets']}
     _require(REQUIRED_ROLES <= set(assets), 'The backup lacks required recovery assets.')
-    filenames = {'package_zip': target / 'recovery-media/PlateLog-IT-Pilot.zip',
-        'python_installer': target / 'recovery-media/python-3.15.2-amd64.exe',
+    verify_package(payload / assets['package_zip']['member'], target / 'package',
+                   python_installer_sha256=assets['python_installer']['sha256'])
+    configuration = target / 'config'
+    configuration.mkdir()
+    installer_name = approved_python_installer_name(assets['python_installer']['sha256'])
+    package_name = ('PlateLog-Windows-Offline.zip' if installer_name == 'python-3.15.3-amd64.exe'
+                    else 'PlateLog-IT-Pilot.zip')
+    filenames = {'package_zip': target / 'recovery-media' / package_name,
+        'python_installer': target / 'recovery-media' / installer_name,
         'tls_certificate': configuration / 'tls/server.pem', 'tls_private_key': configuration / 'tls/server-key.pem',
         'tls_trust_bundle': configuration / 'tls/trust.pem', 'tls_public_certificate': configuration / 'tls/public.cer'}
     for role, destination in filenames.items():

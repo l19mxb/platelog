@@ -72,6 +72,36 @@ class DiagnosticsTests(unittest.TestCase):
         self.store.save_alarm_rule("*", rule(include=""))
         self.assertFalse(allowed(), "All cameras excludes Tester without the opt-in")
 
+    def test_commissioning_gate_controls_summary_and_effective_action_permission(self):
+        from platelog.alarms import parse_rule
+        from platelog.email_alerts import parse_smtp_settings
+        self.store.save_smtp_settings(parse_smtp_settings({"host": "relay.example.invalid", "port": "25",
+            "security": "none", "sender": "synthetic@example.invalid", "username": "", "secret_name": ""}))
+        self.store.save_alarm_rule("*", parse_rule({"mode": "live", "trigger": "unregistered", "action": "smtp",
+            "email_recipients": "synthetic@example.invalid", "include_tester": "yes"}))
+
+        def summary():
+            return json.loads(files(diagnostics.build_support_bundle(self.data, "all"))["configuration.json"])
+
+        self.store.set_tester_enabled(False)
+        self.store.set_setting("production_initialized", "true", "Production initialized")
+        self.store.set_setting("register_access", json.dumps({"required": False}), "Legacy saved preference")
+        config = summary()
+        self.assertTrue(config["staff_sign_in_required"])
+        self.assertFalse(config["tester"]["enabled"])
+        self.assertFalse(config["tester"]["alarm_actions"])
+        with closing(self.store.connect()) as db, db:
+            db.execute("DELETE FROM settings WHERE name='tester_enabled'")
+        self.assertFalse(summary()["tester"]["enabled"], "Missing gate in production must report disabled")
+        for malformed in (" true ", '"true"', "1", "TRUE"):
+            self.store.set_setting("tester_enabled", malformed, "Damaged gate fixture")
+            self.assertFalse(self.store.tester_enabled())
+            self.assertFalse(summary()["tester"]["enabled"])
+            self.assertFalse(summary()["tester"]["alarm_actions"])
+        self.store.set_tester_enabled(True)
+        self.assertTrue(summary()["tester"]["enabled"])
+        self.assertTrue(summary()["tester"]["alarm_actions"])
+
     def test_periods_are_rolling_and_all_uses_retained_history(self):
         logger = diagnostics.sink(self.data)
         for age in (5 * DAY, 71 * 3_600_000, 47 * 3_600_000, DAY, 1_000):

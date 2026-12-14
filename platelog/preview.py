@@ -7,9 +7,10 @@ import json
 import logging
 import re
 import secrets
+import sqlite3
 import time
 from collections import Counter
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, closing, suppress
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from html import escape
@@ -24,7 +25,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from PIL import Image
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -52,6 +53,7 @@ from .daily_csv import check_report_folder, export_due_report, report_folder, re
 from .diagnostics import DOWNLOAD_LOCK, RANGES as DIAGNOSTIC_RANGES, build_support_bundle, record_event, route_category
 from .email_alerts import DEFAULT_SMTP, SMTP_SECRET_PREFIX, parse_smtp_settings, test_smtp_connection
 from .import_review import review_content, review_url, skipped_csv
+from .http_limits import read_limited_body
 from .receiver import CAMERA_ID_PATTERN, CAMERAS, ID_PATTERN
 from .tester import TESTER_CAMERA, TESTER_NAME, build_tester_bundle, tester_uri
 from .register_stats import render_stats
@@ -1137,7 +1139,7 @@ def page(title: str, content: str, *, show_admin: bool = True, header_extra: str
     admin_link = f'<a href="/admin"{admin_current}>Admin</a>' if show_admin else ""
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>{escape(title)} | PlateLog</title><link rel="icon" type="image/png" href="/brand-mark.png"><link rel="stylesheet" href="/preview.css"><script defer src="/preview.js"></script>
+    <title>{escape(title)} | PlateLog</title><link rel="icon" type="image/png" href="/brand-mark.png"><link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script>
     <script defer src="/audible.js"></script><script defer src="/admin.js"></script></head>
     <body{' class="admin-page"' if tab == 'admin' else ' class="plate-log-page"' if title in {'Plate log', 'Live', 'Search'} else ''}><main><header><div class="header-top"><div><h1 class="platelog-brand creator-hover"><img class="brand-logo" src="/brand-mark.png" width="44" height="44" alt="">PlateLog<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></h1><p>Vehicle passage log</p></div>{header_extra}</div>
     <nav class="tabs" aria-label="PlateLog"><a href="/" class="creator-hover"{register_current}>Live<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></a>
@@ -1163,7 +1165,7 @@ def signin_page(title: str, content: str, *, heading: str = "Sign in", recovery_
                    'Camera intake and automated actions are held for recovery checks. IT must explicitly resume normal operation.</section>' + content)
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>{escape(title)} | PlateLog</title><link rel="icon" type="image/png" href="/brand-mark.png"><link rel="stylesheet" href="/preview.css"><script defer src="/admin.js"></script></head>
+        <title>{escape(title)} | PlateLog</title><link rel="icon" type="image/png" href="/brand-mark.png"><link rel="stylesheet" href="/app.css"><script defer src="/admin.js"></script></head>
         <body class="signin-page"><main><section class="signin-card" aria-labelledby="signin-heading">
         <h1 class="signin-brand platelog-brand creator-hover"><img class="brand-logo" src="/brand-mark.png" width="56" height="56" alt="">PlateLog<span class="creator-tooltip" aria-hidden="true">🧠 by Liam.</span></h1>
         <h2 class="signin-heading" id="signin-heading">{escape(heading)}</h2>{content}</section></main></body></html>'''
@@ -1190,11 +1192,12 @@ async def admin_form(request: Request, limit: int = 4096, *, max_fields: int = 8
     require_form_origin(request)
     if request.headers.get("content-type", "").partition(";")[0] != "application/x-www-form-urlencoded":
         raise HTTPException(415, "Expected a form submission.")
-    body = bytearray()
-    async for chunk in request.stream():
-        if len(body) + len(chunk) > limit:
-            raise HTTPException(413, "Admin form is too large.")
-        body.extend(chunk)
+    try:
+        body = await read_limited_body(request, limit)
+    except HTTPException as error:
+        if error.status_code == 413:
+            raise HTTPException(413, "Admin form is too large.") from error
+        raise
     try:
         fields = parse_qs(body.decode("ascii"), keep_blank_values=True, max_num_fields=max_fields, errors="strict")
     except (ValueError, UnicodeError) as exc:
@@ -1213,25 +1216,35 @@ class CameraFormError:
     password_invalid: bool = False
 
 
-def camera_table(rows: list[Row], selected: str | None, csrf: str = "", *, tester_available: bool = False) -> str:
+def camera_table(rows: list[Row], selected: str | None, csrf: str = "", *, tester_available: bool = False,
+                 production: bool = False) -> str:
     if not rows:
         return '<p class="muted">No cameras have been added.</p>'
     entries = []
     for row in rows:
         camera_id = escape(row["id"])
         if row["id"] == TESTER_CAMERA:
+            enabled = row["mode"] != "disabled"
             action = (f'<form method="post" action="/admin/tester/download"><input type="hidden" name="csrf" value="{escape(csrf)}">'
-                      '<button type="submit">Download Tester</button></form>') if tester_available else '<span class="muted">HTTPS camera listener required</span>'
+                      '<button type="submit">Download Tester</button></form>') if tester_available and enabled else (
+                      '<span class="muted">Enable the commissioning Tester to download</span>' if not enabled else
+                      '<span class="muted">HTTPS camera listener required</span>')
+            tip = help_tip("commissioning-tester", "Commissioning Tester",
+                "Enable only for controlled commissioning. Disabled rejects Tester packets and holds pending Tester alarms; existing passages remain. "
+                "Explicitly included Tester events can operate live relay or email rules. Disabling does not undo an action already dispatched.")
+            control = (f'<form method="post" action="/admin/tester-settings"><input type="hidden" name="csrf" value="{escape(csrf)}">'
+                       f'<label><input type="checkbox" name="enabled" value="yes" {"checked" if enabled else ""}>Enable commissioning Tester</label> {tip}'
+                       '<button class="secondary" type="submit">Save Tester setting</button></form>')
             entries.append(f'''<tr><th scope="row">{TESTER_NAME}</th><td><code>/api/axis/{TESTER_CAMERA}/events</code></td>
-                <td>Enabled · paired automatically</td><td>Automatic</td><td>{action}
-                <small class="muted" title="This built-in camera stays enabled and cannot be deleted. Its paired sender supplies its own credentials. Rules match test passes only when an Admin selects Tester only, or All cameras and Include Tester.">Protected test camera</small></td></tr>''')
+                <td>{'Enabled' if enabled else 'Disabled'} · commissioning only</td><td>Paired automatically</td><td>{control}{action}</td></tr>''')
             continue
         camera_url = urlencode({"section": "axis-cameras", "camera": row["id"]})
         mode = row["mode"]
         username = escape(row["username"]) if mode == "basic" and row["username"] else "—"
         active = " data-selected" if row["id"] == selected else ""
+        authentication = "No credentials · not permitted" if production and mode == "none" else CAMERA_AUTH_LABELS[mode]
         entries.append(f'''<tr{active}><th scope="row">{camera_id}</th>
-            <td><code>/api/axis/{camera_id}/events</code></td><td>{CAMERA_AUTH_LABELS[mode]}</td>
+            <td><code>/api/axis/{camera_id}/events</code></td><td>{authentication}</td>
             <td>{username}</td><td><a href="/admin?{camera_url}#camera-editor" aria-label="Edit {camera_id}">Edit</a></td></tr>''')
     return f'''<p class="camera-scroll-hint muted">Scroll sideways to see all columns.</p>
         <div class="scroll camera-table" role="region" aria-label="Saved Axis cameras" tabindex="0">
@@ -1241,13 +1254,13 @@ def camera_table(rows: list[Row], selected: str | None, csrf: str = "", *, teste
 
 
 def camera_form(csrf: str, camera_id: str = "", mode: str = "disabled", username: str = "", *,
-                error: CameraFormError | None = None) -> str:
+                error: CameraFormError | None = None, production: bool = False) -> str:
     if camera_id == TESTER_CAMERA:
-        return '<section id="camera-editor"><h4>Tester (built in)</h4><p>Always enabled. This camera cannot be deleted or reconfigured. Choose Download Tester to get a sender already paired with this installation. Test passes cannot trigger relay or email rules.</p></section>'
+        return '<section id="camera-editor"><h4>Commissioning Tester</h4><p>This built-in camera cannot be deleted or reconfigured as a physical camera. Use its commissioning toggle to enable or disable it. Explicitly included Tester events can operate live relay or email rules.</p></section>'
     if error:
         mode, username = error.mode, error.username
     options = "".join(f'<option value="{value}"{" selected" if value == mode else ""}>{label}</option>'
-                      for value, label in CAMERA_AUTH_LABELS.items())
+                      for value, label in CAMERA_AUTH_LABELS.items() if not production or value != "none")
     safe_id = escape(camera_id)
     draft_id = escape(error.camera_id) if error else ""
     identity = (f'<input type="hidden" name="camera_id" value="{safe_id}">' if camera_id else
@@ -1265,8 +1278,10 @@ def camera_form(csrf: str, camera_id: str = "", mode: str = "disabled", username
     alert = f'<p class="camera-password-error" role="alert">{escape(error.message)}</p>' if error and not password_invalid else ""
     title = f"Edit {safe_id}" if camera_id else "Add a camera"
     path = f'<p>POST path <code>/api/axis/{safe_id}/events</code></p>' if camera_id else ""
-    auth = field("camera-auth", "POST authentication", f'<select name="mode">{options}</select>',
-                 "Disabled rejects camera events. HTTP Basic requires the camera to send a matching username and password. No authentication accepts events from any client that can reach this endpoint.")
+    auth_help = "Disabled rejects camera events. HTTP Basic requires the camera to send a matching username and password."
+    if not production:
+        auth_help += " No authentication accepts events from any client that can reach this endpoint."
+    auth = field("camera-auth", "POST authentication", f'<select name="mode">{options}</select>', auth_help)
     user = field("camera-user", "Username", f'<input name="username" maxlength="128" autocomplete="off" value="{escape(username)}">',
                  "Enter the same username in the camera's push event settings. Do not use spaces or colons.")
     password_tip = help_tip("camera-password", "Password", "Use at least 14 characters. Set the same password on the source camera. Leave blank to retain the saved password for the same username.")
@@ -1538,7 +1553,9 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                  camera_port: int | None, camera_online: bool, change_camera_port: Callable[[int], None] | None,
                  pilot_camera_transport: str | None, tester_host: str | None = None,
                  recovery_config: RecoveryProfile | None = None, recovery_hold: bool = False,
-                 recovery_error: str | None = None):
+                 recovery_error: str | None = None, production: bool = False):
+    if production:
+        allow_http_admin = False
     sessions: dict[str, tuple[float, str, str]] = {}
     staff_sessions: dict[str, tuple[float, str, str, str, str]] = {}
     login_attempts: list[float] = []
@@ -1552,7 +1569,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
 
     def register_access() -> dict:
         config = store.register_access()
-        if pilot_camera_transport is not None and not config["revision"]:
+        if production or pilot_camera_transport is not None and not config["revision"]:
             config["required"] = True
         return config
 
@@ -1839,9 +1856,9 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             selected = next((row for row in rows if row["id"] == camera_selection), None)
             editor = ""
             if selected is not None:
-                editor = camera_form(csrf, selected["id"], selected["mode"], selected["username"], error=camera_error)
+                editor = camera_form(csrf, selected["id"], selected["mode"], selected["username"], error=camera_error, production=production)
             elif camera_selection == "" or camera_error:
-                editor = camera_form(csrf, error=camera_error)
+                editor = camera_form(csrf, error=camera_error, production=production)
             message = f"Saved camera {camera_saved}." if camera_saved else message
             listener = f"Camera listener: port {camera_port}." if camera_online else f"Camera listener offline on port {camera_port}."
             if pilot_camera_transport == "off":
@@ -1850,7 +1867,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                 listener = f"Camera listener: {pilot_camera_transport.upper()} on port {camera_port}."
             hint = help_tip("camera-post-path", "Camera POST path", "Combine the server address and camera listener port with the POST path in this table. Configure HTTP POST in AXIS License Plate Verifier. The source camera uses the authentication shown in its row.")
             tester_available = camera_online and pilot_camera_transport == "https"
-            content = f'<p>{listener} {hint}</p>{camera_table(rows, camera_selection, csrf, tester_available=tester_available)}{editor}'
+            production_note = '<p class="form-note">Camera authentication is required. Configure HTTP Basic over HTTPS, or disable the source.</p>' if production else ''
+            content = f'<p>{listener} {hint}</p>{production_note}{camera_table(rows, camera_selection, csrf, tester_available=tester_available, production=production)}{editor}'
             actions = '<a class="camera-add" href="/admin?section=axis-cameras&amp;camera=#camera-editor">Add camera</a>'
         elif section == "registered-vehicles":
             refresh = registered_refresh_form(store, csrf, zone, draft=refresh_draft, notice=refresh_notice)
@@ -1866,9 +1884,13 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                     'The legacy Staff login is available until the first user account is created.')
             staff = ('' if named else field("staff-password", "New staff password", '<input type="password" name="password" minlength="14" autocomplete="new-password">',
                           "Legacy access uses the username Staff. Creating the first user account retires this shared login and its sessions. Leave blank to keep the saved password."))
+            required_control = ('<input type="hidden" name="required" value="yes"><input type="checkbox" checked disabled>' if production else
+                                f'<input type="checkbox" name="required" value="yes" {"checked" if access["required"] else ""}>')
+            if production:
+                note = "Sign-in is required for this deployment. " + note
             content = f'''<section id="register-access"><h3>Plate log access</h3><form class="form-grid" method="post" action="/admin/register-access">
                 <input type="hidden" name="csrf" value="{csrf}">
-                <label class="enable field-wide"><input type="checkbox" name="required" value="yes" {'checked' if access['required'] else ''}>
+                <label class="enable field-wide">{required_control}
                 Require staff sign-in to view the plate log</label>{staff}<p class="form-note">{note}</p>
                 <div class="form-actions"><button type="submit">Save plate log access</button></div></form></section>{password_form(csrf)}'''
         elif section == "archives":
@@ -1911,7 +1933,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                 Excludes passwords, vehicle registrations, photos, raw payloads, email addresses and file paths.</p>
                 <p class="muted">Detailed logging starts with this version. Earlier faults may only have a saved job result or Admin activity entry.</p></section>
                 <section><h3>If the web page will not start</h3><p>IT can run the standard-library exporter directly from the extracted package folder, without starting PlateLog.</p>
-                <pre><code>python -I -B app/platelog/diagnostics.py --data-dir "C:\\ProgramData\\PlateLog\\pilot-data" --days 1 --output "C:\\Staging\\platelog-support.zip"</code></pre>
+                <pre><code>python -I -B app/platelog/diagnostics.py --data-dir "C:\\ProgramData\\PlateLog\\data" --days 1 --output "C:\\Staging\\platelog-support.zip"</code></pre>
                 <p class="muted">Use the active data folder and an unused output filename. The exporter also works if the main database is missing or unreadable.</p></section>'''
         elif section == "system":
             timezone_field = field("timezone", "Time zone", f'<input name="timezone" maxlength="128" value="{escape(zone)}" required>',
@@ -2019,7 +2041,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             return dashboard(csrf, "Another support bundle is being prepared. Try again shortly.", 429, section="diagnostics")
         try:
             runtime = {"staff_port": web_port, "camera_port": camera_port, "camera_online": camera_online,
-                       "mode": "pilot" if pilot_camera_transport is not None else "preview", "https": request.url.scheme == "https",
+                       "mode": "production" if production else "pilot" if pilot_camera_transport is not None else "preview", "https": request.url.scheme == "https",
                        "recovery_hold": recovery_hold, "recovery_registered": recovery_config is not None and not recovery_error}
             data = await run_in_threadpool(build_support_bundle, store.database.parent, days, runtime=runtime)
         except (OSError, ValueError) as exc:
@@ -2194,11 +2216,12 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         applying = action == "apply"
         if applying and replacing and request.headers.get("X-Confirm-Replace") != "yes":
             raise HTTPException(400, "Confirm that plates missing from the file will be removed.")
-        body = bytearray()
-        async for chunk in request.stream():
-            if len(body) + len(chunk) > IMPORT_BYTES:
-                raise HTTPException(413, "Plate lists can be up to 4 MiB. Save large workbooks as CSV.")
-            body.extend(chunk)
+        try:
+            body = await read_limited_body(request, IMPORT_BYTES)
+        except HTTPException as error:
+            if error.status_code == 413:
+                raise HTTPException(413, "Plate lists can be up to 4 MiB. Save large workbooks as CSV.") from error
+            raise
 
         digest = hashlib.sha256(body).hexdigest()
 
@@ -2277,6 +2300,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         csrf, fields = await authorized_form(request)
         required = fields.get("required") == "yes"
         password = fields.get("password", "")
+        if production and not required:
+            return dashboard(csrf, "Sign-in is required for this deployment and cannot be disabled.", 400, section="access")
         try:
             verifier = await run_in_threadpool(password_verifier, password) if password else ""
             await run_in_threadpool(store.set_register_access, required, verifier)
@@ -2456,6 +2481,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
     @app.post("/admin/tester/download")
     async def download_tester(request: Request):
         csrf, _ = await authorized_form(request)
+        if not await run_in_threadpool(store.tester_enabled):
+            return dashboard(csrf, "Enable the commissioning Tester before downloading its sender.", 400, section="axis-cameras")
         if not camera_online or pilot_camera_transport != "https" or request.url.scheme != "https":
             return dashboard(csrf, "Download Tester requires staff HTTPS and an enabled HTTPS camera listener.", 400, section="axis-cameras")
         try:
@@ -2468,6 +2495,15 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         await run_in_threadpool(store.record_admin_activity, "Paired Tester sender downloaded")
         return Response(data, media_type="application/zip", headers={"Content-Disposition": 'attachment; filename="PlateLog-Tester.zip"',
             "Cache-Control": "no-store", "Pragma": "no-cache"})
+
+    @app.post("/admin/tester-settings")
+    async def save_tester_settings(request: Request):
+        csrf, fields = await authorized_form(request)
+        if fields.get("enabled", "") not in {"", "yes"}:
+            return dashboard(csrf, "Choose whether the commissioning Tester is enabled.", 400, section="axis-cameras")
+        enabled = fields.get("enabled") == "yes"
+        await run_in_threadpool(store.set_tester_enabled, enabled)
+        return RedirectResponse("/admin?section=axis-cameras", status_code=303)
 
     @app.post("/admin/cameras")
     async def save_camera(request: Request):
@@ -2487,6 +2523,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             return reject("Use a unique camera ID with lowercase letters, digits, dashes or underscores.")
         if mode not in CAMERA_AUTH_LABELS:
             return reject("Choose a camera authentication mode.")
+        if production and mode == "none":
+            return reject("Camera authentication is required. Choose HTTP Basic or Disabled.")
         if mode == "basic" and not re.fullmatch(r"[!-9;-~]{1,128}", username):
             return reject("Enter a camera username without spaces or colons.")
         try:
@@ -2628,13 +2666,26 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                  camera_online: bool = False, change_camera_port: Callable[[int], None] | None = None,
                  pilot_camera_transport: str | None = None, staff_aliases: tuple[str, ...] = (),
                  recovery_config: RecoveryProfile | None = None, recovery_hold: bool = False,
-                 recovery_error: str | None = None) -> FastAPI:
+                 recovery_error: str | None = None, production: bool = False) -> FastAPI:
     if allowed_host != "*" and not re.fullmatch(r"[a-zA-Z0-9.-]{1,253}", allowed_host):
         raise ValueError("Expected a hostname, IPv4 address, or '*' for --allowed-host")
     if any(not re.fullmatch(r"[a-zA-Z0-9.-]{1,253}", alias) for alias in staff_aliases):
         raise ValueError("Use an exact hostname or IPv4 address for each --staff-alias, without a URL, port or wildcard.")
     store = Store(data_dir)
-    if persistent and store.setting("admin_password") is None:
+    # Once initialized for production, compatibility launch paths cannot relax
+    # the stored deployment's authentication or commissioning boundary.
+    production = production or store.setting("production_initialized") is not None
+    if production:
+        if not persistent:
+            raise ValueError("Production requires a persistent data directory.")
+        if allowed_host == "*":
+            raise ValueError("Production requires an exact server hostname or IPv4 address.")
+        admin = store.setting("admin_password")
+        if not admin or admin.startswith(INITIAL_ADMIN_PREFIX):
+            raise ValueError("Configure a strong administrator password before starting this deployment.")
+        store.initialize_production_settings()
+        allow_http_admin = False
+    elif persistent and store.setting("admin_password") is None:
         store.initialize_admin_password(initial_admin_verifier())
 
     async def supervise_retention():
@@ -2695,7 +2746,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
     @asynccontextmanager
     async def lifespan(_app):
         record_event(data_dir, "service.ready", "service", staff_port=web_port, camera_port=camera_port,
-                     camera_online=camera_online, mode="pilot" if pilot_camera_transport is not None else "preview")
+                     camera_online=camera_online, mode="production" if production else "pilot" if pilot_camera_transport is not None else "preview")
         jobs = (supervise_backups, supervise_archives, supervise_retention, supervise_csv, supervise_registered_refresh, supervise_alarms) if persistent and not recovery_hold else ()
         tasks = [asyncio.create_task(job()) for job in jobs]
         try:
@@ -2715,7 +2766,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         app, store, persistent, allow_http_admin, restart, web_port, change_web_port, display_zone,
         camera_port, camera_online, change_camera_port, pilot_camera_transport,
         tester_host=allowed_host if allowed_host != "*" else None,
-        recovery_config=recovery_config, recovery_hold=recovery_hold, recovery_error=recovery_error,
+        recovery_config=recovery_config, recovery_hold=recovery_hold, recovery_error=recovery_error, production=production,
     )
     signed_in = [Depends(require_register)]
 
@@ -2753,9 +2804,19 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
 
     @app.get("/healthz")
     def health():
+        if production:
+            body = {"status": "ready", "mode": "production", "recovery_hold": recovery_hold}
+            try:
+                with closing(sqlite3.connect(store.database.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+                    db.execute("SELECT 1 FROM settings LIMIT 1").fetchone()
+            except (sqlite3.Error, OSError):
+                body["status"] = "unavailable"
+                return JSONResponse(body, status_code=503)
+            return body
         return {"status": "ready", "mode": "pilot" if pilot_camera_transport is not None else "synthetic-preview"}
 
-    @app.get("/preview.css")
+    @app.get("/app.css")
+    @app.get("/preview.css", include_in_schema=False)
     def stylesheet():
         return Response(CSS + ADMIN_CSS + BLACKLIST_CSS + IGNORED_CSS + VEHICLE_HISTORY_CSS + MONITORING_CSS + POST_ACCOUNTS_CSS, media_type="text/css")
 
@@ -2767,7 +2828,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
     def admin_script():
         return Response(ADMIN_JS, media_type="text/javascript")
 
-    @app.get("/preview.js")
+    @app.get("/app.js")
+    @app.get("/preview.js", include_in_schema=False)
     def browser_script():
         return Response(MONITORING_JS + JS, media_type="text/javascript")
 

@@ -18,6 +18,8 @@ from zipfile import ZipFile
 
 from platelog import recovery
 
+PRODUCTION_INSTALLERS = dict(recovery.APPROVED_PYTHON_INSTALLERS)
+
 
 class RecoveryTests(unittest.TestCase):
     def setUp(self):
@@ -38,7 +40,8 @@ class RecoveryTests(unittest.TestCase):
         self.key.write_bytes(b'synthetic private-key fixture')
         self.installer = self.root / 'python-3.15.2-amd64.exe'
         self.installer.write_bytes(b'MZ synthetic installer fixture; never executed')
-        self.pin = patch.object(recovery, 'APPROVED_PYTHON_INSTALLER_SHA256', recovery.file_sha256(self.installer))
+        self.pin = patch.object(recovery, 'APPROVED_PYTHON_INSTALLERS', {
+            recovery.file_sha256(self.installer): 'python-3.15.2-amd64.exe'})
         self.pin.start()
         self.addCleanup(self.pin.stop)
         self.zip = self.root / 'PlateLog-IT-Pilot.zip'
@@ -97,9 +100,51 @@ class RecoveryTests(unittest.TestCase):
             recovery.load_profile(self.profile_path)
 
     def test_unapproved_python_installer_is_not_a_full_recovery_asset(self):
-        with patch.object(recovery, 'APPROVED_PYTHON_INSTALLER_SHA256', '0' * 64):
+        with patch.object(recovery, 'APPROVED_PYTHON_INSTALLERS', PRODUCTION_INSTALLERS):
             with self.assertRaisesRegex(recovery.RecoveryError, 'official'):
                 recovery.load_profile(self.profile_path)
+
+    def test_official_installer_allowlist_preserves_old_recovery_and_selects_new_runtime_by_hash(self):
+        expected = {
+            '06e225a228191b0f4d1dcf6905fbb21bf9f6970d13a2ec63137ab9bee76f15aa': 'python-3.15.2-amd64.exe',
+            'fe13ff24929b14629d05df373260205465162c847e940ecd00afe7a30b182403': 'python-3.15.3-amd64.exe',
+        }
+        self.assertEqual(PRODUCTION_INSTALLERS, expected)
+        with patch.object(recovery, 'APPROVED_PYTHON_INSTALLERS', PRODUCTION_INSTALLERS):
+            for digest, name in expected.items():
+                self.assertEqual(recovery.approved_python_installer_name(digest), name)
+            for value in ('0' * 64, 'python-3.15.3-amd64.exe', None, []):
+                with self.subTest(value=value), self.assertRaisesRegex(recovery.RecoveryError, 'official'):
+                    recovery.approved_python_installer_name(value)
+
+    def _set_package_python_reference(self, reference):
+        with ZipFile(self.zip) as package:
+            members = {name: package.read(name) for name in package.namelist() if name != 'SHA256SUMS.txt'}
+        revision = json.loads(members['SOURCE-REVISION.json'])
+        revision['python_reference'] = reference
+        members['SOURCE-REVISION.json'] = json.dumps(revision).encode()
+        (self.package / 'SOURCE-REVISION.json').write_bytes(members['SOURCE-REVISION.json'])
+        members['SHA256SUMS.txt'] = ''.join(f'{hashlib.sha256(value).hexdigest()}  {name}\n'
+                                         for name, value in sorted(members.items())).encode()
+        with ZipFile(self.zip, 'w') as package:
+            for name, value in members.items():
+                package.writestr(name, value)
+
+    def test_new_package_rejects_old_runtime_media_before_replacing_registration(self):
+        original_profile = self.profile_path.read_bytes()
+        self._set_package_python_reference('3.15.3')
+        with self.assertRaisesRegex(recovery.RecoveryError, 'does not match.*runtime'):
+            recovery.register_settings(self.settings, self.zip, self.installer, replace=True)
+        self.assertEqual(self.profile_path.read_bytes(), original_profile)
+
+    def test_unknown_or_future_runtime_reference_does_not_gain_an_installer_fallback(self):
+        original_profile = self.profile_path.read_bytes()
+        for reference in ('3.16.0', '3.15.4', '', None, []):
+            with self.subTest(reference=reference):
+                self._set_package_python_reference(reference)
+                with self.assertRaisesRegex(recovery.RecoveryError, 'unsupported Python runtime'):
+                    recovery.register_settings(self.settings, self.zip, self.installer, replace=True)
+                self.assertEqual(self.profile_path.read_bytes(), original_profile)
 
     def test_missing_asset_is_not_silently_omitted(self):
         self.installer.unlink()
@@ -189,6 +234,19 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 2)
 
     def test_full_backup_restores_archives_pairing_tls_and_claims_before_any_store_start(self):
+        self._assert_full_backup_restore('python-3.15.2-amd64.exe')
+
+    def test_new_runtime_full_backup_restores_matching_installer_without_losing_recovery_hold(self):
+        self.installer = self.root / 'python-3.15.3-amd64.exe'
+        self.installer.write_bytes(b'MZ synthetic patched installer fixture; never executed')
+        approved = {**recovery.APPROVED_PYTHON_INSTALLERS,
+                    recovery.file_sha256(self.installer): 'python-3.15.3-amd64.exe'}
+        with patch.object(recovery, 'APPROVED_PYTHON_INSTALLERS', approved):
+            self._set_package_python_reference('3.15.3')
+            recovery.register_settings(self.settings, self.zip, self.installer, replace=True)
+            self._assert_full_backup_restore('python-3.15.3-amd64.exe')
+
+    def _assert_full_backup_restore(self, installer_name):
         import base64
         import time
         from PIL import Image
@@ -254,6 +312,14 @@ class RecoveryTests(unittest.TestCase):
             self.assertEqual(Path(schedule['folder']), target / 'data/archives')
         restored = recovery.load_profile(target / 'config/recovery.json', data_dir=target / 'data')
         self.assertEqual(restored.package_dir, target / 'package')
+        restored_installer = next(a for a in restored.assets if a.role == 'python_installer')
+        self.assertEqual(restored_installer.path, target / 'recovery-media' / installer_name)
+        self.assertEqual(restored_installer.path.read_bytes(), self.installer.read_bytes())
+        restored_package = next(a for a in restored.assets if a.role == 'package_zip')
+        package_name = ('PlateLog-Windows-Offline.zip' if installer_name == 'python-3.15.3-amd64.exe'
+                        else 'PlateLog-IT-Pilot.zip')
+        self.assertEqual(restored_package.path, target / 'recovery-media' / package_name)
+        self.assertEqual(restored_package.path.read_bytes(), self.zip.read_bytes())
         self.assertIsNone(restored.backup_storage, 'Restore must not grant a previous machine storage SID access')
         notes = json.loads((target / 'config/recovery-notes.json').read_text())
         self.assertEqual(notes['original_backup_storage'], {'root': storage.root, 'sid': storage.sid})
@@ -311,7 +377,9 @@ class RecoveryTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == 'nt', 'Windows native launcher')
     def test_native_launcher_restores_only_allowed_process_environment_after_child_failure(self):
-        source = Path(__file__).resolve().parents[1] / 'deploy/pilot'
+        source = Path(__file__).resolve().parents[1] / 'deploy/windows-server'
+        if not source.is_dir():
+            source = Path(__file__).resolve().parents[1] / 'deploy/pilot'
         if not source.is_dir():
             source = Path(__file__).resolve().parents[2]
         script = self.root / 'launcher.ps1'
@@ -319,7 +387,6 @@ class RecoveryTests(unittest.TestCase):
         helpers = source / 'CertificateSetup.ps1'
         if not helpers.is_file():
             helpers = source / 'setup/CertificateSetup.ps1'
-        shutil.copyfile(launcher, self.package / 'Start-PlateLog.ps1')
         (self.package / 'setup').mkdir()
         shutil.copyfile(helpers, self.package / 'setup/CertificateSetup.ps1')
         (self.package / '.venv/Scripts').mkdir(parents=True)
@@ -332,6 +399,18 @@ class RecoveryTests(unittest.TestCase):
         self.settings.write_text(json.dumps(settings))
         def quote(value):
             return "'" + str(value).replace("'", "''") + "'"
+        # This regression covers the real post-preflight process-environment
+        # block. Canonical identity/runtime/TLS preflight has separate coverage;
+        # a synthetic whoami child cannot validly impersonate that deployment.
+        text = launcher.read_text(encoding='utf-8-sig')
+        boundary = '$previousSecrets = @{}'
+        self.assertEqual(text.count(boundary), 1)
+        execution = text[text.index(boundary):]
+        (self.package / 'Start-PlateLog.ps1').write_text(
+            "param([string]$SettingsPath)\n$ErrorActionPreference='Stop'\n. " +
+            quote(self.package / 'setup/CertificateSetup.ps1') +
+            "\n$settings=Get-Content -LiteralPath $SettingsPath -Raw|ConvertFrom-Json\n" +
+            "$arguments=@('/unsupported-synthetic-argument')\n" + execution, encoding='utf-8-sig')
         script.write_text("$ErrorActionPreference='Stop'\n$env:" + name + "='prior synthetic value'\ntry { & " +
             quote(self.package / 'Start-PlateLog.ps1') + ' -SettingsPath ' + quote(self.settings) +
             " *> $null;throw 'Child unexpectedly succeeded' } catch {$failure=$_.Exception.Message}\n" +

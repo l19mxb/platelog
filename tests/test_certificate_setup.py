@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 APP = Path(__file__).resolve().parents[1]
-SOURCE = APP / "deploy/pilot"
+SOURCE = APP / "deploy/windows-server"
 if not (SOURCE / "check_certificate.py").is_file():
     SOURCE = APP.parent / "setup"
 PS51 = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
@@ -119,7 +119,11 @@ class CertificateSetupTests(unittest.TestCase):
             'setup/CertificateSetup.ps1': b'# synthetic placeholder\n',
             'setup/check_certificate.py': b'# synthetic placeholder\n',
             'setup/bootstrap_admin.py': b'# synthetic placeholder\n',
-            'app/platelog/__main__.py': b'# synthetic placeholder\n', 'requirements.offline.txt': b'# no runtime installed\n'}
+            'app/platelog/__main__.py': b'# synthetic placeholder\n',
+            'app/platelog/runtime_policy.py': b'# synthetic placeholder\n',
+            'Install-PlateLogTask.ps1': b'# synthetic placeholder\n',
+            'SOURCE-REVISION.json': json.dumps({'distribution':'windows-server','launch_command':'run','python_reference':'3.15.3'}).encode(),
+            'requirements.offline.txt': b'# no runtime installed\n'}
         for name, value in members.items():
             destination = package / name
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -134,7 +138,7 @@ class CertificateSetupTests(unittest.TestCase):
             with self.subTest(suffix=suffix):
                 result = subprocess.run(command + suffix, capture_output=True, text=True, timeout=20, env=environment)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn('Verified 8 package files.', result.stdout)
+                self.assertIn('Verified 11 package files.', result.stdout)
         data, config = self.root / 'must-not-create-data', self.root / 'must-not-create-config'
         result = subprocess.run(command + ['-NonInteractive', '-SiteName', 'synthetic.example.internal',
             '-DataDirectory', str(data), '-ConfigurationDirectory', str(config)],

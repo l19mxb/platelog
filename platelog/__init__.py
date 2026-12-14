@@ -1,1 +1,1 @@
-"""PlateLog receiver and local camera simulator."""
+"""Axis vehicle logging, operator access and offline recovery."""

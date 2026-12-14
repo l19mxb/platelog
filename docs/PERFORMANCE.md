@@ -1,6 +1,6 @@
 # PlateLog performance and server sizing
 
-**Measured 1 December 2026.** These results describe application revision [`d26d2c1612579ce0aa49e6a64efb51a1d190f119`](https://github.com/l19mxb/platelog/commit/d26d2c1612579ce0aa49e6a64efb51a1d190f119). [IT pilot brief](IT-PILOT-BRIEF.md) · [Machine-readable results](benchmarks/2026-12-01.json)
+**Measured 1 December 2026.** These results describe application revision [`d26d2c1612579ce0aa49e6a64efb51a1d190f119`](https://github.com/l19mxb/platelog/commit/d26d2c1612579ce0aa49e6a64efb51a1d190f119). [Deployment overview](DEPLOYMENT.md) · [Machine-readable results](benchmarks/2026-12-01.json)
 
 **Archive release scope — 10 December 2026:** [Functional acceptance](validation/windows-server-archives-2026-12-10.json) covers archive correctness, not an archive backfill or archive-inclusive search/export performance benchmark. The timings below predate archive-inclusive reads. Assess the actual production dataset, storage and concurrent workload before relying on them for archived searches.
 
@@ -10,7 +10,7 @@ At **7,000 passages/week**, traffic averages **1,000/day**, or roughly **364,000
 
 | Component | Recommended starting allocation |
 | --- | --- |
-| OS/runtime | Windows Server 2025 x64; tested reference **CPython 3.15.2 / SQLite 3.53.4** |
+| OS/runtime | Windows Server 2025 x64; current deployment reference **CPython 3.15.3 / SQLite 3.53.4**; historical benchmark runtime stated below |
 | CPU | **4 modern vCPUs**; consider 8 if concurrent full-history searches are common |
 | RAM | **8 GB**, preferably **16 GB** if available |
 | OS disk | **80 GB**, SSD-backed |
@@ -89,4 +89,4 @@ The whole selection is capped at **10,000 passages**. Photo workbooks split at *
 - **Excluded:** LAN/TLS latency, browser rendering, downloading historical photos, rapidly typing successive searches, imports, exports, purge, backup and long-running/overnight behaviour. New camera photos were small synthetic JPEGs.
 - **Conclusion:** ten mainly monitoring desks appear workable on the measured host. Full-history searches become slower as simultaneous searchers increase. Query optimisation remains a possible improvement; deployment timing must be measured on the actual server.
 
-The [sanitised JSON](benchmarks/2026-12-01.json) retains request counts, timings, dataset shape and tested source hashes. It contains no database, captured payload, credential or actual registration list. Performance evidence does not replace the [security assessment](SOC2-READINESS.md), [hardening steps](HARDENING.md) or witnessed real-camera commissioning.
+The [sanitised JSON](benchmarks/2026-12-01.json) retains request counts, timings, dataset shape and tested source hashes. It contains no database, captured payload, credential or actual registration list. Performance evidence does not replace the [production readiness review](PRODUCTION-READINESS.md), [hardening steps](HARDENING.md) or witnessed real-camera commissioning.

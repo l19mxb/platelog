@@ -2,11 +2,9 @@
 
 PlateLog is a local register of vehicle passages reported by Axis License Plate Verifier cameras. It uses one FastAPI process, server-rendered HTML, SQLite in WAL mode, and JPEG files on persistent storage.
 
-The [offline Windows Server pilot](README.md#offline-windows-server-pilot) serves staff HTTPS on TCP `443` by default and can enable HTTPS camera intake on TCP `8766`. Staff and Admin use separate shared credentials. The pilot includes Excel exports, nightly CSV, a 24-hour activity chart, and timed HTTPS VAPIX rules. The [IT command sheet](IT-COMMANDS.md) covers deployment.
+The [Windows Server deployment](README.md#windows-server-deployment) serves staff HTTPS on TCP `443` by default and can enable HTTPS camera intake on TCP `8766`. Operators use configured User accounts; a separate administrator credential controls Admin. Production staff sign-in is required. PlateLog includes Excel exports, nightly CSV, a 24-hour activity chart, and timed HTTPS VAPIX rules. The [IT command sheet](IT-COMMANDS.md) covers deployment.
 
-The design sections below retain proposals for later work, including individual accounts, per-user export auditing, a selected-day timeline and evidence ZIP archives.
-
-For the implemented native pilot, see the [system architecture diagram and connection table](docs/ARCHITECTURE.md).
+For the implemented native deployment, see the [system architecture diagram and connection table](docs/ARCHITECTURE.md).
 
 ## Implemented operator dashboard
 
@@ -66,7 +64,7 @@ Admin maintains an independent `blacklisted_plates` table: stable entry ID, cano
 
 The main page and passage details match the latest effective OCR against the current enabled list. A match adds a highlighted row, Blacklisted badge and operator-visible reason in details, independently of site registration. Fresh settled reads have a distinct rounded whoop-whoop chirp, enabled by default and controlled only by Admin. The operator mute controls cannot disable this category; a registration CSV is not needed. A blacklist alert takes priority over the normal vehicle chime. Browser playback permission, visibility, deduplication, stale-capture checks and the selected camera filter still apply. A late OCR upgrade to blacklisted can alert once without replaying the normal chime.
 
-There is no historical blacklist snapshot or automatic gate denial. Existing VAPIX/SMTP rules and report formats are unchanged. Reasons do not appear in diagnostics ZIPs. Legacy two-channel sound settings and cached Admin forms preserve the new blacklist default; only the new Admin checkbox changes it.
+There is no historical blacklist snapshot or automatic gate denial. Blacklisting does not operate an output automatically; configure an explicit **Blacklisted** VAPIX/SMTP rule where required. Reasons do not appear in diagnostics ZIPs. Only the Admin blacklist sound setting changes that category's audio permission.
 
 All mutations use the existing administrator session, same-origin and CSRF checks. Changes and audit records commit together; stale edits/actions fail without overwriting newer work. Removal requires explicit confirmation. Registrations and reasons are validated and HTML-escaped. The list is bounded to 1,000 manual entries. Existing staff access settings govern viewing; administrator access governs changes.
 
@@ -92,7 +90,7 @@ Receipt time is assigned during server storage, not at socket/NIC arrival, and d
 
 ## Camera intake
 
-Start with one camera and the native Axis HTTP POST integration. Axis documents JSON with embedded base64 images and multipart with separate image parts. Use JSON with images enabled for the first trial, then use the capture to confirm the exact field names and payload shape before claiming support for that camera and app version. Multipart is the second format to verify. Enable the Axis event buffer where supported and test what it replays after a receiver outage. The built-in **Test** button can verify delivery with a virtual plate; a controlled pass by a test vehicle verifies the real photo and direction. [Axis user manual](https://help.axis.com/en-us/axis-license-plate-verifier) · [Axis push event API](https://developer.axis.com/vapix/applications/license-plate-verifier-api/)
+Start with one camera and the native Axis HTTP POST integration. Axis documents JSON with embedded base64 images and multipart with separate image parts. Use JSON with images enabled for initial commissioning, then use the capture to confirm the exact field names and payload shape before claiming support for that camera and app version. Multipart is the second format to verify. Enable the Axis event buffer where supported and test what it replays after a receiver outage. The built-in **Test** button can verify delivery with a virtual plate; a controlled pass by a test vehicle verifies the real photo and direction. [Axis user manual](https://help.axis.com/en-us/axis-license-plate-verifier) · [Axis push event API](https://developer.axis.com/vapix/applications/license-plate-verifier-api/)
 
 - Give each registered camera its own receiver path and credential. Use the authentication mode verified on that camera. Use HTTPS with a certificate the camera trusts. Keep the receiver on the approved private network and restrict it to camera sources. Camera credentials grant intake only. Use the authenticated camera registration for identity, and check a reported serial number against the registration when one is configured.
 - Read `capture_timestamp` as UTC epoch milliseconds and save server receipt time separately. Preserve the reported plate text and its corrections; store a normalised search key separately. Capture `carState`, `carMoveDirection`, `carID`, `packetCounter`, profile and area of interest when present. Keep the remaining JSON metadata without embedded image bytes. Use the configured site timezone for display and day boundaries.
@@ -106,32 +104,17 @@ Axis sends `new` at first recognition, `update` when a reading changes and `lost
 2. Give each passage a separate stable ID. Correlate packets only within the same camera, profile and area, using `carID` within a bounded capture-time window. Set the window after checking the test camera’s timings. Treat `lost` as closure. A fresh `new` after closure can start another passage; a delayed packet may join a closed passage only when its capture time fits that passage unambiguously. An ambiguous packet stays separate and is flagged for review. Never merge by plate text alone.
 3. Show one row per passage. Order by first capture time, display the newest usable plate and known direction, and keep earlier values in packet history. A delayed packet or an unknown direction must not replace newer known information. A later packet with no image must not remove an earlier photo. Show the photo’s source packet and capture time if it came from an earlier reading.
 
-## Proposed register and access model
+## Authentication and HTTP boundaries
 
-Open on the latest passages, with camera, local capture time, direction and photo availability in each row. Offer search by plate, camera, date and time range, and direction. A selected-day timeline scrubs to detections using the same filters. On days when the clocks change, use the actual local-day boundaries; disambiguate repeated times with the UTC offset. Refresh the latest view with a short poll for new or revised passages, and leave the operator’s place alone while they inspect an older page or open a photo.
+The **Operator** role can view/search vehicle data and export Excel. **Admin** manages accounts, cameras, directory imports, rules, maintenance, recovery and diagnostics. Production startup requires a configured strong Admin credential; there is no default password. Operator accounts can identify a post or an individual, but a shared account does not establish the human operator's identity.
 
-| Role | Permissions |
-| --- | --- |
-| Operator | View and search the register, photos, timeline and operational system log. |
-| Supervisor | Operator access plus XLSX and evidence ZIP exports. |
-| Administrator | Supervisor access plus users, cameras, retention, archives and audit log. |
+Passwords use salted **scrypt** verifiers. Signed, expiring Secure/HttpOnly cookies authenticate browser sessions over HTTPS; revision checks revoke sessions after password/account changes. Browser writes require Admin authority and CSRF verification. Camera HTTPS uses separate per-source Basic credentials and rejects anonymous modes. Commissioning intake has a separate disabled-by-default Admin gate, rechecked atomically before storing a Tester event or claiming an action.
 
-Use individual local accounts with Argon2id password hashes. Bootstrap the first administrator out of band with no default password. Use expiring server-side sessions and Secure, HttpOnly cookies over HTTPS, rate-limit login attempts, and protect browser write actions against CSRF. Check role permissions on every server route, including photo and download routes. Keep photos outside the public web root. Revoke sessions when an account is disabled or its password or role changes.
+SQLite uses parameterised values, indexed passage/camera/registration lookups and WAL storage. JPEG paths are generated by the server, outside the web root. Image bytes are durably placed before the reference commits; reconciliation handles interrupted writes. Exact duplicate packets are acknowledged without another stored passage or photo.
 
-## Proposed data and HTTP boundaries
+Camera requests are bounded by **8 active uploads**, **2 seconds of credential queue wait**, **30 seconds per request body** and **13 MiB**. HTTP server concurrency limits are **64 staff / 16 camera**. Overload and expired uploads fail explicitly before event persistence; database commits are not cancelled by the body deadline. A failed HTTPS listener stops its sibling so the supervisor can restart the process.
 
-Use indexed SQLite tables for cameras, accounts and sessions, passages, packets, images, settings, system events, audit and archive runs. Index passage time, camera/time, and normalised plate. Use a stable `(capture_time, passage_id)` cursor for register pages. Keep database and JPEG files on local persistent storage. Generate the photo path server-side and store its packet ID, byte count and SHA-256. Place the verified file durably before committing the SQLite reference, acknowledge after commit, and reconcile unreferenced files left by an interrupted write. A restart must not detach a photo from its event.
-
-| Proposed route | Purpose |
-| --- | --- |
-| `POST /api/axis/{camera_id}/events` | Authenticate and ingest one Axis payload. |
-| `GET /api/passages` | Filtered and paginated register; supports polling for changes. |
-| `GET /api/passages/{id}` | Passage with its packet history and photo references. |
-| `GET /api/images/{id}` | Serve an authorised JPEG by ID. |
-| `POST /api/exports` | Apply the current filters and create an audited XLSX or evidence ZIP. |
-| `GET /healthz` | Report basic service readiness without exposing plates, cameras or settings. |
-
-XLSX exports use the same filters as the register and write plate values as text. Evidence ZIPs include the records, JPEGs, and a manifest linking passage IDs, packet IDs, filenames and SHA-256 digests. Record the requesting account, time, filters, result count and outcome. Keep the audit log separate from the system log, which reports camera intake failures, storage issues and maintenance results without raw plates or credentials.
+The **/healthz** endpoint reports production mode, recovery hold and bounded read-only database availability without exposing vehicle data. It does not prove camera freshness, free space, scheduled-job success or physical alert delivery; monitor those separately.
 
 XLSX Passages sheets and nightly CSV reports append View after all existing columns, preserving their prior positions. Values are the same latest-known Front/Rear/Unknown projection used by the log, including archived passages. Existing daily CSV files are not rewritten. Column visibility remains a browser preference and does not omit report fields.
 
@@ -159,7 +142,7 @@ Recovery ZIPs contain private keys, paired Tester credentials, notification pass
 
 Standalone Windows SMB storage can use an IT-provisioned authenticated global mapping restricted to the runtime identity, SYSTEM and Administrators. The protected recovery registration optionally binds one exact UNC root to a dedicated non-administrator storage account SID. Only that root and its descendants use the remote SID for private ACL checks; local staging and restore permissions are unchanged. The web UI cannot set a SID or SMB password. Restore clears the binding and records it for IT to re-provision; Windows mapping credentials are an external dependency, not a backup asset.
 
-## Build and pilot gates
+## Build and operational acceptance
 
 ### Implemented offline diagnostics
 
@@ -170,8 +153,8 @@ Detailed operational logs rotate across four 2 MiB files and expire after 30 day
 ### Acceptance checks
 
 1. **Ingest and replay.** Verify a synthetic JSON payload with a JPEG and a metadata-only payload. Confirm that replay keeps one packet, two cameras can use the same runtime ID, a correction keeps the original evidence, and delayed data cannot rewrite newer state. Verify disk-write failure and recovery.
-2. **Register and accounts.** Verify search, filters, the 24-hour activity chart, auto-refresh and photo access. Confirm the register and downloads require staff or Admin sign-in when staff sign-in is enabled. Verify the Admin routes require the Admin credential.
+2. **Register and accounts.** Verify search, filters, the 24-hour activity chart, auto-refresh and photo access. Confirm the register and downloads require staff or Admin sign-in under the mandatory production sign-in policy. Verify the Admin routes require the Admin credential.
 3. **Export and housekeeping.** Verify filtered Excel exports with and without photos and a scheduled daily CSV. Exercise retention and restore both the database and photos in a disposable instance.
-4. **Single-camera pilot.** Record the Axis model, License Plate Verifier version, enabled push options and a sanitised sample request. Verify the built-in Test first, then a controlled real pass with image, direction, timestamps and replay. Expand to other cameras only after the first one passes.
+4. **Camera commissioning.** Record the Axis model, License Plate Verifier version, enabled push options and a sanitised sample request. Verify the built-in Test first, then a controlled real pass with image, direction, timestamps and replay. Expand to other cameras only after the first one passes.
 
-For the Windows Server target, use the [offline HTTPS pilot](README.md#offline-windows-server-pilot) with the approved native Python runtime and a local persistent data directory. Staff HTTPS defaults to TCP 443. The [legacy WinSW installer](deploy/windows/README.md) runs a synthetic HTTP preview. The Docker image requires a Linux engine and remains suitable for a Linux VM. Verify reachability from the first camera and authorised browser clients, and verify startup after a reboot, before accepting the host.
+For Windows Server, use the [offline deployment](README.md#windows-server-deployment), approved runtime and a local persistent data directory. Staff HTTPS defaults to TCP 443. Verify the actual camera/client paths, startup identity, reboot, report shares and a full recovery restore before operational acceptance.

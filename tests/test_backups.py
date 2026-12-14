@@ -78,7 +78,7 @@ class BackupTests(unittest.TestCase):
         self.store.save_camera('entry', 'none', '', '')
         tester_credentials(self.store.database.parent)
         registration, pin = recovery_fixture(self.root, self.store)
-        self.installer_pin = patch.object(recovery, 'APPROVED_PYTHON_INSTALLER_SHA256', pin)
+        self.installer_pin = patch.object(recovery, 'APPROVED_PYTHON_INSTALLERS', {pin: 'python-3.15.2-amd64.exe'})
         self.installer_pin.start()
         self.addCleanup(self.installer_pin.stop)
         self.profile = recovery.load_profile(registration, data_dir=self.store.database.parent)

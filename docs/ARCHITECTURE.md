@@ -1,10 +1,10 @@
 # PlateLog system architecture
 
-Deployment view for the **native offline Windows Server pilot**. Staff and cameras connect directly to the server over separate HTTPS listeners. The ports below are the pilot defaults.
+Deployment view for the **native offline Windows Server deployment**. Staff and cameras connect directly to the server over separate HTTPS listeners. The ports below are the deployment defaults.
 
 ![PlateLog system architecture: clients, cameras, Windows Server, local storage and optional integrations](images/architecture.svg)
 
-[Open full-size PNG](images/architecture.png) · [Open editable SVG](images/architecture.svg) · [IT installation commands](../IT-COMMANDS.md)
+[Open editable SVG](images/architecture.svg) · [IT installation commands](../IT-COMMANDS.md)
 
 ## Connections and ports
 
@@ -23,14 +23,14 @@ Restrict Windows Firewall and network rules to the approved sources and destinat
 
 ## Server, storage and identity
 
-- **Runtime:** native Python with FastAPI/Uvicorn. Both listeners run within the same Python application. IT configures its approved startup supervisor and runtime identity; setup does not register a supervisor or start the app automatically.
+- **Runtime:** native Python with FastAPI/Uvicorn. Both listeners run within the same Python application. The optional Windows Task Scheduler helper registers startup under Local Service; an alternate supervisor must use the configured non-admin runtime identity. Setup does not start the application automatically.
 - **Local state:** SQLite in WAL mode plus local JPEG files. The database stores passages, current directory/cardholder records, blacklist, settings, rules and audit history. Keep the database, photos and quarterly SQLite archive files on local storage. The main database retains a searchable archive catalogue; Search, history and exports can consult it while Live remains limited to live storage.
-- **Access:** Admin requires its password. Staff sign-in is configurable; require it for workplace identity data. Camera authentication is configured per camera. VAPIX/SMTP destination passwords are supplied through the runtime environment.
+- **Access:** Admin requires its password. Production staff sign-in is required; Operator accounts have no Admin access. Camera HTTPS authentication is required per source. Commissioning intake is disabled until an Admin enables it. VAPIX/SMTP destination passwords are supplied through the runtime environment.
 - **File shares:** grant the runtime identity read access to the source CSV and appropriate write access to the report folder. Local Service is the setup default and presents anonymous credentials remotely; authenticated shares need an approved service identity and matching share/NTFS permissions.
 - **Retention and archives:** nightly archiving defaults to **On**, **02:00**, with **90 days live** and older records preserved in quarterly files. Photo cleanup remains **90 days** independently. Archives have no automatic expiry; a paused/failed archive never enables unarchived passage deletion. Back up every recorded archive location with the main data. [Archive details](ARCHIVING.md). Directory records, the latest 30 import-review runs, reports and backups need separate retention policies.
-- **TLS and operations:** IT supplies DNS, trust on browsers/cameras, clock synchronisation, firewall rules, renewal monitoring and backup/restore procedures. Both HTTPS listeners use the configured server certificate and key; certificate/startup configuration is separate from the writable data folder. The pilot can operate without public internet access.
+- **TLS and operations:** IT supplies DNS, trust on browsers/cameras, clock synchronisation, firewall rules, renewal monitoring and backup/restore procedures. Both HTTPS listeners use the configured server certificate and key; certificate/startup configuration is separate from the writable data folder. PlateLog operates without public internet access.
 - **Recovery backups:** Admin schedules complete verified sets to protected storage after IT registers the exact offline installation assets. An online SQLite snapshot, coordinated quarter copies and deferred photo-file deletion preserve a matched dataset while intake continues. The offline restore recreates the runtime and data in a fresh target, with intake and automated jobs held for acceptance. Backups also contain private keys and notification secrets; protect/encrypt them separately. [Rebuild procedure](BACKUP-RESTORE.md).
 
-Use [IT-managed certificates or the generated fallback](CERTIFICATES.md), and follow the [hardening guide](HARDENING.md) and [site acceptance gates](SOC2-READINESS.md#findings-and-owners) before live use. Browser sound still requires a user gesture and a visible, connected page. **Log only** records a rule match without sending its VAPIX/email action.
+Use [IT-managed certificates or the generated fallback](CERTIFICATES.md), and follow the [hardening guide](HARDENING.md) and [production readiness and site acceptance](PRODUCTION-READINESS.md) before live use. Browser sound still requires a user gesture and a visible, connected page. **Log only** records a rule match without sending its VAPIX/email action.
 
-This diagram describes implemented pilot components as checked against the published application and deployment guides on **10 December 2026**. It is an architecture reference, not workplace acceptance or a security certification.
+This diagram describes implemented components as checked against the published application and deployment guides on **15 December 2026**. It is an architecture reference, not workplace acceptance or a security certification.

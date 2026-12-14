@@ -97,7 +97,20 @@ $launchRoot = Join-Path $root 'launcher'
 foreach ($directory in 'app\platelog','setup','config','data') { $null = New-Item -ItemType Directory -Path (Join-Path $launchRoot $directory) -Force }
 $launcherSource = Join-Path $Source 'Start-PlateLog.ps1'
 if (!(Test-Path -LiteralPath $launcherSource)) { $launcherSource = Join-Path (Split-Path -Parent $Source) 'Start-PlateLog.ps1' }
-Copy-Item -LiteralPath $launcherSource -Destination (Join-Path $launchRoot 'Start-PlateLog.ps1')
+# Test native stderr/exit handling independently of the production identity/TLS
+# preflight. This executes the exact process block without a production bypass.
+$launcherBody=Get-Content -LiteralPath $launcherSource -Raw
+$processStart=$launcherBody.IndexOf('$previousPreference = $ErrorActionPreference')
+if($processStart-lt0){throw 'The native process block is unavailable'}
+$processBody=$launcherBody.Substring($processStart)
+$fixturePreamble=@'
+param([string]$SettingsPath)
+$ErrorActionPreference='Stop'
+$python=Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
+$arguments=@('-E','-s','-B','-m','platelog','run')
+$previousSecrets=@{};$secretValues=@{}
+'@
+[IO.File]::WriteAllText((Join-Path $launchRoot 'Start-PlateLog.ps1'),($fixturePreamble+"`n"+$processBody))
 Copy-Item -LiteralPath (Join-Path $Source 'CertificateSetup.ps1') -Destination (Join-Path $launchRoot 'setup\CertificateSetup.ps1')
 & $Python -I -B -m venv --without-pip (Join-Path $launchRoot '.venv')
 if ($LASTEXITCODE) { throw 'Could not create the launcher fixture with the approved Python runtime.' }

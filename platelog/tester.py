@@ -17,6 +17,12 @@ from .credentials import password_verifier
 TESTER_CAMERA = "platelog-tester"
 TESTER_NAME = "Tester (built in)"
 CONNECTION_FILE = "PlateLog-Tester.json"
+
+
+class TesterDisabledError(PermissionError):
+    """Commissioning intake was disabled before a packet could be committed."""
+
+
 VEHICLE_IMAGES = tuple(f"VehicleImages/{name}.jpg" for name in (
     "01-charcoal-wagon", "02-white-sedan", "03-blue-hatchback", "04-silver-suv", "05-red-utility",
     "06-white-van", "07-black-utility", "08-green-crossover", "09-grey-sedan", "10-white-coupe"))

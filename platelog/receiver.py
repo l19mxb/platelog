@@ -1,4 +1,4 @@
-"""Local HTTP receiver for the synthetic PlateLog trial."""
+"""Authenticated Axis event intake and isolated development receiver."""
 
 import asyncio
 import base64
@@ -18,7 +18,9 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .axis import MAX_BODY_BYTES, PayloadError, media_type, parse_event
 from .credentials import password_matches
 from .diagnostics import record_event, route_category
+from .http_limits import CAMERA_AUTH_WAIT_SECONDS, RequestAdmission, read_limited_body
 from .store import Store
+from .tester import TesterDisabledError
 
 LOG = logging.getLogger(__name__)
 CAMERAS = ("demo-entry", "demo-exit")
@@ -38,14 +40,14 @@ def authorized(header: str, scheme: str, expected: str) -> bool:
     return provided_scheme.lower() == scheme and hmac.compare_digest(value.encode(), expected.encode())
 
 
-def camera_can_post(store: Store, camera: str, header: str) -> bool:
+def camera_can_post(store: Store, camera: str, header: str, *, production: bool = False) -> bool:
     if not re.fullmatch(CAMERA_ID_PATTERN, camera) or camera in CAMERAS:
         return False
     config = store.camera(camera)
     if config is None or config["mode"] == "disabled":
         return False
     if config["mode"] == "none":
-        return True
+        return not (production or store.setting("production_initialized") is not None)
     scheme, _, value = header.partition(" ")
     if scheme.lower() != "basic" or not value or len(value) > 2048:
         return False
@@ -59,28 +61,30 @@ def camera_can_post(store: Store, camera: str, header: str) -> bool:
 
 def add_camera_intake(app: FastAPI, store: Store, can_post: Callable[[str, str], bool]) -> None:
     check_credential = asyncio.Lock()
+    admission = RequestAdmission()
 
     @app.post("/api/axis/{camera}/events")
     async def ingest(camera: str, request: Request):
-        async with check_credential:
+        async with admission.slot():
+            return await accept(camera, request)
+
+    async def accept(camera: str, request: Request):
+        try:
+            await asyncio.wait_for(check_credential.acquire(), timeout=CAMERA_AUTH_WAIT_SECONDS)
+        except TimeoutError as error:
+            raise HTTPException(503, "Camera authentication is busy; retry later", headers={"Retry-After": "1"}) from error
+        try:
             allowed = await run_in_threadpool(can_post, camera, request.headers.get("authorization", ""))
+        finally:
+            check_credential.release()
         if not allowed:
             raise HTTPException(401, "Camera credential required", headers={"WWW-Authenticate": 'Basic realm="PlateLog"'})
         content_type = request.headers.get("content-type", "")
         if media_type(content_type) not in {"application/json", "multipart/form-data"}:
             raise HTTPException(415, "Expected Axis JSON or multipart")
-        content_length = request.headers.get("content-length")
-        if content_length is not None and (not content_length.isascii() or not content_length.isdecimal()):
-            raise HTTPException(400, "Invalid Content-Length")
-        if content_length is not None and (len(content_length) > 10 or int(content_length) > MAX_BODY_BYTES):
-            raise HTTPException(413, "Axis request exceeds the size limit")
-        body = bytearray()
-        async for chunk in request.stream():
-            if len(body) + len(chunk) > MAX_BODY_BYTES:
-                raise HTTPException(413, "Axis request exceeds the size limit")
-            body.extend(chunk)
+        body = await read_limited_body(request, MAX_BODY_BYTES)
         try:
-            event = await run_in_threadpool(parse_event, content_type, bytes(body))
+            event = await run_in_threadpool(parse_event, content_type, body)
             result = await run_in_threadpool(store.save, camera, event)
             await run_in_threadpool(record_event, store.database.parent, "camera.accepted", "camera", camera=camera,
                                     status=200, bytes=len(body), duplicate=bool(result.get("duplicate")),
@@ -91,6 +95,8 @@ def add_camera_intake(app: FastAPI, store: Store, can_post: Callable[[str, str],
                                     error=exc, camera=camera, status=400, bytes=len(body))
             LOG.warning("Rejected invalid Axis event from %s", camera)
             raise HTTPException(400, str(exc)) from exc
+        except TesterDisabledError as exc:
+            raise HTTPException(403, "Commissioning event intake is disabled") from exc
         except (sqlite3.Error, OSError) as exc:
             await run_in_threadpool(record_event, store.database.parent, "camera.storage_failed", "camera", level="error",
                                     error=exc, camera=camera, status=503)
@@ -98,8 +104,9 @@ def add_camera_intake(app: FastAPI, store: Store, can_post: Callable[[str, str],
             raise HTTPException(503, "Event could not be stored") from exc
 
 
-def make_camera_receiver(data_dir: Path, allowed_host: str) -> FastAPI:
+def make_camera_receiver(data_dir: Path, allowed_host: str, *, production: bool = False) -> FastAPI:
     store = Store(data_dir)
+    production = production or store.setting("production_initialized") is not None
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", allowed_host], www_redirect=False)
     @app.middleware("http")
@@ -115,7 +122,7 @@ def make_camera_receiver(data_dir: Path, allowed_host: str) -> FastAPI:
                                     level="error" if response.status_code >= 500 else "warning",
                                     status=response.status_code, route=route_category(request.url.path), method=request.method)
         return response
-    add_camera_intake(app, store, lambda camera, header: camera_can_post(store, camera, header))
+    add_camera_intake(app, store, lambda camera, header: camera_can_post(store, camera, header, production=production))
     return app
 
 

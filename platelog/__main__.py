@@ -1,4 +1,4 @@
-"""Command line for the demo, receiver and simulator."""
+"""PlateLog server, recovery and administration commands."""
 
 import argparse
 import asyncio
@@ -6,52 +6,17 @@ import getpass
 import ipaddress
 import json
 import os
-import secrets
 import socket
 import ssl
 import sys
-import tempfile
-import threading
-import time
 from contextlib import nullcontext
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import uvicorn
 
-from .receiver import DEFAULT_CAMERA_PORT, make_app, make_camera_receiver
-from .simulator import call, run_scenario
+from .receiver import DEFAULT_CAMERA_PORT, make_camera_receiver
 from .diagnostics import attach_server_error_logging, record_event, main as diagnostics_main
-
-
-def demo(data_dir: Path | None = None) -> dict:
-    token = secrets.token_urlsafe(32)
-    scratch = tempfile.TemporaryDirectory(prefix="platelog-demo-") if data_dir is None else nullcontext(data_dir)
-    with scratch as directory, socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-        config = uvicorn.Config(make_app(Path(directory), token), log_level="error", access_log=False)
-        server = uvicorn.Server(config)
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-        thread.start()
-        try:
-            for _ in range(100):
-                try:
-                    if call(port, "/healthz")[0] == 200:
-                        break
-                except PermissionError:
-                    raise
-                except OSError:
-                    pass
-                if not thread.is_alive():
-                    raise RuntimeError("PlateLog receiver exited before startup")
-                time.sleep(0.05)
-            else:
-                raise RuntimeError("PlateLog receiver did not start")
-            return run_scenario(port, token)
-        finally:
-            server.should_exit = True
-            thread.join(timeout=10)
 
 
 class CameraServer(uvicorn.Server):
@@ -71,7 +36,8 @@ def run_preview(args, data_dir: Path, display_zone: ZoneInfo) -> None:
     from .preview import make_preview
     from .store import Store
 
-    pilot = args.command == "pilot"
+    pilot = args.command in {"run", "pilot"}
+    production = bool(getattr(args, "production", False))
     recovery_hold = bool(getattr(args, "recovery_hold", False))
     recovery_config = getattr(args, "recovery_config", None)
     recovery_error = None
@@ -135,11 +101,12 @@ def run_preview(args, data_dir: Path, display_zone: ZoneInfo) -> None:
         restarting = True
         server.should_exit = True
 
-    def config(app, port: int, *, tls: bool) -> uvicorn.Config:
+    def config(app, port: int, *, tls: bool, camera: bool = False) -> uvicorn.Config:
         configured = uvicorn.Config(
             app, host=args.host, port=port, proxy_headers=False, access_log=False, timeout_graceful_shutdown=15,
             ssl_certfile=str(args.tls_cert) if tls else None,
             ssl_keyfile=str(args.tls_key) if tls else None,
+            limit_concurrency=16 if camera else 64, backlog=64, timeout_keep_alive=5,
         )
         attach_server_error_logging(data_dir)
         return configured
@@ -148,15 +115,30 @@ def run_preview(args, data_dir: Path, display_zone: ZoneInfo) -> None:
         browser_sockets = [browser_socket] if browser_socket is not None else None
         if intake_socket is None:
             await server.serve(sockets=browser_sockets)
+            if not server.started:
+                raise RuntimeError("Staff HTTPS listener did not start successfully")
+            if not server.should_exit:
+                raise RuntimeError("Staff HTTPS listener stopped without a shutdown request")
             return
-        receiver = CameraServer(config(make_camera_receiver(data_dir, args.allowed_host), camera_port,
-                                       tls=bool(args.tls_cert) and args.camera_transport != "http"))
-        task = asyncio.create_task(receiver.serve(sockets=[intake_socket]))
+        receiver = CameraServer(config(make_camera_receiver(data_dir, args.allowed_host, production=production), camera_port,
+                                       tls=bool(args.tls_cert) and args.camera_transport != "http", camera=True))
+        camera_task = asyncio.create_task(receiver.serve(sockets=[intake_socket]))
+        staff_task = asyncio.create_task(server.serve(sockets=browser_sockets))
         try:
-            await server.serve(sockets=browser_sockets)
+            done, _ = await asyncio.wait((staff_task, camera_task), return_when=asyncio.FIRST_COMPLETED)
+            unexpected_exit = not server.should_exit and not receiver.should_exit
+            failed_start = not server.started or not receiver.started
         finally:
+            server.should_exit = True
             receiver.should_exit = True
-            await task
+            results = await asyncio.gather(staff_task, camera_task, return_exceptions=True)
+        for result in results:
+            if isinstance(result, BaseException):
+                raise RuntimeError("A PlateLog HTTPS listener stopped unexpectedly") from result
+        if failed_start:
+            raise RuntimeError("Both PlateLog HTTPS listeners must start successfully")
+        if unexpected_exit:
+            raise RuntimeError("A PlateLog HTTPS listener stopped without a shutdown request")
 
     saved_web = store.setting("web_port") if store else None
     if saved_web is not None and int(saved_web) != web_port:
@@ -198,7 +180,8 @@ def run_preview(args, data_dir: Path, display_zone: ZoneInfo) -> None:
                                change_camera_port=change_camera_port if store else None,
                                pilot_camera_transport=args.camera_transport if pilot else None,
                                staff_aliases=tuple(args.staff_alias), recovery_config=recovery_config,
-                               recovery_hold=recovery_hold, recovery_error=recovery_error)
+                               recovery_hold=recovery_hold, recovery_error=recovery_error,
+                               production=production)
             server = uvicorn.Server(config(app, web_port, tls=bool(args.tls_cert)))
             with (web_socket or nullcontext()) as browser_socket, (camera_socket or nullcontext()) as intake_socket:
                 web_socket = camera_socket = None
@@ -212,37 +195,43 @@ def run_preview(args, data_dir: Path, display_zone: ZoneInfo) -> None:
 
 
 def main() -> None:
+    arguments = sys.argv[1:]
+    if arguments and arguments[0] in {"demo", "preview", "serve", "simulate"}:
+        # Developer utilities are absent from the supported deployment package.
+        # Import them only when a source-checkout user explicitly requests one.
+        try:
+            from .development import main as development_main
+        except ModuleNotFoundError as error:
+            if error.name != "platelog.development":
+                raise
+            argparse.ArgumentParser(prog="platelog").error(
+                "Development commands are available only in the source checkout.")
+        development_main(arguments)
+        return
+    legacy_launch = bool(arguments and arguments[0] == "pilot")
+    if legacy_launch:
+        # Existing supervised installations and retained recovery media keep
+        # their command compatible. New deployments use the supported run mode.
+        arguments = ["run", *arguments[1:]]
     parser = argparse.ArgumentParser(description="Run the PlateLog register and Axis event receiver")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("demo", help="Run the complete scenario against a temporary loopback server")
-    preview = commands.add_parser("preview", help="Serve a browser preview populated by the simulator")
-    preview.add_argument("--host", default="127.0.0.1", choices=("127.0.0.1", "0.0.0.0"))
-    preview.add_argument("--allowed-host", default="127.0.0.1", help="Accepted HTTP hostname, or '*' for any hostname")
-    preview.add_argument("--timezone", default="UTC", help="IANA time zone used in the register")
-    preview.add_argument("--data-dir", type=Path, help="Persistent preview data and admin settings")
-    preview.add_argument("--no-demo", action="store_true", help="Start with an empty register and accept camera POSTs")
-    preview.add_argument("--manage-web-port", action="store_true", help="Let Admin change native staff and camera ports")
-    preview.set_defaults(camera_transport="match-web")
-    admin_transport = preview.add_mutually_exclusive_group()
-    admin_transport.add_argument("--allow-http-admin", action="store_true", default=True,
-                                 help="Allow password-protected Admin over HTTP (default)")
-    admin_transport.add_argument("--require-https-admin", action="store_false", dest="allow_http_admin",
-                                 help="Require HTTPS for Admin sign-in")
-    pilot = commands.add_parser("pilot", help="Run the persistent staff register over HTTPS (default TCP 443)")
+    pilot = commands.add_parser("run", help="Run PlateLog over HTTPS (default TCP 443)")
     pilot.add_argument("--host", default="0.0.0.0", type=ipv4_bind_address,
                        help="IPv4 bind address (default 0.0.0.0)")
     pilot.add_argument("--allowed-host", required=True, help="DNS name or IPv4 address used by staff and cameras")
     pilot.add_argument("--timezone", default="Australia/Sydney", help="IANA time zone used in the register")
-    pilot.add_argument("--data-dir", type=Path, required=True, help="Persistent pilot data and admin settings")
-    pilot.add_argument("--camera-transport", choices=("off", "https", "http"), default="off",
+    pilot.add_argument("--data-dir", type=Path, required=True, help="Persistent application data and settings")
+    pilot.add_argument("--camera-transport", choices=("off", "https", "http") if legacy_launch else ("off", "https"), default="off",
                        help="Transport for the separate Axis POST listener (default off)")
     pilot.add_argument("--recovery-config", type=Path, help="Explicit read-only full-backup installation registration")
     pilot.add_argument("--recovery-hold", action="store_true",
                        help="Staff access only; disable camera intake and background jobs until recovery acceptance")
-    pilot.add_argument("--allow-initial-admin", action="store_true",
-                       help="Permit explicitly selected fresh setup; the initial Admin must change its password before access")
-    pilot.set_defaults(allow_http_admin=False, manage_web_port=False)
-    for server in (preview, pilot):
+    if legacy_launch:
+        pilot.add_argument("--allow-initial-admin", action="store_true",
+                           help="Permit the previously configured one-time administrator setup")
+    pilot.set_defaults(allow_http_admin=False, manage_web_port=False, production=not legacy_launch,
+                       allow_initial_admin=False)
+    for server in (pilot,):
         server.add_argument("--staff-alias", action="append", default=[], metavar="HOST",
                             help="Additional exact DNS name or IPv4 address for staff access only (repeatable)")
         server.add_argument("--camera-port", type=int, choices=range(1, 65536), default=DEFAULT_CAMERA_PORT,
@@ -271,21 +260,11 @@ def main() -> None:
     restore.add_argument("--target-dir", type=Path, required=True)
     restore.add_argument("--runtime-account", default="NT AUTHORITY\\LOCAL SERVICE")
     restore.add_argument("--runtime-sid", default="S-1-5-19")
-    serve = commands.add_parser("serve", help="Start a persistent local demo receiver")
-    serve.add_argument("--data-dir", default=".platelog-data", type=Path)
-    simulate = commands.add_parser("simulate", help="Send and verify synthetic events against the local receiver")
-    for command in (serve, simulate, preview, pilot):
-        port = 443 if command is pilot else 8765
-        command.add_argument("--port", default=port, type=int, choices=range(1, 65536), metavar="PORT",
-                             help=f"TCP port (default {port})")
-    args = parser.parse_args()
+    pilot.add_argument("--port", default=443, type=int, choices=range(1, 65536), metavar="PORT",
+                       help="TCP port (default 443)")
+    args = parser.parse_args(arguments)
 
-    log_directory = getattr(args, "data_dir", None) if args.command in {"pilot", "preview", "serve"} else None
-    if log_directory is not None:
-        record_event(log_directory, "service.launch", "service", mode="pilot" if args.command == "pilot" else
-                     "simulation" if args.command == "serve" else "preview", staff_port=args.port,
-                     camera_port=getattr(args, "camera_port", None), https=bool(getattr(args, "tls_cert", None)))
-
+    log_directory = getattr(args, "data_dir", None) if args.command == "run" else None
     try:
         if args.command == "recovery-register":
             from .recovery import register_settings
@@ -303,9 +282,6 @@ def main() -> None:
         if args.command == "diagnostics":
             diagnostics_main(["--data-dir", str(args.data_dir), "--days", args.days, "--output", str(args.output)])
             return
-        if args.command == "demo":
-            print(json.dumps(demo(), indent=2))
-            return
         if args.command == "admin-password":
             from .preview import set_admin_password
             from .store import Store
@@ -318,51 +294,39 @@ def main() -> None:
             set_admin_password(Store(args.data_dir), value)
             print("PlateLog administrator password saved.")
             return
-        if args.command in {"preview", "pilot"}:
+        if args.command == "run":
             try:
                 display_zone = ZoneInfo(args.timezone)
             except ZoneInfoNotFoundError:
                 parser.error(f"Unknown time zone: {args.timezone}")
             if bool(args.tls_cert) != bool(args.tls_key):
                 parser.error("Supply both --tls-cert and --tls-key for HTTPS.")
-            if args.command == "pilot":
-                from .credentials import INITIAL_ADMIN_PREFIX
-                from .store import Store
+            from .credentials import INITIAL_ADMIN_PREFIX
+            from .store import Store
 
-                if args.allowed_host == "*":
-                    parser.error("Use a specific --allowed-host for the pilot.")
-                if args.camera_transport != "off" and args.port == args.camera_port:
-                    parser.error("Use different ports for staff HTTPS and the camera listener.")
-                ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(args.tls_cert, args.tls_key)
-                admin = Store(args.data_dir).setting("admin_password")
-                if not admin or (admin.startswith(INITIAL_ADMIN_PREFIX) and not args.allow_initial_admin):
-                    parser.error("Run 'python -m platelog admin-password --data-dir ...' before starting the pilot.")
-                run_preview(args, args.data_dir, display_zone)
-                return
-            if (args.manage_web_port or args.no_demo) and not args.data_dir:
-                parser.error("--manage-web-port and --no-demo require --data-dir.")
-            scratch = nullcontext(args.data_dir) if args.data_dir else tempfile.TemporaryDirectory(prefix="platelog-preview-")
-            with scratch as directory:
-                data_dir = Path(directory)
-                if args.data_dir:
-                    from .store import Store
-
-                    store = Store(data_dir)
-                    if store.setting("preview_seeded") is None:
-                        if not args.no_demo:
-                            demo(data_dir)
-                        store.set_setting("preview_seeded", "yes", "Plate log initialised" if args.no_demo else "Demo data seeded")
-                else:
-                    demo(data_dir)
-                run_preview(args, data_dir, display_zone)
+            from .runtime_policy import validate_local_data_path
+            validate_local_data_path(args.data_dir)
+            store = Store(args.data_dir) if legacy_launch else None
+            if store is not None and store.setting("production_initialized") is not None:
+                args.production = True
+                args.allow_initial_admin = False
+                if args.camera_transport == "http":
+                    parser.error("Production requires HTTPS for the camera listener.")
+            if args.allowed_host == "*":
+                parser.error("Use a specific --allowed-host for the server.")
+            if args.camera_transport != "off" and args.port == args.camera_port:
+                parser.error("Use different ports for staff HTTPS and the camera listener.")
+            if args.production:
+                from .runtime_policy import validate_production_runtime
+                validate_production_runtime()
+            ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(args.tls_cert, args.tls_key)
+            admin = (store or Store(args.data_dir)).setting("admin_password")
+            if not admin or (admin.startswith(INITIAL_ADMIN_PREFIX) and not args.allow_initial_admin):
+                parser.error("Run 'python -m platelog admin-password --data-dir ...' before starting PlateLog.")
+            record_event(log_directory, "service.launch", "service", mode="production" if args.production else "pilot",
+                         staff_port=args.port, camera_port=args.camera_port, https=True)
+            run_preview(args, args.data_dir, display_zone)
             return
-        token = os.environ.get("PLATELOG_DEMO_TOKEN", "")
-        if not token:
-            parser.error("Set PLATELOG_DEMO_TOKEN to the same random value in both terminals")
-        if args.command == "serve":
-            uvicorn.run(make_app(args.data_dir, token), host="127.0.0.1", port=args.port, access_log=False)
-        else:
-            print(json.dumps(run_scenario(args.port, token), indent=2))
     except SystemExit as exc:
         if log_directory is not None and exc.code:
             record_event(log_directory, "service.failed", "service", level="error", error=exc,

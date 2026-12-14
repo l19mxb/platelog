@@ -46,7 +46,7 @@ OUTCOMES = {"accepted", "partial", "failed", "unconfirmed", "logged", "held", "p
 ACCOUNT_ACTIONS = {"sign_in", "sign_out", "search", "export"}
 ACCOUNT_OUTCOMES = {"success", "failed", "denied", "cancelled", "requested"}
 ENUM_FIELDS = {"outcome": OUTCOMES, "channel": {"vapix", "smtp", "both"},
-               "security": {"none", "starttls", "tls"}, "mode": {"preview", "pilot", "simulation"},
+               "security": {"none", "starttls", "tls"}, "mode": {"production", "preview", "pilot", "simulation"},
                "route": {"admin", "camera", "photo", "excel", "plate_log", "health", "other"},
                "method": {"GET", "POST", "HEAD", "PUT", "DELETE", "OPTIONS"}}
 NUMBER_FIELDS = {"status", "bytes", "photos", "passages", "packets", "added", "removed", "total",
@@ -376,12 +376,15 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
                     health["last_read"] = {"received_ms": last["received_ms"], "capture_ms": last["capture_ms"],
                                            "capture_age_at_receipt_ms": last["received_ms"] - last["capture_ms"]}
             saved = {}
+            raw_tester_gate = None
             if "settings" in names:
                 keys = ("retention", "daily_csv_schedule", "daily_csv_status", "registered_refresh_schedule",
                         "registered_refresh_status", "smtp_settings", "display_timezone", "unregistered_history_days",
                         "audible_alerts", "web_port", "camera_port", "retention_last_run", "archive_schedule", "archive_status",
-                        "backup_schedule", "backup_status")
+                        "backup_schedule", "backup_status", "tester_enabled", "production_initialized")
                 for name, value in db.execute(f"SELECT name,value FROM settings WHERE name IN ({','.join('?' for _ in keys)})", keys):
+                    if name == "tester_enabled":
+                        raw_tester_gate = value
                     try:
                         saved[name] = json.loads(value)
                     except ValueError:
@@ -391,6 +394,8 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
                     config["staff_sign_in_required"] = bool(access[0]) if access else False
                 except sqlite3.Error:
                     config["staff_sign_in_required"] = "unavailable"
+                if "production_initialized" in saved:
+                    config["staff_sign_in_required"] = True
             retention = saved.get("retention", {})
             config["retention"] = {key: retention[key] for key in ("enabled", "photo_days", "passage_days")
                                    if isinstance(retention, dict) and type(retention.get(key)) in {bool, int}}
@@ -458,7 +463,8 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
             config["audible_alerts"] = {key: sounds[key] if isinstance(sounds, dict) and type(sounds.get(key)) is bool else default
                                         for key, default in {"registered":False, "unregistered":False, "blacklisted":True}.items()}
             config["cameras"] = []
-            config["tester"] = {"built_in": True, "enabled": True, "alarm_actions": False,
+            tester_enabled = raw_tester_gate == "true" if raw_tester_gate is not None else "production_initialized" not in saved
+            config["tester"] = {"built_in": True, "enabled": tester_enabled, "alarm_actions": False,
                                 "paired": (directory / "tester-credentials.json").is_file()}
             if "camera_settings" in names:
                 for row in db.execute("SELECT id,mode,(length(username)>0 AND length(verifier)>0) AS credential_set FROM camera_settings ORDER BY id LIMIT 1000"):
@@ -474,7 +480,7 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
                     effective = db.execute("""SELECT mode,include_tester FROM alarm_rules
                         WHERE camera IN ('platelog-tester','*')
                         ORDER BY CASE camera WHEN 'platelog-tester' THEN 0 ELSE 1 END LIMIT 1""").fetchone()
-                    config["tester"]["alarm_actions"] = bool(effective and effective["mode"] == "live" and effective["include_tester"])
+                    config["tester"]["alarm_actions"] = bool(tester_enabled and effective and effective["mode"] == "live" and effective["include_tester"])
                 allowed = ("camera", "mode", "plate_status", "action", "virtual_input", "pulse_seconds", "pulse_kind", "include_tester")
                 selected = [column for column in allowed if column in columns]
                 for row in db.execute(f"SELECT {','.join(selected)} FROM alarm_rules LIMIT 1000"):

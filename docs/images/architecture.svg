@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1180" viewBox="0 0 1600 1180" role="img" aria-labelledby="title description">
-  <title id="title">PlateLog system architecture — offline Windows Server pilot</title>
+  <title id="title">PlateLog system architecture — offline Windows Server deployment</title>
   <desc id="description">Staff and administrator browsers connect to PlateLog on HTTPS TCP 443. AXIS cameras and the optional PowerShell Tester push JSON events with optional embedded JPEGs to a separate HTTPS TCP 8766 receiver. The native Python application uses FastAPI, Uvicorn, local SQLite in WAL mode and local photo files. Optional outbound connections support timed VAPIX actions, an SMTP relay, and file shares for CSV imports and daily reports. IT manages firewall rules, DNS, certificate trust, clock synchronisation, startup supervision and recovery. Arrows indicate connection initiator to destination; responses use the same connection.</desc>
   <defs>
     <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 Z" fill="#2563a6"/></marker>
@@ -9,7 +9,7 @@
   </defs>
   <rect width="1600" height="1180" fill="#fff"/>
   <text x="32" y="43" font-size="30" font-weight="650" fill="#26384a">PlateLog | System architecture</text>
-  <text x="32" y="74" font-size="17" fill="#26384a">Native Windows Server pilot · Intranet operation · Default ports shown; IT controls permitted sources and destinations</text>
+  <text x="32" y="74" font-size="17" fill="#26384a">Native Windows Server deployment · Intranet operation · Default ports shown; IT controls permitted sources and destinations</text>
   <rect x="32" y="112" width="300" height="250" rx="10" fill="#f0f6fc" stroke="#90adc9" stroke-width="1.5" stroke-dasharray="7 5"/>
   <text x="48" y="138" font-size="14" font-weight="650" fill="#205c98">STAFF NETWORK</text>
   <rect x="52" y="154" width="260" height="96" rx="10" fill="#fff" stroke="#7ea5ce" stroke-width="1.5"/>
@@ -119,5 +119,5 @@
   <text x="1112" y="1059" font-size="14" fill="#26384a">Arrows: connection initiator → destination</text>
   <text x="1112" y="1082" font-size="14" fill="#26384a">Dashed arrows: optional integrations / Tester</text>
   <text x="1112" y="1105" font-size="14" fill="#26384a">* Destination port / TLS mode is configurable</text>
-  <text x="32" y="1170" font-size="13" fill="#526678">Deployment view: native offline Windows Server pilot · Source: published PlateLog application + IT setup guides · 10 December 2026</text>
+  <text x="32" y="1170" font-size="13" fill="#526678">Deployment view: native offline Windows Server deployment · Source: published PlateLog application + IT setup guides · 15 December 2026</text>
 </svg>
