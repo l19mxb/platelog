@@ -2,7 +2,7 @@
 
 Tested on **Windows Server 2025** with **CPython 3.15.2 x64** and **SQLite 3.53.4**.
 
-**Current functional validation:** revision `e84fc4ce` passed **523 packaged Windows tests**. This source-only update renames the navigation link **Historic Search**, keeping `/search`, **Search** action buttons and the database schema unchanged. Navigation and the active tab were checked through trusted HTTPS. [Receipt](docs/validation/windows-server-historic-search-2026-12-14.json). Existing passwords, settings and seven user accounts were preserved. Fresh setup offers a one-time initial password requiring replacement; no permanent fallback. Earlier Blacklisted-trigger and recovery evidence retain their original scopes.
+**Current functional validation:** revision `742b8106` passed **536 packaged Windows tests**. This source-only update adds independently hideable **Direction** and **View** columns to Live and Historic Search. Column visibility and persistence after refresh were checked through trusted HTTPS. Query filters, exports and the database schema are unchanged. [Receipt](docs/validation/windows-server-vehicle-observations-2026-12-14.json). Existing data, passwords, settings and seven user accounts were preserved. Fresh setup offers a one-time initial password requiring replacement; no permanent fallback. Earlier Blacklisted-trigger and recovery evidence retain their original scopes.
 
 **Meeting/approval:** [Pilot brief](docs/IT-PILOT-BRIEF.md) · [System architecture](docs/ARCHITECTURE.md). **Starting VM:** 4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data storage, SSD-backed, 1 Gbps LAN. [Sizing assumptions and measured ten-desk performance](docs/PERFORMANCE.md).
 
@@ -165,6 +165,8 @@ Open **Admin → Ignored registrations** to add an exact registration and reason
 3. Confirm **verified and saved**. Enabling after today's run time starts one catch-up backup; otherwise select **Back up now** for a test. Wait for an active job to finish. Keep a trusted copy of its SHA-256 separately. Protect backups: they include personal data, notification credentials and TLS private keys; PlateLog does not encrypt them.
 
 Use a separate protected volume or backup server. For UNC shares the runtime identity needs share/NTFS access; Local Service normally cannot authenticate remotely. CSV reports and quarterly archives are not complete recovery backups.
+
+On Windows, use a short destination path and verify one complete backup. **Test folder** checks access; a full backup also checks that its generated filenames fit the server's path limits.
 
 **Standalone Windows share:** IT first provisions a dedicated non-administrator storage account and a persistent, signed/encrypted SMB global mapping restricted to the runtime account, SYSTEM and Administrators. Add these two options to the registration command below, using the exact approved share root and the storage account's full SID:
 

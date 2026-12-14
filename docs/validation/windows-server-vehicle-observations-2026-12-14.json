@@ -1,0 +1,94 @@
+{
+  "result": "Passed within the stated scopes",
+  "date_sydney": "2026-12-14",
+  "application_commit": "742b8106ddfd472799965d06db4006ac8cf8da20",
+  "tested_zip_sha256": "ab40e642a4904ac971875cec5683b8961de86c8efad3b644f97a81ee38d6ce44",
+  "tested_zip_bytes": 18831473,
+  "manifest_entries": 221,
+  "features": {
+    "direction_view_columns": true
+  },
+  "validation_environment_note": "An earlier run of this same software ZIP failed its synthetic backup test when a nested temporary rename reached 261 characters on this guest with LongPathsEnabled=0. Dedicated diagnostics reproduced that exact failure and passed shorter cases. R2 uses shorter isolated stage/TEMP paths while retaining every backup check. No product backup code or OS policy changed; the original failed evidence is retained.",
+  "changes": [
+    "Add independently hideable Direction and View columns to Live and Historic Search",
+    "Show latest-known In/Out and Front/Rear observations, with Unknown for missing evidence",
+    "Keep existing query filters, routes, export contents and database schema unchanged"
+  ],
+  "native_windows_validation": {
+    "result": "Passed",
+    "environment": "Native Windows Server VM",
+    "python": "3.15.2",
+    "sqlite": "3.53.4",
+    "tests": 536,
+    "passed": 536,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 403.905,
+    "log_sha256": "423fdc2b740574834bad973ddb3c735eec7974a71509e48cda48156035894cb7",
+    "guest_default_routes": 0
+  },
+  "synthetic_browser_ui": {
+    "result": "Passed",
+    "method": "CUA normal browser controls",
+    "direction_view_columns": true,
+    "independent_toggles": true,
+    "persisted_after_reload": true,
+    "ajax_updates_preserve_visibility": true,
+    "ajax_scope": "Live replacement after typing a plate filter; no timed-poll claim",
+    "historic_search_columns": true,
+    "unknown_values": true,
+    "same_search_route": true,
+    "no_new_query_filter_controls": true,
+    "desktop_and_mobile_390_checked": true,
+    "relevant_console_errors_or_warnings": 0
+  },
+  "actual_updated_vm_browser": {
+    "checked": true,
+    "normal_system_trusted_ui_check_passed": true,
+    "direction_column_visible": true,
+    "view_column_visible": true,
+    "independent_toggles": true,
+    "persisted_after_reload": true,
+    "historic_search_columns": true,
+    "same_search_route": true,
+    "no_form_save": true,
+    "no_actual_export_actions": true,
+    "no_private_cell_values_read_or_saved": true,
+    "existing_administrator_credential_accepted": true,
+    "scope": "Owned browser session; column preference toggles and headers only. Private cell values were never read or saved. Unknown/AJAX replacement checks used synthetic data only."
+  },
+  "deployment": {
+    "result": "Passed",
+    "source_only": true,
+    "schema_changed": false,
+    "current_four_status_alarm_rule_check_unchanged": true,
+    "all_29_original_table_definitions_columns_indexes_foreign_keys_views_and_triggers_preserved": true,
+    "original_rows_rowids_and_ten_protected_configuration_tables_preserved": true,
+    "seven_user_accounts_and_existing_credentials_preserved": true,
+    "runtime_existing_venv_launcher_and_backup_storage_preserved": true,
+    "native_configuration_changed_only_matching_recovery_package": true,
+    "guest_default_routes": 0,
+    "camera_or_relay_commands": 0,
+    "email_actions": 0
+  },
+  "tester": {
+    "maintenance": "Previous sender normally closed; one guarded sender resumed",
+    "force_kill": false,
+    "duplicate_sender": false,
+    "left_running": true,
+    "six_unique_photographed_passages_and_advancing_intake_verified": true,
+    "cycle": [
+      "registered",
+      "offboarded",
+      "unregistered"
+    ],
+    "interval_seconds": 5,
+    "saved_rule_modes": [
+      "Log only"
+    ],
+    "scope": "Accelerated demo traffic; not a capacity or NTP benchmark"
+  },
+  "publication_and_handover": "Not established by this receipt; docs-only handover requires separate byte-identity verification",
+  "scope": "Independently hideable Direction and View display columns only, using existing packet evidence. No new direction/view query filters, Store query/export signatures, export contents, routes, schema, stored data, credentials, schedules or alarm behavior change. Synthetic AJAX replacement is not a timed-poll timing claim. No actual private cell inspection, export download, new sound/physical delivery/recovery/SOC 2/security/advisory/capacity/NTP acceptance is claimed. Earlier evidence retains its dated scope.",
+  "sensitive_data_boundary": "No credentials, cookies, private records, photos, process IDs, paths or recovery contents are published"
+}
