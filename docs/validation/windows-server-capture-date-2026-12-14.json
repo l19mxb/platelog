@@ -1,0 +1,67 @@
+{
+  "result": "Passed within the stated scopes",
+  "date_sydney": "2026-12-14",
+  "application_commit": "dac9db0f9a4e5c09245d07d757ca527f84d082a2",
+  "tested_zip_sha256": "ab27a3e968c8ae5490d8f76feee91e9dda8d1be1129b8e1d18d9b8c8abb8507f",
+  "tested_zip_bytes": 18812833,
+  "manifest_entries": 214,
+  "changes": [
+    "Use DD/MM/YYYY for Capture date in the main Live and Search table; remove its unused long-date import"
+  ],
+  "native_windows_validation": {
+    "result": "Passed",
+    "environment": "Native Windows Server VM",
+    "python": "3.15.2",
+    "sqlite": "3.53.4",
+    "tests": 509,
+    "passed": 509,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 382.089,
+    "log_sha256": "ac012364689c1693ae7d9f0aaad185dc03bb1eb6b36be791d4dc95c98a4fa150",
+    "guest_default_routes": 0
+  },
+  "synthetic_browser_ui": {
+    "result": "Passed",
+    "method": "CUA normal browser controls",
+    "main_live_and_search_capture_date": "DD/MM/YYYY",
+    "detail_history_header_long_dates_and_precise_machine_datetime_preserved": true,
+    "relevant_console_errors_or_warnings": 0
+  },
+  "actual_updated_vm_browser": {
+    "checked": true,
+    "normal_system_trusted_ui_check_passed": true,
+    "scope": "No fresh credential-acceptance or user-interaction scope is inferred from this optional check"
+  },
+  "deployment": {
+    "result": "Passed",
+    "source_only": true,
+    "schema_changed": false,
+    "original_rows_rowids_and_ten_protected_configuration_tables_preserved": true,
+    "runtime_existing_venv_launcher_and_backup_storage_preserved": true,
+    "native_configuration_changed_only_matching_recovery_package": true,
+    "guest_default_routes": 0,
+    "camera_or_relay_commands": 0,
+    "email_actions": 0
+  },
+  "tester": {
+    "maintenance": "Previous sender normally closed; one guarded sender resumed",
+    "force_kill": false,
+    "duplicate_sender": false,
+    "left_running": true,
+    "six_unique_photographed_passages_and_advancing_intake_verified": true,
+    "cycle": [
+      "registered",
+      "offboarded",
+      "unregistered"
+    ],
+    "interval_seconds": 5,
+    "saved_rule_modes": [
+      "Log only"
+    ],
+    "scope": "Accelerated demo traffic; not a capacity or NTP benchmark"
+  },
+  "publication_and_handover": "Not established by this receipt; docs-only handover requires separate byte-identity verification",
+  "scope": "Main-table Capture date presentation only. Other long-date UI, capture/receipt values, ISO machine attributes and report formats are unchanged. No new credential acceptance, export, sound, physical delivery, recovery, SOC 2/security assessment, advisory scan or capacity/NTP claim. Earlier evidence retains its dated scope.",
+  "sensitive_data_boundary": "No credentials, cookies, private records, photos, process IDs, paths or recovery contents are published"
+}
