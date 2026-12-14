@@ -365,6 +365,8 @@ main:has(#show-history:not(:checked)) [data-column="history"],
 main:has(#show-name:not(:checked)) [data-column="name"],
 main:has(#show-psf:not(:checked)) [data-column="psf"],
 main:has(#show-camera:not(:checked)) [data-column="camera"],
+main:has(#show-direction:not(:checked)) [data-column="direction"],
+main:has(#show-view:not(:checked)) [data-column="view"],
 main:has(#show-make:not(:checked)) [data-column="make"],
 main:has(#show-model:not(:checked)) [data-column="model"],
 main:has(#show-colour:not(:checked)) [data-column="colour"] { display: none; }
@@ -2878,7 +2880,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             <label>Site registration <select name="registration" title="Matches the current site registration list. Blacklisted shows vehicles on the enabled blacklist, including registered and offboarded vehicles.">{registration_options}</select></label>
             {time_controls}{live_actions}</form>'''
         toggles = "".join(f'<label><input type="checkbox" id="show-{key}" data-column-toggle="{key}" checked> {"PSF #" if key == "psf" else key.title()}</label>'
-                          for key in ("name", "psf", "history", "camera", *VEHICLE_COLUMNS))
+                          for key in ("name", "psf", "history", "camera", "direction", "view", *VEHICLE_COLUMNS))
         export_help = help_tip('export-limits', 'Excel export limits',
             'Exports matching live and archived passages using the applied search, including ignored reads. Maximum 10,000 passages for the whole export. Photo workbooks split at 5,000 images or 32 MiB of thumbnails; normally two workbooks for 10,000 photos. Multiple workbooks download in one ZIP. Missing photos keep their passage rows. A required unavailable archive stops the whole export.')
         export = f'''<details id="register-export" class="export-menu"><summary>Export Excel</summary>
@@ -3020,6 +3022,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             result.append(f'''<tr data-registered="{registered}" data-blacklisted="{blacklisted}" data-site-status="{row['site_status']}"><td>{photo}</td>
                 <td class="registration"><a href="{link}">{plate_text}</a>{blacklist_badge}{archive_badge}<span class="registration-status" title="Current site registration. At first receipt: {recorded}.">{registration}</span>{conflict_badge}</td>
                 {people_cells}{history_cell}<td data-column="camera">{camera_name}</td>
+                <td data-column="direction">{escape(row["direction"].title())}</td><td data-column="view">{escape(row["vehicle_view"].title())}</td>
                 <td>{date}</td><td><time datetime="{capture.isoformat(timespec='seconds')}" title="Device capture time · {capture.strftime('%Z %z')}">{time}</time></td>{cells}</tr>''')
         headings = "".join(f'<th scope="col" data-column="{key}">{key.title()}</th>' for key in VEHICLE_COLUMNS)
         capture_help = help_tip('capture-time', 'Capture time',
@@ -3032,7 +3035,10 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             <th scope="col" data-column="name" title="Current imported cardholder, or Shared vehicle for multiple linked records. Open vehicle details for all names; a plate read does not identify the driver.">Name</th>
             <th scope="col" data-column="psf" title="PSF # from the current import; leading zeros are preserved.">PSF #</th>
             <th scope="col" class="history-heading" data-column="history"><span class="history-label">Previous Site Unregistered<span class="history-window">passes · {history_days} days</span></span> {history_help}</th>
-            <th scope="col" data-column="camera">Camera</th><th scope="col" title="Earliest device capture date in this passage, in the configured display time zone.">Capture date</th>
+            <th scope="col" data-column="camera">Camera</th>
+            <th scope="col" data-column="direction" title="In or Out from the camera's latest known movement direction. A New packet remains Unknown until Update or Lost supplies a direction. Front or Rear is separate.">Direction</th>
+            <th scope="col" data-column="view" title="Front or Rear from the camera's latest known vehicle_info.view value. Missing or unsupported values are Unknown; view is not inferred from movement direction.">View</th>
+            <th scope="col" title="Earliest device capture date in this passage, in the configured display time zone.">Capture date</th>
             <th scope="col">Capture time {capture_help}</th>{headings}</tr></thead>
             <tbody>{"".join(result)}</tbody></table></div>{bottom}</div>'''
 

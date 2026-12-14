@@ -20,6 +20,7 @@ from .ignored import IgnoredChanged, MAX_ENTRIES as IGNORED_LIMIT, validate_entr
 from .email_alerts import DEFAULT_SMTP, DEFAULT_SUBJECT, parse_smtp_settings, smtp_ready
 from .diagnostics import record_event
 from .vehicle_import import PlateImport
+from .vehicle_observations import packet_view
 from .directory import (SCHEMA as DIRECTORY_SCHEMA, STATUS_LABELS, REGISTRATION_FILTER_LABELS,
                         REGISTRATION_FILTER_ERROR, RegistrationChanged,
                         changes as directory_changes, details as directory_details, status_sql)
@@ -1234,6 +1235,7 @@ class Store:
             (row["id"],),
         ).fetchall()
         direction = next((packet["direction"] for packet in packets if packet["direction"] != "unknown"), "unknown")
+        vehicle_view = next((view for packet in packets if (view := packet_view(packet["metadata"])) != "unknown"), "unknown")
         blacklist = db.execute("SELECT reason FROM blacklisted_plates WHERE plate_key=? AND enabled=1",
                                (plate_key(packets[0]["plate"]),)).fetchone()
         ignored = None if blacklist else db.execute(
@@ -1242,7 +1244,7 @@ class Store:
         return {"id": row["id"], "camera": row["camera"], "capture_ms": row["first_ms"],
                 "archived": archived is not None, "archive_quarter": archived["quarter"] if archived else None,
                 "server_received_ms": received,
-                "plate": packets[0]["plate"], "direction": direction,
+                "plate": packets[0]["plate"], "direction": direction, "vehicle_view": vehicle_view,
                 "blacklisted": blacklist is not None, "blacklist_reason": blacklist["reason"] if blacklist else "",
                 "ignored": ignored is not None, "ignored_reason": ignored["reason"] if ignored else "",
                 "registered_at_read": bool(row["registered_at_read"]) if row["registered_at_read"] is not None else None,

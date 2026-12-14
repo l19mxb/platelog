@@ -59,6 +59,8 @@ Recovery sets include the main database, quarterly archives, retained photos, pr
 
 On **Live → Monitor cameras**, select one camera, several cameras or **All cameras**. The visible **Monitoring:** label identifies the selected coverage. Rows, counters, the graph and browser sounds follow the selection, which is remembered by that browser. New cameras appear automatically; **All cameras** includes them automatically. Every camera continues recording, and saved alarm rules and scheduled jobs operate independently. [Operator guide](docs/CAMERA-MONITORING.md).
 
+Under **Columns** on Live and Historic Search, toggle **Direction** and **View** to show or hide those values; the browser remembers each choice. Direction is **In**, **Out** or **Unknown**, relative to the camera's configured direction. A first **New** read remains Unknown until an **Update** or **Lost** packet supplies direction. View is the separately reported **Front**, **Rear** or **Unknown**, using the latest known camera information. Missing or unsupported view values are Unknown, and view is not inferred from direction. Hiding columns changes presentation only.
+
 ## PowerShell GUI test sender
 
 Open **Admin → Axis cameras → Tester (built in) → Download Tester**. Extract the ZIP and double-click **Start-AxisSender.cmd**. The PlateLog server and Tester credentials are already configured. It requires **Windows PowerShell 5.1**, with **no Administrator access or Python installation**.
