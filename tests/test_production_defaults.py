@@ -90,7 +90,7 @@ class ProductionDefaultsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.register_access(), access)
         self.assertEqual(self.pairing.read_bytes(), self.pairing_bytes)
 
-    async def test_login_required_even_with_saved_public_access_but_admin_can_recover(self):
+    async def test_legacy_empty_revision_requires_login_until_an_admin_saves_a_choice(self):
         self.store.set_setting('register_access', json.dumps({'required': False, 'verifier': '', 'revision': ''}), 'Synthetic legacy setting')
         for path in ('/', '/search', '/register/status', '/register/results', '/register/export'):
             with self.subTest(path=path):
@@ -99,11 +99,24 @@ class ProductionDefaultsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await request(self.app, 'GET', '/', cookie=cookie))[0], 200)
         status, _, page = await request(self.app, 'GET', '/admin?section=access', cookie=cookie)
         self.assertEqual(status, 200)
-        self.assertIn(b'Sign-in is required for this deployment.', page)
+        self.assertIn(b'Require staff sign-in', page)
+        controls = re.findall(rb'<input\b[^>]*name="required"[^>]*>', page)
+        self.assertEqual(len(controls), 1)
+        self.assertIn(b'type="checkbox"', controls[0])
+        self.assertNotIn(b'disabled', controls[0])
         before = self.store.setting('register_access')
         status, _, _ = await request(self.app, 'POST', '/admin/register-access', cookie=cookie, fields={'csrf': csrf})
-        self.assertEqual(status, 400)
-        self.assertEqual(self.store.setting('register_access'), before)
+        self.assertEqual(status, 303)
+        self.assertNotEqual(self.store.setting('register_access'), before)
+        saved = self.store.register_access()
+        self.assertFalse(saved['required'])
+        self.assertRegex(saved['revision'], r'^[a-f0-9]{32}$')
+        # A production restart preserves an explicit saved public-access choice.
+        self.app = self.application()
+        for path in ('/', '/search', '/register/status', '/register/results'):
+            with self.subTest(path=path):
+                self.assertEqual((await request(self.app, 'GET', path))[0], 200)
+        self.assertEqual(self.store.register_access(), saved)
         self.assertEqual((await request(self.app, 'POST', '/login', scheme='http',
             fields={'username': 'admin', 'password': ADMIN}))[0], 403)
 

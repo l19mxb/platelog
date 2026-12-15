@@ -51,7 +51,7 @@ def _activity_rows(activity: list[dict], zone) -> str:
     for event in activity[:100]:
         try:
             stamp = datetime.fromtimestamp(int(event["at_ms"]) / 1000, zone)
-            at = f'<time datetime="{escape(stamp.isoformat(timespec="seconds"))}" title="{escape(stamp.strftime("%Z %z"))}">{format_datetime(stamp)}</time>'
+            at = f'<time datetime="{escape(stamp.isoformat(timespec="seconds"))}">{format_datetime(stamp)}</time>'
         except (KeyError, TypeError, ValueError, OverflowError, OSError):
             at = escape(str(event.get("time", "—")))
         username = event.get("account_name", event.get("username", "Unknown account"))
@@ -65,7 +65,7 @@ def _activity_rows(activity: list[dict], zone) -> str:
 
 
 def panel(csrf: str, accounts: list[dict], activity: list[dict], *, selected: dict | None = None,
-          draft: dict | None = None, zone=timezone.utc) -> str:
+          draft: dict | None = None, zone=timezone.utc, activity_controls: str = "", activity_pagination: str = "") -> str:
     """Render operator-only management forms; never echo supplied credential fields."""
     rows = []
     for account in accounts:
@@ -123,11 +123,12 @@ def panel(csrf: str, accounts: list[dict], activity: list[dict], *, selected: di
     audit_help = help_tip("post-account-activity", "Account activity",
         "Records the named user account used, the time, client IP address and outcome. A shared account does not identify the individual operator's Windows account.")
     audit_rows = _activity_rows(activity, zone)
-    audit = (f'''<section><h3>Recent account activity {audit_help}</h3><p class="muted">Latest {min(len(activity), 100):,} entries · {escape(str(zone))}</p>
+    count_note = '' if activity_pagination else f'<p class="muted">Latest {min(len(activity), 100):,} entries</p>'
+    audit = (f'''<section><h3>Recent account activity {audit_help}</h3>{activity_controls}{count_note}
         <div class="scroll post-account-activity"><table aria-label="Recent account activity"><thead><tr>
         <th scope="col">Time</th><th scope="col">Username</th><th scope="col">Action</th><th scope="col">Outcome</th><th scope="col">Client IP</th></tr></thead>
-        <tbody>{audit_rows}</tbody></table></div></section>''' if audit_rows else
-        f'<section><h3>Recent account activity {audit_help}</h3><p class="muted">No account activity recorded yet.</p></section>')
+        <tbody>{audit_rows}</tbody></table></div>{activity_pagination}</section>''' if audit_rows else
+        f'<section><h3>Recent account activity {audit_help}</h3>{activity_controls}<p class="muted">No account activity recorded yet.</p>{activity_pagination}</section>')
     return introduction + editor + audit
 
 

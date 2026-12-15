@@ -2,7 +2,7 @@
 
 PlateLog is a local register of vehicle passages reported by Axis License Plate Verifier cameras. It uses one FastAPI process, server-rendered HTML, SQLite in WAL mode, and JPEG files on persistent storage.
 
-The [Windows Server deployment](README.md#windows-server-deployment) serves staff HTTPS on TCP `443` by default and can enable HTTPS camera intake on TCP `8766`. Operators use configured User accounts; a separate administrator credential controls Admin. Production staff sign-in is required. PlateLog includes Excel exports, nightly CSV, a 24-hour activity chart, and timed HTTPS VAPIX rules. The [IT command sheet](IT-COMMANDS.md) covers deployment.
+The [Windows Server deployment](README.md#windows-server-deployment) serves staff HTTPS on TCP `443` by default and can enable HTTPS camera intake on TCP `8766`. Operators use configured User accounts; a separate administrator credential controls Admin. Fresh production deployments require staff sign-in; an explicit saved Admin choice can make it optional. PlateLog includes Excel exports, nightly CSV, a 24-hour activity chart, per-camera REGSTAT kiosks, and timed HTTPS VAPIX rules. The [IT command sheet](IT-COMMANDS.md) covers deployment.
 
 For the implemented native deployment, see the [system architecture diagram and connection table](docs/ARCHITECTURE.md).
 
@@ -29,6 +29,18 @@ Search has an open **Timed search** panel with its **Search** button and **Reset
 Time-field edits stay pending until **Search** is selected; the applied period remains identified separately. Vehicle Registration, Camera and Site registration filter immediately within that applied window. Search results do not poll or advance with the clock. Relative searches resolve from the server clock and carry an `as_of` millisecond anchor across every results page and Excel export. Selecting **Search** again resolves a fresh window; Reset restores Last 10 minutes and clears the other filters. This freezes time bounds, not database contents: OCR corrections, directory changes and retention can still affect results.
 
 Custom date/time fields suggest the site's date at **00:00** on first selection. Edited times and intentionally blank, open-ended bounds are preserved. Custom includes the full selected To minute, not the whole day, and rejects nonexistent local times. Existing absolute or relative search URLs on `/` redirect to Search with their filters retained. Live has no timed filter; its activity chart retains its own rolling 24-hour window.
+
+Manual asynchronous searches show a spinner and mark the results busy until the current request finishes. A superseded request cannot clear a newer request's progress or replace its results. Failures and sign-in expiry clear the busy state; ordinary background Live refresh does not show the spinner.
+
+**System → Time zone** is a grouped IANA dropdown retaining valid saved aliases. Runtime fixed offsets require an explicit IANA choice before saving. The display zone controls rendering and daily schedules, not the Windows or camera clock. Admin search indexes public setting labels and aliases, including Site Unregistered history, without indexing configured values.
+
+## Implemented REGSTAT kiosk display
+
+Each configured camera can opt into a dedicated `/REGSTAT/<camera-id>` page and scoped `/api/regstat/<camera-id>` polling endpoint. It starts disabled and has separate sign-in, red-flash, sound and display-period settings in **Axis cameras**. The default display period is 30 seconds. A separate form and configuration revision protect saves; disabling/removing a camera makes its display unavailable. Removing a camera clears its kiosk opt-in so reusing an ID does not silently expose a new screen.
+
+The page shows modest Name/PSF above a large registration square and written status: green Site Registered; red Site Unregistered, Blacklisted or Offboarded User. Current directory/shared-vehicle and Ignore/blacklist precedence follow Plate log. Polls are serialized and read only the live camera's latest eligible passage, without opening archives. Updates for the same passage do not replay its sound.
+
+REGSTAT sign-in defaults off when an Admin enables it. Public kiosk access exposes that camera's latest registration and identity fields independently of main Plate log sign-in. A protected screen always requires a valid user/Admin session, even when main access is optional; the response rechecks configuration and session validity after reading. Responses are no-store. The display clears expired reads and connection failures to neutral, using server receipt age rather than an unsynchronised device timestamp. Flash respects reduced motion; browser policy may require a gesture to enable sound. IT supplies the kiosk browser and network scope. [Operator/configuration guide](docs/REGSTAT.md).
 
 ## Implemented Excel exports
 
@@ -108,6 +120,10 @@ Axis sends `new` at first recognition, `update` when a reading changes and `lost
 
 The **Operator** role can view/search vehicle data and export Excel. **Admin** manages accounts, cameras, directory imports, rules, maintenance, recovery and diagnostics. Production startup requires a configured strong Admin credential; there is no default password. Operator accounts can identify a post or an individual, but a shared account does not establish the human operator's identity.
 
+Main staff sign-in starts required and can be toggled in Admin with named accounts present. A saved choice survives restart without changing account verifiers or revisions. Public access opens the log, searches, details, photos and exports to the listener's network audience; Admin remains authenticated and CSRF-protected. Requiring sign-in again retains the enabled-account guard; disabled or revoked user sessions do not regain authority. Each REGSTAT screen enforces its own policy.
+
+Admin, user-account and delivery activity offer the latest 100 matching entries, 25 per page, with relative-time search. CSV export can include older retained matches, capped at 10,000 entries with an explicit limit error. Display times use the configured zone without a repeated time-zone label. Delivery browsing/export uses the live delivery log and hides routine nonmatches before pagination; matches, attempts and faults remain. Stored decisions, delivery execution and existing log retention are unchanged. [Activity guide](docs/ADMIN-ACTIVITY.md).
+
 Administrator, Operator and camera POST passwords use salted **scrypt** verifiers. Signed, expiring Secure/HttpOnly cookies authenticate browser sessions over HTTPS; revision checks revoke sessions after password/account changes. Browser writes require Admin authority and CSRF verification. Camera HTTPS uses separate per-source Basic credentials and rejects anonymous modes. Commissioning intake has a separate disabled-by-default Admin gate, rechecked atomically before storing a Tester event or claiming an action.
 
 VAPIX destination passwords entered in Admin are Windows DPAPI machine-scope ciphertext in the restricted database, with a separate opaque reference for each replacement. Blank edits preserve the saved credential. Legacy VAPIX environment references and SMTP environment credentials remain supported. The full recovery backup resolves referenced credentials from the same SQLite snapshot into its sensitive recovery-secret component; database ciphertext alone is not portable to another Windows host.
@@ -157,7 +173,7 @@ Detailed operational logs rotate across four 2 MiB files and expire after 30 day
 ### Acceptance checks
 
 1. **Ingest and replay.** Verify a synthetic JSON payload with a JPEG and a metadata-only payload. Confirm that replay keeps one packet, two cameras can use the same runtime ID, a correction keeps the original evidence, and delayed data cannot rewrite newer state. Verify disk-write failure and recovery.
-2. **Register and accounts.** Verify search, filters, the 24-hour activity chart, auto-refresh and photo access. Confirm the register and downloads require staff or Admin sign-in under the mandatory production sign-in policy. Verify the Admin routes require the Admin credential.
+2. **Register and accounts.** Verify search, filters, the 24-hour activity chart, auto-refresh and photo access. Confirm fresh defaults require sign-in; an explicit Admin toggle with existing users preserves their credentials and survives restart. Check the approved anonymous/authenticated boundaries, private/public REGSTAT screens and revoked sessions independently. Admin routes must retain Admin authority and CSRF checks.
 3. **Export and housekeeping.** Verify filtered Excel exports with and without photos and a scheduled daily CSV. Exercise retention and restore both the database and photos in a disposable instance.
 4. **Camera commissioning.** Record the Axis model, License Plate Verifier version, enabled push options and a sanitised sample request. Verify the built-in Test first, then a controlled real pass with image, direction, timestamps and replay. Expand to other cameras only after the first one passes.
 

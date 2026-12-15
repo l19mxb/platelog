@@ -17,7 +17,9 @@ Verify the ZIP against its independently supplied SHA-256. Extract **PlateLog-Wi
     -PythonInstallerPath 'C:\Staging\python-3.15.3-amd64.exe'
 ```
 
-Setup requires a new Admin passphrase of **14+ characters**. There is no default Admin password. Staff sign-in is required; Admin creates the operator accounts after startup. Existing data and configured installations are never overwritten.
+Setup requires a new Admin passphrase of **14+ characters**. There is no default Admin password. Staff sign-in starts required; Admin creates the operator accounts after startup and can explicitly change main access under **Access & security**, preserving those accounts. Optional access opens the log, searches, photos and exports to the listener's network audience; Admin remains authenticated. Existing data and configured installations are never overwritten.
+
+Per-camera [REGSTAT kiosks](../../docs/REGSTAT.md) start disabled and have an independent sign-in option. Configure them in **Axis cameras** and open the displayed link in IT's approved kiosk browser.
 
 Choose an **IT-managed certificate** (preferred), supplying its PEM chain and matching key. The DNS name must be in SAN. A **PlateLog-generated certificate** is available as a fallback; its default lifetime is 365 days, selectable from 1–730 days. [Certificate setup and renewal](../../docs/CERTIFICATES.md).
 

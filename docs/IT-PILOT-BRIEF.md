@@ -2,6 +2,8 @@
 
 **Historical proposal and evidence.** This document describes the earlier evaluation build. Use the [current deployment overview](DEPLOYMENT.md), [production readiness review](PRODUCTION-READINESS.md) and [IT commands](../IT-COMMANDS.md) for the supported release. Original dated results below remain unchanged.
 
+**16 December interface update:** fresh staff sign-in remains required, with an explicit Admin option to make it optional while retaining User accounts. REGSTAT is a separate per-camera opt-in kiosk display with its own access choice. Admin remains authenticated. Use the [REGSTAT guide](REGSTAT.md) and [activity guide](ADMIN-ACTIVITY.md); these additions are not a new SOC 2 assessment or physical-device acceptance.
+
 [System architecture diagram](ARCHITECTURE.md) · [IT commands](../IT-COMMANDS.md)
 
 **Proposal updated 15 December 2026:** a time-limited evaluation with one Axis camera and up to ten staff browsers; superseded by the deployment overview above.
@@ -44,7 +46,7 @@ Click a registration or photo to see **Vehicle history**: the latest 100 matchin
 
 **Admin → Ignored registrations** hides exact normalised matches across all cameras and suppresses ordinary alerts; blacklist entries take priority. Evidence remains under normal retention, Last read received still advances, and CSV imports do not change the list. Manual Excel always includes matching ignored reads; the daily CSV option is independently off by default; exported rows carry the ignored flag and reason. Reports include **Direction** and **View**, and distinguish earliest **Device capture time** from the first inserted packet's **Server received time**, to seconds with UTC offsets. Synchronise cameras and server to the approved NTP source.
 
-**Daily reports:** schedule a CSV of the previous local day under **Admin → Daily reports**. For a network folder, IT configures access under the actual runtime identity; select **Test folder** before saving. [Report/share setup](../IT-COMMANDS.md#schedule-daily-csv-reports).
+**Scheduled day report:** schedule a CSV of the previous local day under **Admin → Scheduled day report**. For a network folder, IT configures access under the actual runtime identity; select **Test folder** before saving. CSV headers and filenames retain their existing contract. [Report/share setup](../IT-COMMANDS.md#schedule-daily-csv-reports).
 
 **Searchable archives:** Admin controls the daily run time, live-data age and local archive folder. The 90-day live window is independent of the daily schedule and quarterly file grouping. Older-date searches, vehicle history and exports include matching archive records automatically. Agree archive disposal with IT. [Configuration and recovery](ARCHIVING.md).
 

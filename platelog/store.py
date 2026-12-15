@@ -100,6 +100,7 @@ CREATE TABLE IF NOT EXISTS packets (
 );
 CREATE INDEX IF NOT EXISTS packet_passage ON packets(passage_id, capture_ms DESC, counter DESC);
 CREATE INDEX IF NOT EXISTS packet_plate ON packets(plate_key);
+CREATE INDEX IF NOT EXISTS regstat_camera_receipt ON packets(camera, received_ms DESC, id DESC);
 CREATE TABLE IF NOT EXISTS images (
     id TEXT PRIMARY KEY,
     packet_id TEXT NOT NULL REFERENCES packets(id),
@@ -429,7 +430,8 @@ class Store:
                 raise ValueError("Enable a user account before requiring sign-in.")
             if required and not named and not verifier:
                 raise ValueError("Set a staff password before requiring sign-in.")
-            if saved and (required, verifier) == (current["required"], current["verifier"]) and "staff_admin" not in current:
+            if (saved and current.get("revision") and (required, verifier) == (current["required"], current["verifier"])
+                    and "staff_admin" not in current):
                 return
             value = json.dumps({"required": required, "verifier": verifier, "revision": uuid4().hex})
             db.execute("INSERT INTO settings VALUES ('register_access', ?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
@@ -521,6 +523,8 @@ class Store:
             pending = db.execute(f"""UPDATE alarm_runs SET result='held',result_ms=?,detail='Source camera removed.'
                                      WHERE result='pending' AND {source}""", (now_ms, camera_id, camera_id))
             db.execute("DELETE FROM camera_settings WHERE id=?", (camera_id,))
+            # Re-adding a camera must not inherit a previously public kiosk URL.
+            db.execute("DELETE FROM settings WHERE name=?", ("regstat:" + camera_id,))
             # Reject authenticated requests still reading their bodies. A later
             # configuration of this ID receives a different revision.
             db.execute("INSERT INTO settings VALUES (?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",

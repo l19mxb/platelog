@@ -30,7 +30,8 @@ from PIL import Image
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .admin_ui import CSS as ADMIN_CSS, JS as ADMIN_JS, SECTIONS, admin_shell, field, help_tip
+from .admin_ui import CSS as ADMIN_CSS, JS as ADMIN_JS, SECTIONS, UNREGISTERED_HISTORY_HELP, admin_shell, field, help_tip
+from .timezone_ui import TIMEZONE_HELP, timezone_select
 from .alarm_admin import alarm_activity, alarm_table, smtp_form
 from .alarms import SECRET_PREFIX, parse_rule, run_due_alarms
 from .archives import (ArchiveUnavailable, archive_due, archive_schedule, archive_status,
@@ -70,6 +71,7 @@ from .export_bundle import build_export, ExportLimitError
 from .vehicle_history_ui import CSS as VEHICLE_HISTORY_CSS, render_history
 from . import post_accounts
 from .post_accounts_ui import CSS as POST_ACCOUNTS_CSS, panel as post_accounts_panel
+from . import admin_activity, regstat
 
 CSS = """
 :root { font: 16px/1.5 system-ui, sans-serif; color: #172638; background: #f4f7fa; }
@@ -235,6 +237,11 @@ input[type="datetime-local"] { font-size: .9rem; }
 .export-progress { margin: 8px 0 16px; }
 .export-progress progress { display: block; width: min(100%, 32rem); margin-top: 6px; }
 .export-progress [hidden] { display: none; }
+.search-progress { display:flex; align-items:center; gap:8px; margin:8px 0; color:#194b79; font-weight:600; }
+.search-progress[hidden] { display:none; }
+.search-spinner { width:1em; height:1em; border:3px solid #c9d8e5; border-top-color:#194b79; border-radius:50%; animation:search-spin .8s linear infinite; }
+@keyframes search-spin { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce) { .search-spinner { animation:none; } }
 .plate-log-page main { padding-top: 16px; }
 .plate-log-page header { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; gap: 12px 24px; align-items: center; margin-bottom: 12px; }
 .plate-log-page .header-top { display: contents; }
@@ -480,6 +487,7 @@ if (form) {
     const stats = document.querySelector('#register-stats-content');
     const activity = document.querySelector('#register-activity');
     const status = document.querySelector('#search-status');
+    const searchProgress = document.querySelector('#search-progress');
     let pending;
     let statsPending;
     let rendered = results.innerHTML;
@@ -568,6 +576,8 @@ if (form) {
             filtersApplied = false;
             status.textContent = '';
         }
+        if (searchProgress) searchProgress.hidden = automatic;
+        results.setAttribute('aria-busy', 'true');
         try {
             const response = await fetch(`/register/results${query}`, { signal: request.signal });
             if (response.status === 401 && request === pending) {
@@ -617,7 +627,11 @@ if (form) {
                 monitor?.failed(requestedCamera);
             }
         } finally {
-            if (request === pending) pending = undefined;
+            if (request === pending) {
+                pending = undefined;
+                results.setAttribute('aria-busy', 'false');
+                if (searchProgress) searchProgress.hidden = true;
+            }
         }
     }
 
@@ -1218,12 +1232,17 @@ class CameraFormError:
 
 
 def camera_table(rows: list[Row], selected: str | None, csrf: str = "", *, tester_available: bool = False,
-                 production: bool = False) -> str:
+                 production: bool = False, kiosk_settings: dict | None = None) -> str:
     if not rows:
         return '<p class="muted">No cameras have been added.</p>'
     entries = []
     for row in rows:
         camera_id = escape(row["id"])
+        kiosk = (kiosk_settings or {}).get(row["id"], {})
+        kiosk_setup = '/admin?' + urlencode({'section': 'axis-cameras', 'camera': row['id']}) + '#regstat-settings'
+        kiosk_link = (f'<a href="{regstat.screen_url(row["id"])}" target="_blank" rel="noopener">Open screen</a>'
+                      if kiosk.get("enabled") and row["mode"] != "disabled" else '<span class="muted">Off</span>')
+        kiosk_cell = f'<td>{kiosk_link} · <a href="{escape(kiosk_setup)}" aria-label="REGSTAT settings for {camera_id}">Set up</a></td>'
         if row["id"] == TESTER_CAMERA:
             enabled = row["mode"] != "disabled"
             action = (f'<form method="post" action="/admin/tester/download"><input type="hidden" name="csrf" value="{escape(csrf)}">'
@@ -1237,7 +1256,7 @@ def camera_table(rows: list[Row], selected: str | None, csrf: str = "", *, teste
                        f'<label><input type="checkbox" name="enabled" value="yes" {"checked" if enabled else ""}>Enable commissioning Tester</label> {tip}'
                        '<button class="secondary" type="submit">Save Tester setting</button></form>')
             entries.append(f'''<tr><th scope="row">{TESTER_NAME}</th><td><code>/api/axis/{TESTER_CAMERA}/events</code></td>
-                <td>{'Enabled' if enabled else 'Disabled'} · commissioning only</td><td>Paired automatically</td><td>{control}{action}</td></tr>''')
+                <td>{'Enabled' if enabled else 'Disabled'} · commissioning only</td><td>Paired automatically</td>{kiosk_cell}<td>{control}{action}</td></tr>''')
             continue
         camera_url = urlencode({"section": "axis-cameras", "camera": row["id"]})
         mode = row["mode"]
@@ -1246,12 +1265,12 @@ def camera_table(rows: list[Row], selected: str | None, csrf: str = "", *, teste
         authentication = "No credentials · not permitted" if production and mode == "none" else CAMERA_AUTH_LABELS[mode]
         entries.append(f'''<tr{active}><th scope="row">{camera_id}</th>
             <td><code>/api/axis/{camera_id}/events</code></td><td>{authentication}</td>
-            <td>{username}</td><td><a href="/admin?{camera_url}#camera-editor" aria-label="Edit {camera_id}">Edit</a>
+            <td>{username}</td>{kiosk_cell}<td><a href="/admin?{camera_url}#camera-editor" aria-label="Edit {camera_id}">Edit</a>
             <a class="camera-remove" href="/admin/cameras/remove?{urlencode({'camera': row['id']})}" aria-label="Remove {camera_id}">Remove</a></td></tr>''')
     return f'''<p class="camera-scroll-hint muted">Scroll sideways to see all columns.</p>
         <div class="scroll camera-table" role="region" aria-label="Saved Axis cameras" tabindex="0">
         <table aria-label="Axis cameras"><thead><tr><th scope="col">Camera</th><th scope="col">POST path</th>
-        <th scope="col">Authentication</th><th scope="col">Username</th><th scope="col">Actions</th></tr></thead>
+        <th scope="col">Authentication</th><th scope="col">Username</th><th scope="col">REGSTAT</th><th scope="col">Actions</th></tr></thead>
         <tbody>{"".join(entries)}</tbody></table></div>'''
 
 
@@ -1315,7 +1334,7 @@ def csv_schedule_form(store: Store, csrf: str, zone: str, *, draft: dict | None 
                      f"The daily export runs in {zone} time and covers the previous local calendar day.")
     folder = field("csv-folder", "Destination folder", f'<input name="folder" value="{escape(schedule["folder"])}" maxlength="1024" spellcheck="false">',
                    "Use a full server path or Windows UNC share. The PlateLog service account needs write access. Test folder writes, reads and removes a temporary file without changing the schedule.", wide=True)
-    return f'''<section id="csv-reports"><h3>Daily CSV report</h3>
+    return f'''<section id="csv-reports"><h3>Scheduled day report</h3>
         <p>Exports the previous calendar day in {escape(zone)}, with a header row and one row per passage.</p>
         <form class="form-grid" method="post" action="/admin/csv-schedule"><input type="hidden" name="csrf" value="{csrf}">
         <label class="enable field-wide"><input type="checkbox" name="enabled" value="yes" {'checked' if schedule['enabled'] else ''}> Enable daily CSV export</label>
@@ -1512,7 +1531,8 @@ def register_destination(value: str) -> str:
         return "/"
     if url.netloc or url.scheme or url.fragment or value.startswith("//"):
         return "/"
-    if url.path in {"/", "/search"} or re.fullmatch(r"/passages/[a-f0-9]{32}", url.path):
+    if (url.path in {"/", "/search"} or re.fullmatch(r"/passages/[a-f0-9]{32}", url.path)
+            or re.fullmatch(r"/REGSTAT/[a-z0-9][a-z0-9_-]{0,63}", url.path)):
         return value
     return "/"
 
@@ -1614,7 +1634,9 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
 
     def register_access() -> dict:
         config = store.register_access()
-        if production or pilot_camera_transport is not None and not config["revision"]:
+        # Fresh deployments require sign-in; a saved Admin choice remains
+        # effective even in production and after named accounts are created.
+        if not config["revision"] and (production or pilot_camera_transport is not None):
             config["required"] = True
         return config
 
@@ -1664,14 +1686,16 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             return state[1]
         return None
 
-    def require_register(request: Request) -> None:
+    def authorize_register(request: Request, *, force_login: bool = False) -> None:
         request.state.staff_account = {}
         if persistent and initial_admin_session(request):
-            if request.url.path in {"/", "/search"} or request.url.path.startswith("/passages/"):
+            if request.url.path in {"/", "/search"} or request.url.path.startswith(("/passages/", "/REGSTAT/")):
                 raise HTTPException(303, headers={"Location": "/admin"})
             raise HTTPException(401, "Set a new administrator password before viewing the plate log.")
         request.state.admin_authenticated = bool(admin_csrf(request)) if persistent else False
         if not persistent:
+            if force_login:
+                raise HTTPException(503, "Sign-in is not configured for this server.")
             request.state.auth_owner = ("preview",)
             request.state.authentication_valid = lambda: True
             return
@@ -1686,16 +1710,19 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             request.state.auth_owner = ("operator", account["id"], session_key(request, STAFF_COOKIE))
             request.state.authentication_valid = lambda: bool(staff_csrf(request, register_access()))
             return
-        if not config["required"]:
+        if not config["required"] and not force_login:
             request.state.auth_owner = ("public", request.client.host if request.client else "")
             request.state.authentication_valid = lambda: not register_access()["required"]
             return
-        if request.url.path in {"/", "/search"} or request.url.path.startswith("/passages/"):
+        if request.url.path in {"/", "/search"} or request.url.path.startswith(("/passages/", "/REGSTAT/")):
             destination = request.url.path
             if request.url.query:
                 destination += "?" + request.url.query
             raise HTTPException(303, headers={"Location": "/login?" + urlencode({"next": register_destination(destination)})})
         raise HTTPException(401, "Sign in to view the plate log.")
+
+    def require_register(request: Request) -> None:
+        authorize_register(request)
 
     def sign_in(request: Request, destination: str, cookie: str, active: dict, revision: str,
                 account: dict | None = None) -> RedirectResponse:
@@ -1742,11 +1769,14 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
     @app.get("/login")
     def register_login(request: Request, next: str = "/"):
         destination = register_destination(next)
+        kiosk = (regstat.available_settings(store, urlsplit(destination).path.removeprefix("/REGSTAT/"))
+                 if destination.startswith("/REGSTAT/") else None)
+        kiosk_login = bool(kiosk and kiosk["require_login"])
         config = register_access() if persistent else None
         if initial_admin_session(request):
             return RedirectResponse("/admin", status_code=303)
         if (not config or admin_csrf(request) or staff_csrf(request, config)
-                or (not config["required"] and not post_accounts.account_count(store) and not store.setting("admin_password"))):
+                or (not kiosk_login and not config["required"] and not post_accounts.account_count(store) and not store.setting("admin_password"))):
             return RedirectResponse(destination, status_code=303)
         if not transport_ok(request):
             return HTMLResponse(signin_page("Staff sign-in", "<p>This server requires HTTPS for staff sign-in.</p>"), status_code=403)
@@ -1758,7 +1788,9 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         destination = register_destination(fields.get("next", ""))
         config = register_access() if persistent else None
         named = bool(post_accounts.account_count(store)) if config else False
-        if not config or (not config["required"] and not named and not store.setting("admin_password")):
+        kiosk = (regstat.available_settings(store, urlsplit(destination).path.removeprefix("/REGSTAT/"))
+                 if destination.startswith("/REGSTAT/") else None)
+        if not config or (not (kiosk and kiosk["require_login"]) and not config["required"] and not named and not store.setting("admin_password")):
             return RedirectResponse(destination, status_code=303)
         if not transport_ok(request):
             raise HTTPException(403, "Staff sign-in requires HTTPS.")
@@ -1854,7 +1886,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                   ignored_selection: str = "", ignored_draft: dict | None = None, ignored_remove: bool = False,
                   archive_draft: dict | None = None, archive_folder_result: str = "",
                   backup_draft: dict | None = None, backup_folder_result: str = "",
-                  account_selection: str = "", account_draft: dict | None = None) -> HTMLResponse:
+                  account_selection: str = "", account_draft: dict | None = None,
+                  activity_query: dict | None = None) -> HTMLResponse:
         if backup_draft is not None or backup_folder_result:
             section = "backups"
         elif archive_draft is not None or archive_folder_result:
@@ -1867,19 +1900,31 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             section = "axis-cameras"
         section = section if section in SECTIONS and section != "alarms" else "axis-cameras"
         zone = store.setting("display_timezone") or str(display_zone)
+        try:
+            activity_zone = ZoneInfo(zone)
+        except (ValueError, ZoneInfoNotFoundError):
+            activity_zone = display_zone
+        activity_data = None
+        if section in {"post-accounts", "system"}:
+            kind = "accounts" if section == "post-accounts" else "admin"
+            try:
+                window = admin_activity.resolve_activity_window(activity_query or {}, activity_zone)
+                activity_data = admin_activity.activity_page(store, kind,
+                    admin_activity.activity_page_number(activity_query or {}), window)
+            except (ValueError, HTTPException) as exc:
+                message, status = str(exc.detail if isinstance(exc, HTTPException) else exc), 400
+                activity_data = admin_activity.ActivityPage(kind, [], 0, 1)
         content, actions = "", ""
         if section == "post-accounts":
             accounts = post_accounts.list_accounts(store)
             selected = next((account for account in accounts if account["id"] == account_selection), None)
             if account_selection and selected is None:
                 message, status = "This user account no longer exists. Review the current list.", 404
-            activity, _, _ = post_accounts.activity_page(store, size=50)
-            try:
-                account_zone = ZoneInfo(zone)
-            except (ValueError, ZoneInfoNotFoundError):
-                account_zone = display_zone
-            content = post_accounts_panel(csrf, accounts, activity, selected=selected,
-                                          draft=account_draft, zone=account_zone)
+            activity_url = "/admin?section=post-accounts"
+            content = post_accounts_panel(csrf, accounts, activity_data.rows, selected=selected,
+                draft=account_draft, zone=activity_zone,
+                activity_controls=admin_activity.activity_controls(activity_data, activity_url, query=activity_query),
+                activity_pagination=admin_activity.activity_pagination(activity_data, activity_url, query=activity_query))
         elif section == "blacklisted-vehicles":
             entries = store.blacklist_entries()
             selected = next((entry for entry in entries if entry["id"] == blacklist_selection), None)
@@ -1902,6 +1947,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             editor = ""
             if selected is not None:
                 editor = camera_form(csrf, selected["id"], selected["mode"], selected["username"], error=camera_error, production=production)
+                editor += regstat.admin_controls(selected["id"], csrf, regstat.load_settings(store, selected["id"]),
+                    source_revision=(store.setting("camera_revision:" + selected["id"]) or "") if selected["id"] != TESTER_CAMERA else "")
             elif camera_selection == "" or camera_error:
                 editor = camera_form(csrf, error=camera_error, production=production)
             message = f"Saved camera {camera_saved}." if camera_saved else message
@@ -1913,7 +1960,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             hint = help_tip("camera-post-path", "Camera POST path", "Combine the server address and camera listener port with the POST path in this table. Configure HTTP POST in AXIS License Plate Verifier. The source camera uses the authentication shown in its row.")
             tester_available = camera_online and pilot_camera_transport == "https"
             production_note = '<p class="form-note">Camera authentication is required. Configure HTTP Basic over HTTPS, or disable the source.</p>' if production else ''
-            content = f'<p>{listener} {hint}</p>{production_note}{camera_table(rows, camera_selection, csrf, tester_available=tester_available, production=production)}{editor}'
+            kiosk_settings = {row["id"]: regstat.load_settings(store, row["id"]) for row in rows}
+            content = f'<p>{listener} {hint}</p>{production_note}{camera_table(rows, camera_selection, csrf, tester_available=tester_available, production=production, kiosk_settings=kiosk_settings)}{editor}'
             actions = '<a class="camera-add" href="/admin?section=axis-cameras&amp;camera=#camera-editor">Add camera</a>'
         elif section == "registered-vehicles":
             refresh = registered_refresh_form(store, csrf, zone, draft=refresh_draft, notice=refresh_notice)
@@ -1929,10 +1977,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                     'The legacy Staff login is available until the first user account is created.')
             staff = ('' if named else field("staff-password", "New staff password", '<input type="password" name="password" minlength="14" autocomplete="new-password">',
                           "Legacy access uses the username Staff. Creating the first user account retires this shared login and its sessions. Leave blank to keep the saved password."))
-            required_control = ('<input type="hidden" name="required" value="yes"><input type="checkbox" checked disabled>' if production else
-                                f'<input type="checkbox" name="required" value="yes" {"checked" if access["required"] else ""}>')
-            if production:
-                note = "Sign-in is required for this deployment. " + note
+            required_control = f'<input type="checkbox" name="required" value="yes" {"checked" if access["required"] else ""}>'
+            note += " Turning off staff sign-in allows anyone who can reach PlateLog to view the log and use search and exports. User accounts are kept for when sign-in is enabled again. Admin always requires its own sign-in."
             content = f'''<section id="register-access"><h3>Plate log access</h3><form class="form-grid" method="post" action="/admin/register-access">
                 <input type="hidden" name="csrf" value="{csrf}">
                 <label class="enable field-wide">{required_control}
@@ -1984,11 +2030,10 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                 <pre><code>python -I -B app/platelog/diagnostics.py --data-dir "C:\\ProgramData\\PlateLog\\data" --days 1 --output "C:\\Staging\\platelog-support.zip"</code></pre>
                 <p class="muted">Use the active data folder and an unused output filename. The exporter also works if the main database is missing or unreadable.</p></section>'''
         elif section == "system":
-            timezone_field = field("timezone", "Time zone", f'<input name="timezone" maxlength="128" value="{escape(zone)}" required>',
-                                   "Use an IANA time zone, such as Australia/Sydney. This controls displayed times and daily schedules. It does not change the Windows or camera clock.")
+            timezone_field = field("timezone", "Time zone", timezone_select(zone), TIMEZONE_HELP)
             history_field = field("history-days", "Site Unregistered history (days)",
                                   f'<input type="number" name="days" min="1" max="3650" value="{store.unregistered_history_days()}" required>',
-                                  "Default: 30 days. For currently unregistered vehicles, History shows earlier unregistered passages across all cameras in the rolling window ending at that read, excluding the current passage. Registered vehicles show a dash. Later CSV imports do not rewrite the recorded status. Counts use retained passage records, independently of photo retention.")
+                                  UNREGISTERED_HISTORY_HELP)
             content = f'''<section><h3>Display</h3><form class="form-grid" method="post" action="/admin/timezone">
                 <input type="hidden" name="csrf" value="{csrf}">{timezone_field}
                 <div class="form-actions"><button type="submit">Save time zone</button></div></form>
@@ -2012,9 +2057,11 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                     <form method="post" action="/admin/restart"><input type="hidden" name="csrf" value="{csrf}">
                     <label class="enable"><input type="checkbox" name="confirm" value="yes" required>Confirm restart</label>
                     <button class="secondary" type="submit">Restart PlateLog</button></form></section>'''
-            _, audit = store.admin_overview()
-            changes = ''.join(f'<li>{escape(entry["activity"])}<time>{timestamp(entry["at_ms"], zone)}</time></li>' for entry in audit)
-            content += f'<section><h3>Recent admin activity ({escape(zone)})</h3>{f"<ul class=activity-list>{changes}</ul>" if changes else "<p>No activity yet.</p>"}</section>'
+            activity_url = "/admin?section=system"
+            content += ('<section><h3>Recent admin activity</h3>'
+                + admin_activity.activity_controls(activity_data, activity_url, query=activity_query)
+                + admin_activity.admin_activity_list(activity_data.rows, activity_zone)
+                + admin_activity.activity_pagination(activity_data, activity_url, query=activity_query) + '</section>')
         shell = admin_shell(section, content, csrf, message=message, error=status >= 400, actions=actions)
         return HTMLResponse(page("Admin", shell, recovery_hold=recovery_hold), status_code=status)
 
@@ -2049,7 +2096,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                                  "registered-vehicles" if refresh_saved else "axis-cameras")
             return dashboard(csrf, message, section=active, camera_selection=camera, camera_saved=camera_saved,
                              refresh_notice=refresh_notice, blacklist_selection=blacklist_entry, blacklist_remove=blacklist_remove,
-                             ignored_selection=ignored_entry, ignored_remove=ignored_remove, account_selection=account)
+                             ignored_selection=ignored_entry, ignored_remove=ignored_remove, account_selection=account,
+                             activity_query=request.query_params)
         return login_page("Password changed. Sign in with your new password." if password_changed else "")
 
     @app.post("/admin/login")
@@ -2147,9 +2195,10 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         return RedirectResponse(IGNORED_URL + "&ignored_saved=true", status_code=303)
 
     def alarm_page(csrf: str, selected: str | None, *, draft: dict[str, str] | None = None,
-                   message: str = "", status: int = 200, view: str = "rules", smtp_draft: dict | None = None) -> HTMLResponse:
+                   message: str = "", status: int = 200, view: str = "rules", smtp_draft: dict | None = None,
+                   activity_query: dict | None = None) -> HTMLResponse:
         cameras = [camera for camera in store.cameras() if camera["id"] != TESTER_CAMERA]
-        rules, recent = store.alarm_overview()
+        rules, _ = store.alarm_overview()
         stored_zone = store.setting("display_timezone")
         zone = ZoneInfo(stored_zone) if stored_zone else display_zone
         add = ('<a class="camera-add" href="/admin/alarms?camera=#alarm-editor">Add rule</a>'
@@ -2161,7 +2210,17 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             content += smtp_form(csrf, smtp_draft if smtp_draft is not None else store.smtp_settings())
         else:
             content += alarm_table(csrf, cameras, rules, selected, draft)
-            content += f'<section><h3>Recent delivery activity</h3>{alarm_activity(recent, zone)}</section>'
+            try:
+                window = admin_activity.resolve_activity_window(activity_query or {}, zone)
+                recent = admin_activity.activity_page(store, "deliveries",
+                    admin_activity.activity_page_number(activity_query or {}), window)
+            except (ValueError, HTTPException) as exc:
+                message, status = str(exc.detail if isinstance(exc, HTTPException) else exc), 400
+                recent = admin_activity.ActivityPage("deliveries", [], 0, 1)
+            content += ('<section><h3>Recent delivery activity</h3>'
+                + admin_activity.activity_controls(recent, "/admin/alarms", query=activity_query)
+                + alarm_activity(recent.rows, zone,
+                    pagination=admin_activity.activity_pagination(recent, "/admin/alarms", query=activity_query)) + '</section>')
         shell = admin_shell("alarms", content, csrf, message=message, error=status >= 400, actions=add)
         return HTMLResponse(page("Alarm rules", shell), status_code=status)
 
@@ -2170,7 +2229,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         csrf = admin_csrf(request)
         if not csrf:
             return RedirectResponse("/admin", status_code=303)
-        return alarm_page(csrf, camera, view=view,
+        return alarm_page(csrf, camera, view=view, activity_query=request.query_params,
                           message="SMTP settings saved." if smtp_saved else "Alarm rule saved." if saved else "")
 
     @app.post("/admin/alarms")
@@ -2351,8 +2410,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         csrf, fields = await authorized_form(request)
         required = fields.get("required") == "yes"
         password = fields.get("password", "")
-        if production and not required:
-            return dashboard(csrf, "Sign-in is required for this deployment and cannot be disabled.", 400, section="access")
+        if fields.get("required", "") not in {"", "yes"}:
+            return dashboard(csrf, "Choose whether staff sign-in is required.", 400, section="access")
         try:
             verifier = await run_in_threadpool(password_verifier, password) if password else ""
             await run_in_threadpool(store.set_register_access, required, verifier)
@@ -2750,6 +2809,90 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         return await save_port(request, "camera POST", camera_port if camera_online else None, web_port,
                                change_camera_port, move_admin=False)
 
+    @app.get("/admin/activity/export")
+    def export_activity(request: Request, kind: str = "admin"):
+        if not admin_csrf(request):
+            raise HTTPException(401, "Sign in as an administrator to export activity.", headers=regstat.NO_STORE_HEADERS)
+        saved_zone = store.setting("display_timezone")
+        zone = ZoneInfo(saved_zone) if saved_zone else display_zone
+        try:
+            window = admin_activity.resolve_activity_window(request.query_params, zone)
+            content = admin_activity.activity_csv(store, kind, window, zone)
+        except HTTPException as exc:
+            exc.headers = {**regstat.NO_STORE_HEADERS, **(exc.headers or {})}
+            raise
+        except ValueError as exc:
+            raise HTTPException(400, str(exc), headers=regstat.NO_STORE_HEADERS) from None
+        filename = f'platelog-{kind}-activity-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.csv'
+        return Response(content, media_type="text/csv; charset=utf-8",
+                        headers={**regstat.NO_STORE_HEADERS, "Content-Disposition": f'attachment; filename="{filename}"'})
+
+    def kiosk_access(request: Request, camera: str) -> dict:
+        settings = regstat.available_settings(store, camera)
+        if settings is None:
+            raise HTTPException(404, "This REGSTAT screen is not available.", headers=regstat.NO_STORE_HEADERS)
+        if settings["require_login"]:
+            try:
+                authorize_register(request, force_login=True)
+            except HTTPException as exc:
+                exc.headers = {**regstat.NO_STORE_HEADERS, **(exc.headers or {})}
+                raise
+        return settings
+
+    @app.get("/regstat.css")
+    def kiosk_styles():
+        return Response(regstat.CSS, media_type="text/css", headers=regstat.NO_STORE_HEADERS)
+
+    @app.get("/regstat.js")
+    def kiosk_script():
+        return Response(regstat.SCRIPT, media_type="application/javascript", headers=regstat.NO_STORE_HEADERS)
+
+    @app.get("/REGSTAT", response_class=HTMLResponse)
+    def kiosk_help():
+        return HTMLResponse('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+                            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+                            '<title>REGSTAT | PlateLog</title></head><body><main><h1>PlateLog REGSTAT</h1>'
+                            '<p>Open the camera-specific REGSTAT link from Admin → Axis cameras.</p></main></body></html>',
+                            headers=regstat.NO_STORE_HEADERS)
+
+    @app.get("/REGSTAT/{camera}", response_class=HTMLResponse)
+    def kiosk_screen(request: Request, camera: str):
+        settings = kiosk_access(request, camera)
+        return HTMLResponse(regstat.render_page(camera, settings), headers=regstat.NO_STORE_HEADERS)
+
+    @app.get("/api/regstat/{camera}")
+    def kiosk_status(request: Request, camera: str):
+        settings = kiosk_access(request, camera)
+        try:
+            result = regstat.latest_status(store, camera, expected_revision=settings["revision"])
+        except regstat.RegstatUnavailable:
+            raise HTTPException(409, "REGSTAT settings changed. Reload this screen.", headers=regstat.NO_STORE_HEADERS) from None
+        # Close the read/response gap if Admin changed kiosk access or revoked
+        # this account while the read was running.
+        current = regstat.available_settings(store, camera)
+        if current is None or current["revision"] != settings["revision"]:
+            raise HTTPException(409, "REGSTAT settings changed. Reload this screen.", headers=regstat.NO_STORE_HEADERS)
+        if settings["require_login"] and not request.state.authentication_valid():
+            raise HTTPException(401, "Sign in to view this REGSTAT screen.", headers=regstat.NO_STORE_HEADERS)
+        return JSONResponse(result, headers=regstat.NO_STORE_HEADERS)
+
+    @app.post("/admin/regstat")
+    async def save_kiosk_settings(request: Request):
+        csrf, fields = await authorized_form(request, max_fields=10)
+        camera = fields.get("camera", "")
+        try:
+            if any(fields.get(name, "") not in {"", "yes"} for name in ("enabled", "require_login", "flash", "sound")):
+                raise ValueError("Choose whether REGSTAT, sign-in, flashing and sound are enabled.")
+            await run_in_threadpool(regstat.save_settings, store, camera,
+                enabled=fields.get("enabled") == "yes", require_login=fields.get("require_login") == "yes",
+                flash=fields.get("flash") == "yes", sound=fields.get("sound") == "yes",
+                hold_seconds=int(fields.get("hold_seconds", "30")), expected_revision=fields.get("revision", ""),
+                expected_source_revision=fields.get("camera_revision", ""))
+        except (ValueError, regstat.RegstatUnavailable, regstat.RegstatChanged) as exc:
+            return dashboard(csrf, str(exc), 409 if isinstance(exc, regstat.RegstatChanged) else 400,
+                             section="axis-cameras", camera_selection=camera)
+        return RedirectResponse('/admin?' + urlencode({"section": "axis-cameras", "camera": camera}) + '#regstat-settings', status_code=303)
+
     def register_sign_out_form(request: Request) -> str:
         if csrf := getattr(request.state, "staff_register_csrf", None):
             return (f'<form class="register-signout" method="post" action="/logout"><input type="hidden" name="csrf" value="{csrf}">'
@@ -2918,7 +3061,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
     @app.get("/app.css")
     @app.get("/preview.css", include_in_schema=False)
     def stylesheet():
-        return Response(CSS + ADMIN_CSS + BLACKLIST_CSS + IGNORED_CSS + VEHICLE_HISTORY_CSS + MONITORING_CSS + POST_ACCOUNTS_CSS, media_type="text/css")
+        return Response(CSS + ADMIN_CSS + BLACKLIST_CSS + IGNORED_CSS + VEHICLE_HISTORY_CSS + MONITORING_CSS + POST_ACCOUNTS_CSS + admin_activity.CSS, media_type="text/css")
 
     @app.get("/brand-mark.png")
     def brand_mark():
@@ -3078,6 +3221,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         mode_note = ('<p class="view-description">Search past vehicle passages. Results stay fixed until you search again. <a href="/">Return to Live</a></p>' if searching else '')
         monitoring_status = '' if searching else f'<p id="monitoring-status" class="monitoring-status" role="status">Monitoring: {escape(selection_label(filters.camera, cameras))}</p>'
         result = register_page(request, "Search" if searching else "Live", ('' if searching else monitoring_status + REGISTER_CONTROL + stats) + mode_note + toolbar +
+                             '<p id="search-progress" class="search-progress" role="status" aria-live="polite" hidden><span class="search-spinner" aria-hidden="true"></span>Searching vehicle records…</p>'
                              '<p id="search-status" role="status"></p><div class="export-progress"><p id="export-status" role="status"></p><button type="button" data-cancel-export hidden>Cancel export</button><progress id="export-progress" aria-label="Export preparation or download progress" hidden></progress></div>' +
                              f'<div id="register-results">{render_results(filters, page)}</div>',
                              header_extra=clock_header(filters.zone))

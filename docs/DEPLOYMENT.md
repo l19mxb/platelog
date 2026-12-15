@@ -32,10 +32,12 @@ See the [architecture diagram](ARCHITECTURE.md) and [IT commands](../IT-COMMANDS
 1. Verify the ZIP and approved Python installer. Install to separate application, configuration and local data paths; the fresh data path must not exist.
 2. Run **Setup.ps1**, choose certificate management and set a unique **14+ character** Admin password. A fresh install contains no example reads.
 3. Register the built-in **PlateLog** startup task, or use IT's approved supervisor. Run under the configured non-admin identity and verify trusted HTTPS from a staff PC.
-4. Sign in as **admin** and create **User accounts**. Staff authentication is required. Import the complete vehicle directory and review skips, duplicates and authorisation conflicts.
+4. Sign in as **admin** and create **User accounts**. Staff sign-in starts required; Admin can explicitly make it optional under **Access & security**, preserving accounts and passwords. Approve the listener's network audience before allowing public viewing. Import the complete vehicle directory and review skips, duplicates and authorisation conflicts.
 5. Configure a camera and its HTTPS trust/credential. Re-register matching recovery media after launch/certificate changes. Verify a controlled crossing, time, photo, direction and replay.
 6. Test report destinations under the runtime identity, enable daily CSV, configure full backups and prove a restore. Verify startup and share access after reboot.
 7. Commission sounds and approved VAPIX/SMTP destinations in **Log only**, then enable required operational rules. Disable commissioning intake after use.
+
+For a gatehouse kiosk, opt the camera into [REGSTAT](REGSTAT.md). Its separate sign-in option defaults off when enabled and exposes that camera's latest registration, Name and PSF to the approved network audience. Admin remains authenticated. [Activity search and export](ADMIN-ACTIVITY.md).
 
 ## Storage defaults
 

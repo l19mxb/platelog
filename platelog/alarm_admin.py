@@ -12,6 +12,7 @@ from .alarms import ALL_CAMERAS, ALARM_ACTIONS, ALARM_MODES, ALARM_TRIGGERS, MAX
 from .email_alerts import DEFAULT_SUBJECT, SECURITY_LABELS, SMTP_SECRET_PREFIX
 from .display_time import format_datetime
 from .tester import TESTER_CAMERA
+from .admin_activity import delivery_details, delivery_is_visible
 
 SITE_TRIGGERS = ALARM_TRIGGERS
 RESULTS = {"registered": "Site Registered", "unregistered": "Site Unregistered", "offboarded": "Offboarded User", "blacklisted": "Blacklisted", "held": "Held", "ignored": "Ignored", "logged": "Would send",
@@ -149,20 +150,22 @@ def smtp_form(csrf: str, config: dict, *, message: str = "", error: bool = False
         <li>Unconfirmed or partially accepted messages are not retried automatically.</li></ul></section>'''
 
 
-def alarm_activity(recent: list[Row], zone: timezone | ZoneInfo) -> str:
+def alarm_activity(recent: list[Row], zone: timezone | ZoneInfo, *, pagination: str = "") -> str:
+    recent = [item for item in recent if delivery_is_visible(item)]
     if not recent:
-        return '<p class="muted">No alarm decisions yet.</p>'
+        return '<p class="muted">No matching delivery activity yet.</p>' + pagination
     rows = []
     for item in recent:
         recorded = datetime.fromtimestamp(item["result_ms"] / 1000, zone)
         details = []
-        for action, delivery in json.loads(item["deliveries"]).items():
-            details.append(f'<div><strong>{"VAPIX" if action == "vapix" else "Email"}: {RESULTS.get(delivery["result"], delivery["result"])}</strong>'
-                           f' · {escape(delivery["detail"])}</div>')
+        for action, delivery in delivery_details(item["deliveries"]).items():
+            result = str(delivery.get("result", ""))
+            details.append(f'<div><strong>{"VAPIX" if action == "vapix" else "Email"}: {escape(RESULTS.get(result, result))}</strong>'
+                           f' · {escape(str(delivery.get("detail", "")))}</div>')
         detail = "".join(details) if details else escape(item["detail"])
-        rows.append(f'''<tr><td><time datetime="{recorded.isoformat()}" title="{escape(recorded.strftime('%Z %z'))}">{format_datetime(recorded)}</time></td>
+        rows.append(f'''<tr><td><time datetime="{recorded.isoformat()}">{format_datetime(recorded)}</time></td>
             <td>{escape(item["camera"])}</td><td><a href="/passages/{item["passage_id"]}">{escape(item["plate"])}</a></td>
-            <td><strong>{RESULTS[item["result"]]}</strong><br>{detail}</td></tr>''')
+            <td><strong>{escape(RESULTS.get(item["result"], item["result"]))}</strong><br>{detail}</td></tr>''')
     return f'''<div class="scroll camera-table" role="region" aria-label="Recent alarm activity" tabindex="0">
         <table aria-label="Recent alarm activity"><thead><tr><th scope="col">Time</th><th scope="col">Camera</th>
-        <th scope="col">Plate</th><th scope="col">Result</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>'''
+        <th scope="col">Vehicle Registration</th><th scope="col">Result</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>{pagination}'''

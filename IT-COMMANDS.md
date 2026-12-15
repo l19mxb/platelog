@@ -62,9 +62,22 @@ Use the DNS name from Step 1 in the health check.
 Invoke-RestMethod -Uri 'https://platelog.example.internal/healthz' -TimeoutSec 10 -ErrorAction Stop
 ```
 
-Expect **ready** in **production** mode. Open `/login`, enter username **admin** and the configured Admin password. `/admin/login` remains an alternate administrator sign-in page. Create each operator login under **User accounts**, for example **Main Gate** and **Reception**. Use separate passwords of at least 14 characters. Staff sign-in is required. Test an Operator login in a private browser window. Creating the first user account retires legacy **Staff** access. Keep the separate administrator password available. Password reset, Disable and Sign out all sessions end only that account's sessions.
+Expect **ready** in **production** mode. Open `/login`, enter username **admin** and the configured Admin password. `/admin/login` remains an alternate administrator sign-in page. Create each operator login under **User accounts**, for example **Main Gate** and **Reception**. Use separate passwords of at least 14 characters. Staff sign-in starts required. Test an Operator login in a private browser window. Creating the first user account retires legacy **Staff** access. Keep the separate administrator password available. Password reset, Disable and Sign out all sessions end only that account's sessions.
 
 Use **Search settings** in Admin to find a section by name or setting, such as password, SMTP or backup. Choose a result to open it; searching does not change settings.
+
+**Access policy:** under **Access & security → Plate log access**, Admin can enable or disable staff sign-in even when User accounts exist. This preserves the accounts and passwords. With sign-in off, everyone who can reach the staff listener can access the log, Historic Search, details, photos and exports. Admin remains authenticated. Record the approved network scope and test both states in a private browser.
+
+**Display settings:** **System → Time zone** uses a dropdown; it controls displayed times and daily schedules, not NTP or the device clock. Search settings for **history** to find **Site Unregistered history (days)**, which controls the previous-visit count rather than retention.
+
+### Configure a REGSTAT kiosk
+
+1. In **Axis cameras**, edit the camera, enable **REGSTAT**, then save.
+2. Choose its independent **Require sign-in for this screen** option. It defaults off; anyone who can reach that URL can then see the latest registration, Name and PSF. Main Plate log sign-in is a separate policy.
+3. Use the displayed `/REGSTAT/<camera-id>` link as the start URL in IT's approved kiosk/full-screen browser configuration. No extra listener or camera credential is needed.
+4. Set optional red flashing/sound and the display period (default **30 seconds**). Test green, red and neutral states. A fresh browser may require **Enable sound** once.
+
+[Kiosk setup and behaviour](docs/REGSTAT.md). REGSTAT starts disabled per camera and returns to neutral when a read expires or the connection fails.
 
 **Standalone PC.** Run the [trust helper](examples/Trust-PlateLogCertificate.ps1) as the staff user from the handoff folder. Use IT's approved public DER `.cer` and its verified SHA-256.
 
@@ -184,8 +197,10 @@ Open **Admin → Ignored registrations** to add an exact registration and reason
 ## Schedule daily CSV reports
 
 1. Run PlateLog under its approved supervisor/runtime account. For a UNC destination, allow outbound **TCP 445** only to the approved file server and give its authenticated storage account share/NTFS **Modify** access. Default **Local Service** needs IT-configured authenticated SMB access. A drive mapped in an Administrator's session does not prove service access; keep credentials in Windows or IT's vault.
-2. Open **Admin → Daily reports**, enter an existing folder such as `\\fileserver\reports\PlateLog`, then select **Test folder**. After it passes, choose the run time, for example **00:05**, and **Include ignored reads** as required. Tick **Enable daily CSV export**, then **Save CSV schedule**. Keep the working local destination until the test passes.
+2. Open **Admin → Scheduled day report**, enter an existing folder such as `\\fileserver\reports\PlateLog`, then select **Test folder**. After it passes, choose the run time, for example **00:05**, and **Include ignored reads** as required. Tick **Enable daily CSV export**, then **Save CSV schedule**. Keep the working local destination until the test passes.
 3. Confirm the next `platelog-YYYY-MM-DD.csv` has headers and the previous local day's rows. Recheck after a supervisor restart/reboot. CSV reports are not full recovery backups.
+
+**Activity exports:** open **System**, **User accounts** or **Alarm rules**, choose **Activity search** and a relative period, then **Export activity CSV**. The page shows the latest 100 matching events, 25 per page; exports include up to 10,000 available events. Delivery activity omits routine nonmatches. [Activity log scope](docs/ADMIN-ACTIVITY.md).
 
 ## Configure archives and photo retention
 

@@ -17,7 +17,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 SOURCE = Path(__file__).resolve().parents[2]
 PRODUCTION_DOCS = frozenset({"docs/DEPLOYMENT.md", "docs/PRODUCTION-READINESS.md", "docs/HARDENING.md",
     "docs/ARCHITECTURE.md", "docs/CERTIFICATES.md", "docs/BACKUP-RESTORE.md", "docs/ARCHIVING.md",
-    "docs/CAMERA-MONITORING.md", "docs/PERFORMANCE.md",
+    "docs/CAMERA-MONITORING.md", "docs/PERFORMANCE.md", "docs/REGSTAT.md", "docs/ADMIN-ACTIVITY.md",
     "docs/validation/windows-server-export-2026-12-07.json",
     "docs/validation/windows-server-archives-2026-12-10.json"})
 SETUP_FILES = {"Setup.ps1": "Setup.ps1", "Start-PlateLog.ps1": "Start-PlateLog.ps1",

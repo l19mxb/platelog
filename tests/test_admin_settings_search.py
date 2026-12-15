@@ -50,10 +50,21 @@ class AdminSettingsSearchTests(unittest.TestCase):
             '/admin?section=archives': ('90', 'nightly', 'quarterly'),
             '/admin?section=retention': ('purge', 'photo'),
             '/admin?section=post-accounts': ('user', 'post', 'password', 'sessions'),
+            '/admin?section=system': ('history', 'site', 'unregistered', 'days', 'previous', 'visits'),
+            '/admin?section=axis-cameras': ('regstat', 'kiosk', 'endpoint', 'name', 'psf'),
         }
         for target, words in examples.items():
             for word in words:
                 self.assertIn(word, index[target], (target, word))
+
+    def test_history_and_legacy_daily_report_queries_find_the_right_controls(self):
+        controls = Controls(admin_shell('system', '', 'csrf-example'))
+        index = {link['href']: link['data-search'] for link in controls.search_links}
+        for query in ('history', 'unregistered history', 'site unregistered history days'):
+            self.assertTrue(all(word in index['/admin?section=system'] for word in query.split()))
+        for query in ('daily reports', 'scheduled day report'):
+            self.assertTrue(all(word in index['/admin?section=csv-reports'] for word in query.split()))
+        self.assertEqual(SECTIONS['csv-reports'][0], 'Scheduled day report')
 
     def test_search_never_indexes_content_or_submits_a_settings_form(self):
         secret = 'PRIVATE_CONFIGURATION_VALUE_51ed'

@@ -8,6 +8,16 @@
 
 This is an internal source, configuration and synthetic-control review. It is not an independent SOC 2 examination, certification or proof of workplace operating effectiveness. The [AICPA Trust Services Criteria](https://www.aicpa-cima.com/resources/download/2017-trust-services-criteria-with-revised-points-of-focus-2022) provide the readiness framework; a [SOC engagement](https://www.aicpa-cima.com/resources/landing/system-and-organization-controls-soc-suite-of-services) is a separate professional examination. The proposed 2027 criteria are an exposure draft; this review uses the published 2017 criteria with 2022 points of focus.
 
+## 16 December 2026 configuration addendum: access, REGSTAT and activity
+
+Fresh deployments still require staff sign-in. Admin can now explicitly make main Plate log access optional, including with named User accounts present; accounts and passwords are preserved. Optional access makes Live, searches, vehicle details, photos and exports available to everyone who can reach the staff listener. Admin and diagnostic access remain separately authenticated. Record the approved network audience and identity-data decision; hiding columns does not restrict access.
+
+Per-camera **REGSTAT** displays start disabled. When enabled, their own sign-in option defaults off and exposes the latest registration, Name and PSF for that camera. A required main Plate log login does not protect an independently public kiosk. Protected kiosk screens use a valid existing user/Admin session, including when main Plate log sign-in is optional. Expired reads and connection failures clear to neutral; optional flash/sound are operator indicators, not driver verification or evidence of a physical output. [REGSTAT configuration](REGSTAT.md).
+
+Recent delivery activity hides routine nonmatches while retaining the stored decisions. Admin, account and delivery activity now provide pagination, relative-time search and bounded CSV export. The display covers the latest 100 matching events; these locally editable retained records do not establish an immutable or complete external audit trail. [Activity scope](ADMIN-ACTIVITY.md).
+
+This addendum describes configuration choices and control boundaries. It is not a new SOC 2 assessment, advisory-feed review, certification, physical-hardware test or operating-effectiveness conclusion. The original reviewed revision, findings and dated receipts below retain their scope. Use [production readiness](PRODUCTION-READINESS.md) for current runtime/deployment controls and the exact package's validation record for acceptance.
+
 ## 12 December 2026 functional addendum: shared user accounts
 
 Revision `a02d50b7` adds named **Operator user accounts**, separate from the shared Administrator login. [Functional acceptance](validation/windows-server-post-accounts-2026-12-12.json): 470 packaged Windows tests, actual independent user sign-ins and trusted HTTPS passed. Admin can enable/disable accounts, reset passwords and revoke their sessions; revisions are checked per request. Sign-in/out, Search and export activity records the account, time, outcome and direct peer IP, capped at 10,000 rows. No query, password or session token is retained in that activity log.

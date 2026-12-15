@@ -3,40 +3,46 @@
 from html import escape
 
 SECTIONS = {
-    "axis-cameras": ("Axis cameras", "Connect cameras and configure how they send vehicle events."),
+    "axis-cameras": ("Axis cameras", "Connect cameras and configure their event intake and REGSTAT kiosk display."),
     "registered-vehicles": ("Registered vehicles", "Import and maintain the list used to recognise registered vehicles."),
     "blacklisted-vehicles": ("Blacklisted vehicles", "Flag specific registrations and show operators the reason and instructions."),
     "ignored-vehicles": ("Ignored registrations", "Hide repeat misreads from Plate log while retaining their evidence."),
     "alarms": ("Alarm rules", "Choose what happens when a vehicle is read."),
     "audible-alerts": ("Audible alerts", "Choose the sounds staff hear for new vehicle reads."),
-    "csv-reports": ("Daily reports", "Schedule a CSV report for the previous calendar day."),
+    "csv-reports": ("Scheduled day report", "Schedule a CSV report for the previous calendar day."),
     "archives": ("Archives", "Keep recent passages live and preserve older passages in quarterly archives."),
     "backups": ("Backups", "Schedule verified full recovery backups to protected storage."),
     "retention": ("Data & retention", "Manage stored passages, photos and automatic cleanup."),
     "access": ("Access & security", "Control sign-in requirements and the administrator password."),
     "post-accounts": ("User accounts", "Manage operator usernames, passwords and account access for teams such as Main Gate and Reception."),
-    "system": ("System", "Manage display time, listener ports and service operation."),
+    "system": ("System", "Manage display time, Site Unregistered history, listener ports and service operation."),
     "diagnostics": ("Diagnostics", "Download a support bundle for offline troubleshooting."),
 }
 
 # Only public setting names belong here. Never index rendered forms or stored
 # values: searching must not expose a configured username, path or credential.
 SEARCH_TERMS = {
-    "axis-cameras": "camera event receiver http https push authentication credentials username password address enabled tester commissioning disable download sender",
+    "axis-cameras": "camera event receiver http https push authentication credentials username password address enabled tester commissioning disable download sender regstat kiosk registration status green red endpoint name psf",
     "registered-vehicles": "csv xlsx excel import replace add vehicle directory registration authorised authorized offboarded name psf scheduled refresh duplicate skipped",
     "blacklisted-vehicles": "blacklist blocked vehicle registration reason instructions alert",
     "ignored-vehicles": "ignore ignored misread plate registration hide viewer evidence",
     "alarms": "rule vapix relay output pulse smtp email mail notification registered unregistered offboarded blacklist command log only live",
     "audible-alerts": "audio sound chime ding tone siren volume registered unregistered offboarded blacklist mute",
-    "csv-reports": "csv export report schedule nightly destination folder path read write permissions test previous day",
+    "csv-reports": "csv export report reports schedule scheduled daily nightly destination folder path read write permissions test previous day",
     "archives": "archive archiving ninety 90 days live window nightly quarterly quarter history storage folder search older preserve restore",
     "backups": "backup recovery restore rebuild full zip schedule nightly destination folder path read write permissions test keep copies",
     "retention": "retention photo image cleanup purge delete expiry expiration days age storage",
     "access": "login sign in security authentication administrator admin password change required",
     "post-accounts": "user users account accounts post operator team username password reset enable disable active sessions revoke audit activity login sign in main gate reception",
-    "system": "system display time date timezone clock ntp ports staff camera listener restart service",
+    "system": "system display time date timezone time zone clock ntp ports staff camera listener restart service site unregistered history days repeat vehicle previous visits",
     "diagnostics": "debug logs errors fault support download bundle troubleshooting one two three days all",
 }
+
+
+UNREGISTERED_HISTORY_HELP = (
+    "Choose how far back the History column looks for earlier Site Unregistered visits by the same vehicle. "
+    "Only vehicles currently marked Site Unregistered show this count. This setting does not delete records."
+)
 
 
 def setting_search_text(key: str) -> str:

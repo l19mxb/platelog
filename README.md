@@ -26,7 +26,7 @@ The application checks its approved runtime before starting. Upgrades to Python 
 
 1. Transfer the offline ZIP, its independently verified checksum and approved Python installer through the approved process.
 2. Follow [IT commands](IT-COMMANDS.md): verify the package, run setup, select certificate management and configure startup under the runtime identity.
-3. Verify trusted HTTPS from a staff workstation, sign in as **admin**, and create **User accounts** for operator posts or individuals. Staff sign-in is required.
+3. Verify trusted HTTPS from a staff workstation, sign in as **admin**, and create **User accounts** for operator posts or individuals. Staff sign-in starts required; Admin can change that policy under **Access & security**.
 4. Configure and commission a camera, import the vehicle directory, test reports and a full backup/restore, then enable the required alert rules.
 
 Use **IT-managed certificates** where available. The generated fallback defaults to **365 days**, supports **1–730 days**, and requires managed client trust and manual renewal. [Certificates and workstation trust](docs/CERTIFICATES.md).
@@ -37,11 +37,21 @@ Use **IT-managed certificates** where available. The generated fallback defaults
 
 **Historic Search** supports relative periods or custom dates without interrupting Live. Search retained live and archived records by vehicle registration, camera, site registration and time. Click a registration or photo for the latest **100 passes**, **25 per page**, and **View all history** for the remaining retained matches.
 
+Manual searches show **Searching vehicle records…** until they finish. **Admin → System** provides a time-zone dropdown and the **Site Unregistered history (days)** setting; searching Admin settings for **history** finds it. This history window controls the previous-visit count, independently of record retention.
+
 Use **Columns** to hide or show Name, PSF, History, Camera, Direction, View, Make, Model and Colour. Capture date on the main table is **DD/MM/YYYY**. Direction is **In/Out/Unknown**; View is independently **Front/Rear/Unknown**. The server clock and **Last read received** help identify stale intake. Synchronise cameras and Windows to the approved NTP source; changing the display timezone does not correct clock drift.
 
 Manage sources in **Admin → Axis cameras**. **Remove** asks for confirmation and removes that source's intake credentials; historical passes and photos remain searchable. Its camera-specific rule stays **Off** and pending actions are held. The built-in Tester cannot be removed.
 
 ![PlateLog live vehicle log and activity chart](docs/images/register.png)
+
+## Sign-in and REGSTAT kiosks
+
+**Admin → Access & security → Plate log access** can require or disable staff sign-in, including when User accounts already exist. Accounts and passwords are retained. With sign-in off, anyone who can reach the staff listener can use Live, Historic Search, vehicle details, photos and exports. Admin always requires its own authentication. IT should approve the access policy and network scope.
+
+For a gatehouse display, enable **REGSTAT** for a camera in **Admin → Axis cameras**, then open its `/REGSTAT/<camera-id>` link in an IT-managed kiosk browser. REGSTAT starts disabled for each camera. Its separate sign-in option defaults off when enabled; it does not change main Plate log access.
+
+The screen shows Name and PSF above a large registration square: green for **Site Registered**, red for **Site Unregistered**, **Blacklisted** or **Offboarded User**, with a written status. Flash and sound are optional. The default **30-second** display period returns to neutral after a stale read; lost connectivity also clears the status. A browser may need an initial **Enable sound** click. [REGSTAT setup and access](docs/REGSTAT.md).
 
 ## Site registration directory
 
@@ -61,7 +71,7 @@ Admins maintain a registration, reason/operator instructions and Enabled flag. C
 
 Reports include **Device capture time**, **Server received time**, **Direction** and **View**. Hidden browser columns remain in reports. Capture time is the earliest device capture; server time is the stored receipt of the first inserted packet. Both are exported to seconds with UTC offsets.
 
-**Admin → Daily reports** schedules a headered CSV for the previous local day. Test the destination under the actual service identity before saving it, particularly for UNC shares. [Daily CSV and network-folder setup](IT-COMMANDS.md#schedule-daily-csv-reports).
+**Admin → Scheduled day report** schedules a headered CSV for the previous local day. Test the destination under the actual service identity before saving it, particularly for UNC shares. CSV headers, date-based filenames and the previous-day scope are unchanged. [Daily CSV and network-folder setup](IT-COMMANDS.md#schedule-daily-csv-reports).
 
 ## Archives and backups
 
@@ -82,6 +92,8 @@ Rules select a camera scope and **Site Registered**, **Offboarded User**, **Site
 
 For VAPIX, enter the destination device's **Username** and masked **Password** in the rule. Leave Password blank when editing to keep it. Windows protects new saved passwords with DPAPI; a complete protected [recovery backup](docs/BACKUP-RESTORE.md) is needed when rebuilding on another host. SMTP keeps its separate credential settings.
 
+**Recent delivery activity** shows matches, delivery attempts and faults; routine nonmatches are hidden without changing stored decisions or rule execution. Admin, user-account and delivery activity show the latest **100 matching events**, **25 per page**, with relative-time search and CSV export. [Activity logs](docs/ADMIN-ACTIVITY.md).
+
 ### Commissioning Tester
 
 The Admin-only **Tester** is **disabled by default**. Enable it for commissioning under **Admin → Axis cameras**, then download its paired PowerShell GUI. Its HTTPS endpoint and dedicated credential are configured automatically. Choose vehicle details and a JPEG, or mix generated data with imported registrations. Each passage sends **New → Update**, with one optional photo; auto-send cycles In/Out and Front/Rear every five seconds without overlapping requests.
@@ -92,7 +104,7 @@ Tester events enter normal logs, reports and retention. Alert rules exclude them
 
 Download **Admin → Diagnostics** for 24 hours, 2 days, 3 days or all retained diagnostic history. It excludes raw payloads, plates, photos, credentials and file paths. Nothing uploads automatically. If the app cannot start, use the [offline diagnostics command](IT-COMMANDS.md#download-diagnostics).
 
-The administration release passed **638 tests** on offline Windows Server 2025 using the runtime above. Separate checks verified VAPIX password entry under Local Service, blank-edit preservation, full backup and fresh-target recovery of the rule and matching protected secret component on the same OS. [Validation record and limits](docs/validation/windows-server-production-admin-2026-12-15.json). The final documentation ZIP retains the tested software byte for byte.
+The **15 December administration release** passed **638 tests** on offline Windows Server 2025 using the runtime above. Separate checks verified VAPIX password entry under Local Service, blank-edit preservation, full backup and fresh-target recovery of the rule and matching protected secret component on the same OS. [Dated validation record and limits](docs/validation/windows-server-production-admin-2026-12-15.json). That record applies to its named package; later interface changes require their own release validation.
 
 Use the [production readiness review](docs/PRODUCTION-READINESS.md), [hardening guide](docs/HARDENING.md) and [performance measurements](docs/PERFORMANCE.md) for the deployment record. Measurements and earlier validation retain their stated versions and scopes. Site acceptance covers the actual server, camera, network, identity, restore, startup and alert destinations. The readiness review is not an independent SOC 2 attestation.
 
