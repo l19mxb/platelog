@@ -49,7 +49,8 @@ class DisplayTimeTests(unittest.TestCase):
             "action": "search", "outcome": "success", "client_ip": "127.0.0.1"}], zone=ZoneInfo("Australia/Sydney"))
         self.assertIn("13 December 2026 14:00", html)
         self.assertIn('datetime="2026-12-13T14:00:42+11:00"', html)
-        self.assertIn('title="AEDT +1100"', html)
+        self.assertNotIn('title="AEDT +1100"', html)
+        self.assertNotIn(' · Australia/Sydney</p>', html)
 
     def test_vehicle_history_dates_and_photo_label_use_readable_capture_time(self):
         stamp = datetime(2026, 12, 13, 3, 0, 42, tzinfo=timezone.utc)
