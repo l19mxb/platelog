@@ -13,6 +13,9 @@ This review covers application code, startup defaults, deployment/recovery scrip
 | Operator access | Staff sign-in is required. Separate Operator accounts and Admin authority; production-marked data cannot silently return to weaker legacy entry-point defaults. |
 | Commissioning | Admin-only Tester gate defaults **Off**. Disabling rejects new/replayed writes, holds pending Tester actions and preserves the pairing. Explicitly authorised actions already dispatched cannot be undone. |
 | Camera authentication | HTTPS only on the supported listener; per-source Basic credentials. Anonymous camera modes are rejected. Camera and staff ports must differ. |
+| Camera removal | Confirmation and CSRF protection; retain historic reads/photos, disable the source-specific rule and hold pending source actions. Revisions reject requests authenticated before a removal or reconfiguration. |
+| VAPIX passwords | Masked Admin entry and Windows DPAPI machine-scope protection in the restricted database. Blank edits retain the credential; legacy environment references remain supported. A full protected recovery backup carries referenced secret values for rebuilds. |
+| Archive visibility | Authenticated progress by phase, automatic status polling and explicit unknown totals. Storage uses decimal GB; archived files remain grouped by calendar quarter. |
 | Resource limits | **8** active camera requests; **2 s** credential wait; **30 s / 13 MiB** body bounds; **64 / 16** staff/camera HTTP concurrency. Overload/expired bodies fail explicitly before persistence. |
 | Listener failures | Either HTTPS listener stopping unexpectedly stops the sibling and fails the process so the supervisor can restart it. |
 | Startup identity | Explicit Windows Task Scheduler helper under **Local Service**, one instance, bounded failure restarts. Actual startup validates the configured identity and rejects an administrative token. |
@@ -23,9 +26,13 @@ Request limits bound application work; they do not replace source firewall restr
 
 ## Release validation
 
-The exact software candidate completed **590 tests / 0 failures / 0 errors / 0 skips** on offline Windows Server 2025 with **CPython 3.15.3 x64, SQLite 3.53.4 and OpenSSL 3.5.10**. Canonical fresh setup and Local Service startup passed. Separate continuation checks verified trusted HTTPS, six synthetic photo passages, both Excel variants, scheduled archiving, a full backup and searchable fresh-target recovery in recovery hold. These used isolated ports **24443/28766** on the existing OS.
+The exact administration-release candidate completed **638 tests / 0 failures / 0 errors / 0 skips** on the existing offline Windows Server 2025 OS with **CPython 3.15.3 x64, SQLite 3.53.4 and OpenSSL 3.5.10**. The packaged suite covers the camera-removal, credential-custody and archive-progress changes within its fixture scopes.
 
-The [dated validation record](validation/windows-server-production-2026-12-15.json) preserves the original test-observer and worksheet-checker holds and explains their independent review/correction. The suite, setup, imports and camera events were not replayed to replace that evidence. Final documentation packaging retains the tested application, setup, tests, examples and dependencies byte for byte; it has no separate native rerun.
+A separate fresh-target acceptance check verified canonical setup and Local Service startup, saving a VAPIX password through Admin, keeping it on a blank edit, original service-context credential resolution for a full recovery backup, and the restored rule and matching protected referenced secret component. Camera intake and commissioning Tester remained **Off**; the focused check created **zero camera passages/photos** and requested no VAPIX or SMTP action. It used the existing OS and an isolated staff HTTPS port, not a fresh OS installation or a default-port 443 test. Restored-service credential resolution or delivery was not directly exercised.
+
+The [current validation record](validation/windows-server-production-admin-2026-12-15.json) identifies the exact candidate and evidence. The [earlier 590-test record](validation/windows-server-production-2026-12-15.json) retains its own photo, export, archive and recovery scopes and its disclosed observer/checker continuations. Those workflow checks were not repeated by this focused acceptance. The new 638-test suite supplies regression coverage; the historical receipt is not current-code acceptance.
+
+This restore used a fresh target on the same Windows installation. It does not establish a new-host/OS recovery or transfer of Windows DPAPI machine keys. Unit fixtures cover the recovery-secret fallback; IT still needs its own rebuild drill with the complete protected recovery ZIP. The final documentation package is checked for exact protected-member identity to the new native candidate and has no separate native rerun.
 
 The 15 December dependency review matched all **16** pinned wheel hashes to version-specific PyPI metadata. The checked PyPI fields and exact-version OSV batch listed no advisories at review time. These feed results do not establish absence of vulnerabilities.
 

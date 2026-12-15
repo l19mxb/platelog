@@ -92,7 +92,7 @@ Tester events enter normal logs, reports and retention. Alert rules exclude them
 
 Download **Admin → Diagnostics** for 24 hours, 2 days, 3 days or all retained diagnostic history. It excludes raw payloads, plates, photos, credentials and file paths. Nothing uploads automatically. If the app cannot start, use the [offline diagnostics command](IT-COMMANDS.md#download-diagnostics).
 
-The software candidate passed **590 tests** on offline Windows Server 2025 using the runtime above. Isolated setup, Local Service startup, photo intake, exports, archiving, full backup and fresh-target recovery checks also passed across the documented continuations. The final documentation ZIP retains that tested software byte for byte. [Validation record and scope](docs/validation/windows-server-production-2026-12-15.json).
+The administration release passed **638 tests** on offline Windows Server 2025 using the runtime above. Separate checks verified VAPIX password entry under Local Service, blank-edit preservation, full backup and fresh-target recovery of the rule and matching protected secret component on the same OS. [Validation record and limits](docs/validation/windows-server-production-admin-2026-12-15.json). The final documentation ZIP retains the tested software byte for byte.
 
 Use the [production readiness review](docs/PRODUCTION-READINESS.md), [hardening guide](docs/HARDENING.md) and [performance measurements](docs/PERFORMANCE.md) for the deployment record. Measurements and earlier validation retain their stated versions and scopes. Site acceptance covers the actual server, camera, network, identity, restore, startup and alert destinations. The readiness review is not an independent SOC 2 attestation.
 

@@ -1,0 +1,119 @@
+{
+  "result": "Passed within the stated scopes",
+  "date_sydney": "2026-12-15",
+  "application_commit": "bc1dddd22d996f20e537ff2a3a109fc84f449630",
+  "candidate_zip_sha256": "dcda99d93f952db8e9e632cf0fa841a569aebd84c28df371e227bca682b07c30",
+  "candidate_zip_bytes": 17982733,
+  "manifest_entries": 203,
+  "application_members": 112,
+  "expected_packaged_tests": 638,
+  "native_windows_validation": {
+    "result": "Passed",
+    "environment": "Existing offline Windows Server 2025 OS; isolated package and synthetic fixtures",
+    "python": "3.15.3",
+    "sqlite": "3.53.4",
+    "openssl": "3.5.10",
+    "architecture": "x64",
+    "tests": 638,
+    "passed": 638,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "suite_executions": 1,
+    "seconds": 348.035,
+    "log_sha256": "105056ed7b2af1a73b30b6727d362f0ff2a7f2b079bb5be0d59c90dd9b2a1a42",
+    "receipt_sha256": "8f3dcbd46e1cc5e45e0aedb13d47c36b6d2e3adce73207587a5c539b189c637c"
+  },
+  "focused_setup_and_credential_recovery": {
+    "result": "Passed",
+    "environment": "Fresh target on the existing offline Windows installation",
+    "canonical_setup": true,
+    "local_service_startup": true,
+    "admin_ui_password_save": true,
+    "blank_edit_preserved_credential": true,
+    "original_service_context_password_resolution": true,
+    "full_recovery_backup_verified": true,
+    "fresh_target_restore": true,
+    "restored_rule_and_referenced_secret_component": true,
+    "camera_listener_off": true,
+    "tester_off": true,
+    "camera_passages": 0,
+    "camera_photos": 0,
+    "vapix_actions": 0,
+    "smtp_actions": 0,
+    "owned_task_cleanup_verified": true,
+    "existing_application_and_host_preserved": true,
+    "receipt_sha256": "caf7f6ecc1c162efb426fd283e466cea1ef89655f64497338f7794eaf41d6a3f",
+    "monitor_evidence_sha256": "a5c70e4e9a2238cb7682ee433f675234e74a7aa7bce9b63ac34e2eaf89d11dcc"
+  },
+  "validation_history": [
+    "An initial staging attempt stopped at its conservative free-space guard before creating a guest test directory or starting tests. Read-only measurements supported a fresh isolated run with per-phase space checks and a one-GiB observed free-space floor. No vehicle or recovery data was deleted.",
+    "Preparation-only command-length and quoting checks failed before optional metadata reads completed. File-based frozen helpers were used for the native run; the exact packaged suite ran once.",
+    "The focused service-account acceptance saved a synthetic Log-only VAPIX rule, verified blank-edit preservation, backed up its referenced credential and restored into a fresh target on the same OS. It generated no camera passages or physical/email action."
+  ],
+  "historical_evidence": [
+    {
+      "record": "windows-server-production-2026-12-15.json",
+      "application_commit": "f46852d849f2cd8643c74d9279a2365a173df0fb",
+      "packaged_tests": 590,
+      "scope": "Earlier photo intake, both Excel variants, archiving, full backup and fresh-target recovery, with original observer/checker continuations retained",
+      "repeated_by_current_focused_check": false,
+      "current_code_acceptance": false
+    }
+  ],
+  "artifact_integrity": {
+    "candidate_result": "Passed independent exact committed-artifact integrity audit",
+    "locked_wheels": 16,
+    "crc_and_manifest_hashes": "Passed",
+    "production_tester_default_off": true,
+    "handover_identity_requirement": "All application, setup, tests, examples, dependencies and licenses must remain byte-identical to this candidate; the separately audited delivered ZIP is identified by its Build-Receipt and checksum.",
+    "independent_native_run_of_documentation_handover": false
+  },
+  "limitations": [
+    "No fresh operating-system or VM installation is established.",
+    "The focused acceptance uses the existing approved runtime; official-installer execution is not implied.",
+    "The focused HTTPS check uses an isolated alternate port; default-port 443 acceptance is not established.",
+    "The focused credential/recovery check does not repeat camera-photo, Excel or archive workflow acceptance.",
+    "A same-OS fresh-target restore is not a cross-host DPAPI or new-host rebuild acceptance test.",
+    "The restored rule and referenced secret component are checked; restored-service credential resolution or delivery is not directly exercised.",
+    "No production capacity, clock synchronisation, physical relay effect or email-delivery result is implied.",
+    "No independent SOC 2 attestation or complete security certification is implied.",
+    "Deployment to the existing operational application is outside this isolated validation scope."
+  ],
+  "sensitive_data_boundary": "Publish only revisions, hashes, versions, scope booleans and synthetic counts; no private paths, addresses, identities, credential references or values, ciphertext, record values, photos or recovery contents",
+  "independent_observation": {
+    "unit": {
+      "complete_interval_covered": true,
+      "separate_process": true,
+      "producer_baseline": "idle",
+      "continuous_intake_verified": false,
+      "samples": 66,
+      "maximum_observation_gap_ms": 5549,
+      "at_least_one_gib_free_at_observations": true,
+      "application_and_host_configuration_preserved": true
+    },
+    "focused_acceptance": {
+      "complete_interval_covered": true,
+      "separate_process": true,
+      "producer_baseline": "idle",
+      "continuous_intake_verified": false,
+      "samples": 29,
+      "maximum_observation_gap_ms": 5623,
+      "at_least_one_gib_free_at_observations": true,
+      "application_and_host_configuration_preserved": true
+    }
+  },
+  "browser_and_frontend_checks": {
+    "scope": "Synthetic loopback Admin pages on the main Windows host; not the operational installation",
+    "desktop_and_mobile_layout": "Passed",
+    "camera_removal_confirmation_and_retained_history": "Passed",
+    "masked_password_and_blank_placeholders": "Passed",
+    "tooltips": "Passed",
+    "decimal_gb_and_archived_files_labels": "Passed",
+    "progress_updates_without_reload": "Passed",
+    "actual_javascript_polling_harness_checks": 9,
+    "browser_receipt_sha256": "38876fc52ccc665c270274448657a9a2ce9efcbe86b4dbac28dd6efcd247f50b",
+    "javascript_receipt_sha256": "53297515d3a116a803f5d01080f9508f9e918b5220aaf81e4c47c70a033c8626",
+    "polling_harness_scope": "Progress, errors, unknown totals, expired sessions, retries, non-overlap and page exit"
+  }
+}
