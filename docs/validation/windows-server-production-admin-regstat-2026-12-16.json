@@ -1,0 +1,164 @@
+{
+  "result": "Passed within the stated native, preservation, activation, read-only UI, observed-stream and final postflight scopes",
+  "date_sydney": "2026-12-16",
+  "application_commit": "ec5d83a197f4f8f834df06c630d0a02cbe4e8a66",
+  "candidate_zip_name": "PlateLog-Windows-Offline.zip",
+  "candidate_zip_sha256": "5ce6673811667d222b735912189c72310f090f17077b5f68a5f142c50cfa88a2",
+  "candidate_zip_bytes": 18047576,
+  "manifest_entries": 216,
+  "application_members": 121,
+  "expected_packaged_tests": 702,
+  "native_windows_validation": {
+    "result": "Passed",
+    "environment": "Existing offline Windows Server 2025 OS; isolated exact-package tests with synthetic fixtures",
+    "python": "3.15.3",
+    "sqlite": "3.53.4",
+    "openssl": "3.5.10",
+    "architecture": "x64",
+    "tests": 702,
+    "passed": 702,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "suite_executions": 1,
+    "seconds": 367.354,
+    "log_sha256": "a798b9b73af360d450ef20f11ac19df607e791df5670f82b170bb2233c189497",
+    "receipt_sha256": "f511e84e30a6917c6971f4089e455363e103a2a8848f8296be3eb521088748e6",
+    "tested_zip_sha256": "5ce6673811667d222b735912189c72310f090f17077b5f68a5f142c50cfa88a2",
+    "date_sydney": "2026-12-16",
+    "timestamp_scope": "The native receipts record result and elapsed seconds; exact execution start/completion timestamps are not recorded.",
+    "unit_receipt_sha256": "39dd4a598b9750f7d9d6f93f9678aeef0c32223c83cb3c9d7f6b452f21fabcd0"
+  },
+  "deployment_validation": {
+    "result": "Passed",
+    "date_sydney": "2026-12-16",
+    "receipt_sha256": "070e63186ed2af8f42ac70b9606648cb412aaf5d444b662df4f3819361ae4df9",
+    "deployed_source_commit": "ec5d83a197f4f8f834df06c630d0a02cbe4e8a66",
+    "deployed_zip_sha256": "5ce6673811667d222b735912189c72310f090f17077b5f68a5f142c50cfa88a2",
+    "normal_activation_occurred": true,
+    "original_normal_startup_task_restored": true,
+    "staff_https_and_admin_access_verified": true,
+    "application_ready": true,
+    "existing_history_preserved": true,
+    "existing_photos_preserved": true,
+    "existing_accounts_preserved": true,
+    "site_configuration_preserved": true,
+    "no_network_or_credential_change": true,
+    "network_isolation_preserved": true,
+    "held_stage": {
+      "result": "Passed",
+      "held_receipt_sha256": "f99aa4e003f61f4013f141332d0c09e624ba3d337d2fa9f5a7e56af884f94b77",
+      "strict_preservation_receipt_sha256": "1365fae2f0bdd3e7f16ad1dfd1ea1a71348ffefc946b600f3e3705160ae552e7",
+      "controls_receipt_sha256": "65d27a7d99d2af9ea862fb6e75c580343a13012f4834f8b478737f0ea6cf264f",
+      "table_count": 29,
+      "original_rows_preserved": true,
+      "original_rowids_preserved": true,
+      "original_schema_and_indexes_preserved": true,
+      "permitted_additive_index": "regstat_camera_receipt ON packets(camera, received_ms DESC, id DESC)",
+      "volatile_table_exclusions": false,
+      "venv_config_photo_archive_pairing_metadata_preserved": true,
+      "expected_control_change": "Recovery media binding points to the accepted unchanged candidate ZIP."
+    }
+  },
+  "interface_acceptance": {
+    "result": "Passed within read-only Admin browser checks",
+    "date_sydney": "2026-12-16",
+    "method": "Normal authenticated Admin session; no feature setting was saved or toggled",
+    "scopes_verified": [
+      "Staff sign-in checkbox was enabled and remained checked; no access-policy change was performed.",
+      "Admin settings search for history found the System settings and the purpose-based Site Unregistered history tooltip.",
+      "Time-zone selection displayed the current configured selection and a 598-option catalogue.",
+      "Admin activity pagination displayed pages one and two with 25 rows per page.",
+      "Delivery activity displayed pages one and two with matching Would send decisions, relative search controls, an export link and the live-log scope warning.",
+      "Per-camera REGSTAT configuration was present; REGSTAT remained Off for the Tester.",
+      "Scheduled day report navigation used its new label.",
+      "No browser console errors were observed.",
+      "The owned Admin session was signed out and its tab closed."
+    ],
+    "scopes_not_exercised": [
+      "Changing staff access policy on the operational installation.",
+      "Saving a REGSTAT configuration or accepting a live kiosk display.",
+      "Submitting an operational activity export from the Admin browser.",
+      "Physical relay or live email delivery."
+    ],
+    "receipt_sha256": "d4a65cadd9d38f4171bd555dda57bb7639c13dac024ecd3e2e033d5602682733"
+  },
+  "validation_history": [
+    {
+      "application_commit": "d541285021155b50c76b155906359176d140dd7c",
+      "candidate_zip_sha256": "a09fafd2a19ebb80afa3ff3cf07817dac58953a15be60a642572b5d2c34ea764",
+      "packaged_tests": 702,
+      "failures": 1,
+      "errors": 0,
+      "skipped": 0,
+      "note": "The first exact-package native suite completed with one stale test assertion expecting the deliberately removed AEDT tooltip. It did not establish a pass. The expectation-only correction in ec5d83a197f4f8f834df06c630d0a02cbe4e8a66 changed no application behavior. The original failed-run evidence is retained."
+    },
+    {
+      "phase": "Deployment staging",
+      "result": "Held before service stop, snapshot or source swap",
+      "note": "The first source guard found 22 unmanifested Python cache files produced by native testing in its test copy. All 216 manifest members matched; the existing application remained unchanged and healthy. A separate clean extraction of the same accepted ZIP passed the staging integrity checks, while the original test package and caches were retained. A separately reviewed self-pinned continuation passed 62 local guard cases. No application or ZIP change, or new native-suite execution, was needed for this staging correction. The later normal activation passed separately; this earlier staging Hold remains retained evidence."
+    },
+    {
+      "phase": "Producer resume observation",
+      "result": "Controller Held; separately observed existing resumed stream verified",
+      "note": "The exact raw-command guard retained a Held result due to one trailing space, while the eight parsed arguments matched. An independent diagnosis and fresh three-scenario event proof accepted the existing singular, responsive producer and its resumed mixed stream. No additional lifecycle launch was used to obtain the accepted observation."
+    }
+  ],
+  "artifact_integrity": {
+    "result": "Accepted exact-package identity and manifest checks",
+    "manifest_and_member_hashes_verified": true,
+    "exact_tested_zip_retained_unchanged": true,
+    "documentation_publication": "This validation record is published separately after verification. Adding the record does not rebuild or change the exact tested ZIP."
+  },
+  "limitations": [
+    "This uses an existing Windows Server OS and does not establish a fresh OS installation.",
+    "No new full restore of the current operational dataset is established by this release record.",
+    "No physical VAPIX relay effect or live SMTP delivery is established by synthetic tests.",
+    "No production capacity or NTP/clock synchronisation result is implied.",
+    "No new dependency-advisory assessment, SOC 2 audit or certification is implied.",
+    "Only the explicitly verified interface and deployment scopes above are acceptance evidence; older validation records retain their own dates and limits.",
+    "The resumed-stream evidence covers the stated three consecutive synthetic passages; it is not a long-duration soak or capacity test."
+  ],
+  "sensitive_data_boundary": "Publish only revisions, package identity, versions, hashes, outcomes and synthetic fixture scopes. Exclude private paths, addresses, identities, credential references or values, ciphertext, vehicle/person records, photos and recovery contents.",
+  "producer_postflight": {
+    "result": "Observed existing resumed stream verified",
+    "resumed_stream_verified": true,
+    "long_duration_soak_verified": false,
+    "proof_sha256": "fd0aa8d94149680551ce1cdb9f973223d3b8fbde7f69b4a3ac7365a251beda17",
+    "raw_observation_sha256": "ceb3e6377d854c65046dc8356f968175b40b0721e832bbdad3677528bc3caff4",
+    "synthetic_scenarios": [
+      "Offboarded User",
+      "Site Unregistered",
+      "Site Registered"
+    ],
+    "consecutive_passages": 3,
+    "new_update_packets": 6,
+    "photo_records": 3,
+    "log_only_decisions": 3,
+    "delivered_actions": 0,
+    "observed_existing_producer_singular_and_responsive": true,
+    "lifecycle_controller_result": "Held; retained separately from the accepted stream observation",
+    "lifecycle_diagnosis_sha256": "ec8da4e0e3cf33522d86969e00254094a59c4d321eab42db4476476ae64d82d4",
+    "note": "The normal resume checker returned Held because raw command-line text had one additional trailing space; all eight parsed arguments matched. Separate diagnosis and fresh-event observations verified the existing resumed stream without another producer launch. The Held result was not rewritten as controller success.",
+    "acceptance_receipt_sha256": "e8158d276154be93871871ed0ffa99459363012380db0d0b67328945ce970518"
+  },
+  "final_postflight": {
+    "result": "Passed",
+    "date_sydney": "2026-12-16",
+    "receipt_sha256": "33a4dab8190375734c3de047b4042978a5fa24a4d45acf9d1c7567caca6edbc7",
+    "tls_receipt_sha256": "52b9c0d291e4f91b9550f44859253d36a8cbf8b62aa07efaf8e47dcbfa891dd4",
+    "network_receipt_sha256": "8dea4418b6c2e4a3acbf0f243f74169f35872bbb37fd75729d273800c7d2f647",
+    "baseline_receipt_sha256": "b5ed44351760c0fa38879209dd891282c6af803b0988a73c96257e14522b815e",
+    "source_and_runtime_match_accepted_candidate": true,
+    "trusted_staff_https_by_dns_and_ip": true,
+    "application_ready": true,
+    "production_profile": true,
+    "recovery_hold": false,
+    "existing_restricted_smb_and_routes_preserved": true,
+    "active_and_persistent_default_routes": 0,
+    "staff_sign_in_required": true,
+    "regstat_kiosks_remain_disabled": true,
+    "commissioning_tester_enabled": true,
+    "alarm_mode": "Log only"
+  }
+}
