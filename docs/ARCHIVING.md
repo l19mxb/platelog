@@ -28,6 +28,8 @@ Use **Test folder** before saving a custom destination. The test runs with the a
 
 Changing the destination affects new quarter files. Existing quarters stay at their recorded locations, including later additions to that quarter. Keep those folders available; this setting does not move existing archives.
 
+**Archive status** updates automatically through preparation, verification and moving older passages. The bar and percentage describe the **current phase**, not the whole job or an estimated finish time. When a reliable total is unavailable, the bar is indeterminate. Counts may change as eligible reads arrive. **Archived files** is the job's file counter, not a count of vehicle photos; use the final result to confirm success.
+
 Archives have **no automatic expiry**. Agree their retention and disposal with IT. The old passage-deletion limit does not automatically delete unarchived records after archiving has been adopted, including when archiving is paused or a job fails.
 
 ## Photos
@@ -35,6 +37,8 @@ Archives have **no automatic expiry**. Agree their retention and disposal with I
 **Admin → Data & retention → Keep photos (days)** remains independent. The default is **90 days**. Archiving does not extend a photo's lifetime. Expired photos show **Image expired**; their passage, timestamps and recorded classification remain searchable.
 
 If photos are kept longer than the live-passage period, their retained references remain available to archived details and photo exports. The image files remain in the normal protected data folder. Include that folder in backups.
+
+**Admin → Data & retention → Photo storage** reports saved photo bytes in decimal GB: **1 GB = 1,000,000,000 bytes**. It does not represent the size of databases, archives, reports or full backups, or the disk's free space.
 
 ## Search and reports
 
@@ -45,6 +49,8 @@ If photos are kept longer than the live-passage period, their retained reference
 - Archive access failures produce a clear error. A search or export must not report an incomplete archive selection as a successful empty or partial result.
 
 Original capture time, first server received time, passage/packet IDs and recorded site status are preserved. Current Site status, Name and PSF still come from the current imported directory; they are not proof of who owned or drove a vehicle at the time of an old read.
+
+Removing a configured camera does not remove its archived evidence or historical camera name. Searches and exports can still include its retained reads under the normal retention and access rules.
 
 ## Failure and recovery
 

@@ -32,6 +32,7 @@ DAY_MS = 86_400_000
 BATCH_SIZE = 500
 RETRY_MS = 300_000
 READ_LOCK_TIMEOUT = 1.0
+PROGRESS_INTERVAL = 1.0
 _lock = RLock()
 _verified: dict[str, tuple] = {}
 RAW_TABLES = ("passages", "packets", "images", "expired_photos", "alarm_runs")
@@ -227,6 +228,30 @@ def archive_status(store) -> dict:
                                           "passages": 0, "packets": 0, "photos": 0, "files": 0, "quarter_count": 0}
 
 
+class _ArchiveProgress:
+    """Publish actual work without adding an audit row for every hash chunk."""
+
+    def __init__(self, store, status):
+        self.store, self.status = store, status
+        self.last_written = time.monotonic()
+
+    def report(self, phase, label, completed, total, unit, *, force=False, failed_phase=None):
+        previous = self.status.get("progress", {})
+        if total is not None and completed > total:
+            total = None  # A file/workload changed; no reliable percentage exists.
+        progress = dict(phase=phase, label=label, completed=completed, total=total, unit=unit)
+        if failed_phase is not None:
+            progress["failed_phase"] = failed_phase
+        self.status.update(progress=progress, message=label)
+        now = time.monotonic()
+        if not force and phase == previous.get("phase") and now - self.last_written < PROGRESS_INTERVAL:
+            return
+        with closing(self.store.connect()) as db, db:
+            db.execute("INSERT INTO settings VALUES ('archive_status',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+                       (json.dumps(self.status, separators=(",", ":")),))
+        self.last_written = now
+
+
 def quarter_for(capture_ms: int) -> str:
     date = datetime.fromtimestamp(capture_ms / 1000, timezone.utc)
     return f"{date.year:04d}-Q{(date.month - 1) // 3 + 1}"
@@ -237,11 +262,16 @@ def _identity(path: Path) -> tuple:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
-def _digest(path: Path) -> str:
+def _digest(path: Path, *, progress=None) -> str:
     digest = hashlib.sha256()
+    completed = 0
+    total = path.stat().st_size if progress is not None else None
     with path.open("rb") as source:
         while chunk := source.read(1024 * 1024):
             digest.update(chunk)
+            completed += len(chunk)
+            if progress is not None:
+                progress(completed, total)
     return digest.hexdigest()
 
 
@@ -252,10 +282,14 @@ def _open_raw(path: Path):
     return db
 
 
-def _verify_file(path: Path, source_id: str, quarter: str, expected_sha: str | None = None) -> tuple[str, tuple]:
+def _verify_file(path: Path, source_id: str, quarter: str, expected_sha: str | None = None, *, progress=None) -> tuple[str, tuple]:
     _existing_folder(path.parent)
     before = _identity(path)
+    if progress is not None:
+        progress(0, before[2])
     if expected_sha is not None and _verified.get(str(path)) == (before, expected_sha, source_id, quarter):
+        if progress is not None:
+            progress(before[2], before[2])
         return expected_sha, before
     try:
         with closing(_open_raw(path)) as raw:
@@ -264,7 +298,7 @@ def _verify_file(path: Path, source_id: str, quarter: str, expected_sha: str | N
             info = dict(raw.execute("SELECT name,value FROM archive_info"))
             if info.get("source_id") != source_id or info.get("quarter") != quarter or info.get("format") != "1":
                 raise ArchiveUnavailable("An archive belongs to a different database, quarter or format.")
-        digest = _digest(path)
+        digest = _digest(path, progress=progress)
         after = _identity(path)
         if after != before or expected_sha is not None and digest != expected_sha:
             raise ArchiveUnavailable("An archive changed or failed its recorded SHA-256 check. No events were removed.")
@@ -274,7 +308,7 @@ def _verify_file(path: Path, source_id: str, quarter: str, expected_sha: str | N
     return digest, after
 
 
-def validate_catalog(db: sqlite3.Connection, root: Path, *, start_ms=None, end_ms=None, quarters=None) -> list[dict]:
+def validate_catalog(db: sqlite3.Connection, root: Path, *, start_ms=None, end_ms=None, quarters=None, progress=None) -> list[dict]:
     # Each original path is authoritative. A destination change never makes old
     # evidence silently disappear or causes an implicit relocation.
     if quarters is not None and (not isinstance(quarters, (set, frozenset)) or
@@ -297,8 +331,23 @@ def validate_catalog(db: sqlite3.Connection, root: Path, *, start_ms=None, end_m
         archive_folder(str(path.parent), root / "archives")
         if not path.is_absolute() or path.name != f"platelog-{item['quarter']}.sqlite3":
             raise ArchiveUnavailable("An archive has an invalid catalogued local path.")
-        _verify_file(path, item["source_id"], item["quarter"], item["sha256"])
         result.append(item)
+    sizes = [_plain(Path(item["path"]), directory=False).st_size for item in result] if progress is not None else []
+    total = sum(sizes)
+    completed = 0
+    if progress is not None:
+        progress(0, total, 0, len(result))
+    for index, item in enumerate(result):
+        def verified_bytes(done, file_total):
+            # The final identity/SHA check still rejects a changed file. Until
+            # then, do not invent a percentage from an out-of-date file size.
+            known_total = total if file_total == sizes[index] and done <= file_total else None
+            progress(completed + done, known_total, index, len(result))
+        _, identity = _verify_file(Path(item["path"]), item["source_id"], item["quarter"], item["sha256"],
+                                   progress=verified_bytes if progress is not None else None)
+        completed += identity[2]
+        if progress is not None:
+            progress(completed, total if completed <= total else None, index + 1, len(result))
     return result
 
 
@@ -500,13 +549,15 @@ def _check_recovery_identities(store, raw):
                     raise ArchiveUnavailable("The main database and archive contain different event identities. Restore a matching backup set; no archive file was replaced.")
 
 
-def _recover_pending(store):
+def _recover_pending(store, *, progress=None, verification_progress=None):
     """Validate every previously committed logical batch before adopting a new
     whole-file digest after an interrupted append. An orphan is never searchable.
     """
     with closing(store.connect()) as db:
         pending = [dict(row) for row in db.execute("SELECT * FROM archive_pending ORDER BY quarter")]
-    for item in pending:
+    if progress is not None:
+        progress(0, len(pending))
+    for index, item in enumerate(pending):
         path = Path(item["path"])
         _existing_folder(path.parent)
         with closing(store.connect()) as db:
@@ -533,7 +584,7 @@ def _recover_pending(store):
                         recovering.execute("CREATE TABLE IF NOT EXISTS archive_info(name TEXT PRIMARY KEY,value TEXT NOT NULL)")
                         recovering.executemany("INSERT INTO archive_info VALUES (?,?)",
                                                (("source_id", item["source_id"]), ("quarter", item["quarter"]), ("format", "1")))
-            digest, identity = _verify_file(path, item["source_id"], item["quarter"])
+            digest, identity = _verify_file(path, item["source_id"], item["quarter"], progress=verification_progress)
             with closing(_open_raw(path)) as raw:
                 _check_recovery_identities(store, raw)
                 for receipt in receipts:
@@ -555,6 +606,8 @@ def _recover_pending(store):
             # restore/conflict, not a normal interrupted move.
             if catalogue is not None or identity is None:
                 db.execute("DELETE FROM archive_pending WHERE quarter=?", (item["quarter"],))
+        if progress is not None:
+            progress(index + 1, len(pending))
 
 
 def _index_batch(db, snapshot, quarter):
@@ -588,7 +641,7 @@ def _after_raw_commit(path: Path) -> None:
     """Fault-injection seam: a crash here must leave all hot evidence intact."""
 
 
-def _move_batch(store, destination, ids, quarter, now_ms):
+def _move_batch(store, destination, ids, quarter, now_ms, *, verification_progress=None):
     with closing(store.connect()) as db:
         db.execute("BEGIN")
         snapshot = _snapshot(db, ids)
@@ -613,7 +666,7 @@ def _move_batch(store, destination, ids, quarter, now_ms):
     _after_raw_commit(path)
     _verify_snapshot(path, snapshot, ids)
     # Full-file hashing is intentionally outside the hot write transaction.
-    digest, identity = _verify_file(path, source_id, quarter)
+    digest, identity = _verify_file(path, source_id, quarter, progress=verification_progress)
     with closing(store.connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if _snapshot(db, ids) != snapshot or _identity(path) != identity:
@@ -648,19 +701,35 @@ def archive_now(store, *, now_ms=None) -> dict:
               "attempted_at": datetime.fromtimestamp(now_ms / 1000, timezone.utc).isoformat(timespec="seconds"),
               "passages": 0, "packets": 0, "photos": 0, "files": 0, "quarter_count": 0,
               "last_success": previous.get("last_success")}
+    progress = None
     with _lock, _writer_lock(store.database.parent):
         try:
-            store.set_setting("archive_status", json.dumps({**status, "result": "running", "message": "Archive verification is running."}),
-                              "Quarterly archive started.")
+            status.update(result="running", message="Preparing archive verification.",
+                          progress=dict(phase="preparing", label="Preparing archive verification.",
+                                        completed=0, total=None, unit="steps"))
+            store.set_setting("archive_status", json.dumps(status), "Quarterly archive started.")
+            progress = _ArchiveProgress(store, status)
             config = archive_schedule(store)
             destination = archive_folder(config["folder"], store.database.parent / "archives")
             if not config["folder"]:
                 destination.mkdir(exist_ok=True)
             _probe(destination)
-            _recover_pending(store)
+            progress.report("recovering", "Checking interrupted archive files.", 0, None, "files")
+            _recover_pending(store,
+                progress=lambda done, total: progress.report("recovering", "Checking interrupted archive files.", done, total, "files"),
+                verification_progress=lambda done, total: progress.report("verifying", "Verifying interrupted archive data.", done, total, "bytes"))
+            progress.report("verifying", "Checking the archive file catalogue.", 0, None, "bytes")
             with closing(store.connect()) as db:
-                validate_catalog(db, store.database.parent)
+                validate_catalog(db, store.database.parent,
+                    progress=lambda done, total, files_done, files_total: progress.report(
+                        "verifying", f"Verifying archived files ({files_done} of {files_total} checked).", done, total, "bytes"))
             cutoff = now_ms - config["live_days"] * DAY_MS
+            def eligible_count():
+                with closing(store.connect()) as db:
+                    return db.execute("""SELECT count(*) FROM passages p WHERE first_ms<? AND last_ms<?
+                        AND NOT EXISTS(SELECT 1 FROM alarm_runs a WHERE a.passage_id=p.id AND result IN ('pending','dispatching','dispatched'))""",
+                        (cutoff, cutoff)).fetchone()[0]
+            progress.report("archiving", "Archiving eligible older passages.", 0, eligible_count(), "passages")
             quarters = set()
             while True:
                 with closing(store.connect()) as db:
@@ -671,19 +740,31 @@ def archive_now(store, *, now_ms=None) -> dict:
                     break
                 quarter = quarter_for(rows[0]["first_ms"])
                 ids = [row["id"] for row in rows if quarter_for(row["first_ms"]) == quarter]
-                moved, packets, photos, quarter = _move_batch(store, destination, ids, quarter, now_ms)
+                moved, packets, photos, quarter = _move_batch(store, destination, ids, quarter, now_ms,
+                    verification_progress=lambda done, total: progress.report(
+                        "verifying", "Verifying copied archive data.", done, total, "bytes"))
                 status["passages"] += moved
                 status["packets"] += packets
                 status["photos"] += photos
                 quarters.add(quarter)
                 status["files"] = len(quarters)
+                progress.report("archiving", "Archiving eligible older passages.", status["passages"],
+                                status["passages"] + eligible_count(), "passages", force=True)
             with closing(store.connect()) as db:
                 status["quarter_count"] = db.execute("SELECT count(*) FROM archive_files").fetchone()[0]
             status.update(result="written", message=f"Archived {status['passages']:,} passages. Existing archives retained.",
                           last_success=datetime.fromtimestamp(now_ms / 1000, timezone.utc).isoformat(timespec="seconds"))
         except (ArchiveUnavailable, OSError, sqlite3.Error, ValueError) as error:
+            status["result"] = "error"
             status["message"] = str(error) if isinstance(error, ArchiveUnavailable) else "Archive failed; unverified live events were kept. Check the local folder, disk space and permissions."
         status["completed_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        current = status.get("progress", {})
+        if progress is not None:
+            if status["result"] == "written":
+                progress.report("complete", status["message"], 1, 1, "steps", force=True)
+            else:
+                progress.report("error", status["message"], current.get("completed", 0), current.get("total"),
+                                current.get("unit", "steps"), force=True, failed_phase=current.get("phase"))
         store.set_setting("archive_status", json.dumps(status), "Quarterly archive: " + status["message"])
         record_event(store.database.parent,
                      "archive.completed" if status["result"] == "written" else "archive.failed", "archive",

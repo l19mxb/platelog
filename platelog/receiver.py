@@ -7,6 +7,7 @@ import logging
 import re
 import sqlite3
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
@@ -19,7 +20,7 @@ from .axis import MAX_BODY_BYTES, PayloadError, media_type, parse_event
 from .credentials import password_matches
 from .diagnostics import record_event, route_category
 from .http_limits import CAMERA_AUTH_WAIT_SECONDS, RequestAdmission, read_limited_body
-from .store import Store
+from .store import CameraUnavailableError, Store
 from .tester import TesterDisabledError
 
 LOG = logging.getLogger(__name__)
@@ -40,26 +41,36 @@ def authorized(header: str, scheme: str, expected: str) -> bool:
     return provided_scheme.lower() == scheme and hmac.compare_digest(value.encode(), expected.encode())
 
 
-def camera_can_post(store: Store, camera: str, header: str, *, production: bool = False) -> bool:
+@dataclass(frozen=True)
+class CameraAuthorization:
+    revision: str
+
+
+def authenticate_camera(store: Store, camera: str, header: str, *, production: bool = False) -> CameraAuthorization | None:
     if not re.fullmatch(CAMERA_ID_PATTERN, camera) or camera in CAMERAS:
-        return False
+        return None
     config = store.camera(camera)
     if config is None or config["mode"] == "disabled":
-        return False
+        return None
     if config["mode"] == "none":
-        return not (production or store.setting("production_initialized") is not None)
+        return CameraAuthorization(config["revision"]) if not (production or store.setting("production_initialized") is not None) else None
     scheme, _, value = header.partition(" ")
     if scheme.lower() != "basic" or not value or len(value) > 2048:
-        return False
+        return None
     try:
         username, separator, password = base64.b64decode(value, validate=True).decode("utf-8").partition(":")
     except ValueError:
-        return False
-    return bool(separator and hmac.compare_digest(username.encode(), config["username"].encode())
-                and password_matches(password, config["verifier"]))
+        return None
+    if separator and hmac.compare_digest(username.encode(), config["username"].encode()) and password_matches(password, config["verifier"]):
+        return CameraAuthorization(config["revision"])
+    return None
 
 
-def add_camera_intake(app: FastAPI, store: Store, can_post: Callable[[str, str], bool]) -> None:
+def camera_can_post(store: Store, camera: str, header: str, *, production: bool = False) -> bool:
+    return authenticate_camera(store, camera, header, production=production) is not None
+
+
+def add_camera_intake(app: FastAPI, store: Store, can_post: Callable[[str, str], bool | CameraAuthorization | None]) -> None:
     check_credential = asyncio.Lock()
     admission = RequestAdmission()
 
@@ -85,7 +96,10 @@ def add_camera_intake(app: FastAPI, store: Store, can_post: Callable[[str, str],
         body = await read_limited_body(request, MAX_BODY_BYTES)
         try:
             event = await run_in_threadpool(parse_event, content_type, body)
-            result = await run_in_threadpool(store.save, camera, event)
+            if isinstance(allowed, CameraAuthorization):
+                result = await run_in_threadpool(store.save, camera, event, camera_revision=allowed.revision)
+            else:
+                result = await run_in_threadpool(store.save, camera, event)
             await run_in_threadpool(record_event, store.database.parent, "camera.accepted", "camera", camera=camera,
                                     status=200, bytes=len(body), duplicate=bool(result.get("duplicate")),
                                     photos=len(event.images), capture_age_ms=time.time_ns() // 1_000_000 - event.capture_ms)
@@ -97,6 +111,9 @@ def add_camera_intake(app: FastAPI, store: Store, can_post: Callable[[str, str],
             raise HTTPException(400, str(exc)) from exc
         except TesterDisabledError as exc:
             raise HTTPException(403, "Commissioning event intake is disabled") from exc
+        except CameraUnavailableError as exc:
+            raise HTTPException(401, "Camera configuration changed; send using the current camera credentials",
+                                headers={"WWW-Authenticate": 'Basic realm="PlateLog"'}) from exc
         except (sqlite3.Error, OSError) as exc:
             await run_in_threadpool(record_event, store.database.parent, "camera.storage_failed", "camera", level="error",
                                     error=exc, camera=camera, status=503)
@@ -122,7 +139,7 @@ def make_camera_receiver(data_dir: Path, allowed_host: str, *, production: bool 
                                     level="error" if response.status_code >= 500 else "warning",
                                     status=response.status_code, route=route_category(request.url.path), method=request.method)
         return response
-    add_camera_intake(app, store, lambda camera, header: camera_can_post(store, camera, header, production=production))
+    add_camera_intake(app, store, lambda camera, header: authenticate_camera(store, camera, header, production=production))
     return app
 
 

@@ -39,6 +39,8 @@ Use **IT-managed certificates** where available. The generated fallback defaults
 
 Use **Columns** to hide or show Name, PSF, History, Camera, Direction, View, Make, Model and Colour. Capture date on the main table is **DD/MM/YYYY**. Direction is **In/Out/Unknown**; View is independently **Front/Rear/Unknown**. The server clock and **Last read received** help identify stale intake. Synchronise cameras and Windows to the approved NTP source; changing the display timezone does not correct clock drift.
 
+Manage sources in **Admin → Axis cameras**. **Remove** asks for confirmation and removes that source's intake credentials; historical passes and photos remain searchable. Its camera-specific rule stays **Off** and pending actions are held. The built-in Tester cannot be removed.
+
 ![PlateLog live vehicle log and activity chart](docs/images/register.png)
 
 ## Site registration directory
@@ -70,11 +72,15 @@ Reports include **Device capture time**, **Server received time**, **Direction**
 
 Archives have no automatic expiry. Searches, history and exports include matching archive records automatically. Keep SQLite files on local storage. [Archiving](docs/ARCHIVING.md).
 
+Admin shows **Photo storage** in decimal GB. Archive status updates automatically with the current phase's progress and **Archived files** count; a percentage appears only when that phase has a reliable total.
+
 **Admin → Backups** schedules full recovery sets to a protected destination. Defaults are **03:00**, **7 successful copies**, and **disabled until configured**. Register the exact deployment ZIP and approved Python installer first. Recovery sets contain data, photos, archives, configuration, credentials and private keys; protect them with site-approved encryption and permissions. CSV reports are not recovery backups. [Backup and restore](docs/BACKUP-RESTORE.md).
 
 ## Alert rules and commissioning
 
 Rules select a camera scope and **Site Registered**, **Offboarded User**, **Site Unregistered** or **Blacklisted**, then send an approved **VAPIX** command or **SMTP** email. Start in **Log only**. Commission the actual destination before switching a rule to **Live**. An API/SMTP acknowledgement does not prove a physical relay action or inbox delivery. Unconfirmed actions are not automatically retried.
+
+For VAPIX, enter the destination device's **Username** and masked **Password** in the rule. Leave Password blank when editing to keep it. Windows protects new saved passwords with DPAPI; a complete protected [recovery backup](docs/BACKUP-RESTORE.md) is needed when rebuilding on another host. SMTP keeps its separate credential settings.
 
 ### Commissioning Tester
 

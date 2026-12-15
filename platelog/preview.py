@@ -59,7 +59,8 @@ from .tester import TESTER_CAMERA, TESTER_NAME, build_tester_bundle, tester_uri
 from .register_stats import render_stats
 from .registered_refresh import refresh_due_registrations, refresh_schedule, refresh_status, save_refresh_schedule
 from .recovery import RecoveryProfile
-from .store import RegistrationChanged, Store
+from .store import CameraChangedError, RegistrationChanged, Store
+from .vapix_credentials import validate_vapix_password
 from .time_ranges import form_controls as time_range_controls, resolve_window, time_bound
 from .vehicle_import import IMPORT_BYTES, parse_plate_import
 from .directory import STATUS_LABELS, REGISTRATION_FILTER_LABELS, REGISTRATION_FILTER_ERROR
@@ -1245,7 +1246,8 @@ def camera_table(rows: list[Row], selected: str | None, csrf: str = "", *, teste
         authentication = "No credentials · not permitted" if production and mode == "none" else CAMERA_AUTH_LABELS[mode]
         entries.append(f'''<tr{active}><th scope="row">{camera_id}</th>
             <td><code>/api/axis/{camera_id}/events</code></td><td>{authentication}</td>
-            <td>{username}</td><td><a href="/admin?{camera_url}#camera-editor" aria-label="Edit {camera_id}">Edit</a></td></tr>''')
+            <td>{username}</td><td><a href="/admin?{camera_url}#camera-editor" aria-label="Edit {camera_id}">Edit</a>
+            <a class="camera-remove" href="/admin/cameras/remove?{urlencode({'camera': row['id']})}" aria-label="Remove {camera_id}">Remove</a></td></tr>''')
     return f'''<p class="camera-scroll-hint muted">Scroll sideways to see all columns.</p>
         <div class="scroll camera-table" role="region" aria-label="Saved Axis cameras" tabindex="0">
         <table aria-label="Axis cameras"><thead><tr><th scope="col">Camera</th><th scope="col">POST path</th>
@@ -1325,10 +1327,53 @@ def csv_schedule_form(store: Store, csrf: str, zone: str, *, draft: dict | None 
         </form>{folder_notice}{result}</section>'''
 
 
+def archive_status_view(status: dict, zone: str, *, recovery_hold: bool = False) -> dict:
+    """Public job counters only; progress totals describe the current phase."""
+    status = status if isinstance(status, dict) else {}
+    result = status.get("result", "never")
+    result = result if isinstance(result, str) and result in {"never", "running", "written", "error"} else "never"
+    success = status.get("last_success")
+    if isinstance(success, dict):
+        success = success.get("completed_at") or success.get("attempted_at")
+    counts = {}
+    for key in ("passages", "packets", "photos", "files"):
+        value = status.get(key, 0)
+        counts[key] = f"{value:,}" if type(value) is int and value >= 0 else "Unavailable"
+    progress = status.get("progress") if isinstance(status.get("progress"), dict) else {}
+    phase_labels = {"preparing": "Preparing archive job", "recovering": "Checking interrupted archive work",
+                    "verifying": "Verifying archived files", "archiving": "Archiving older passages",
+                    "complete": "Archive job complete", "error": "Archive job stopped"}
+    phase = progress.get("phase")
+    phase = phase if isinstance(phase, str) and phase in phase_labels else ("verifying" if result == "running" else "complete" if result == "written" else "error" if result == "error" else "preparing")
+    done, total, unit = progress.get("completed"), progress.get("total"), progress.get("unit")
+    known = (type(done) is int and done >= 0 and type(total) is int and total > 0 and done <= total
+             and isinstance(unit, str) and unit in {"steps", "files", "bytes", "passages"})
+    label = phase_labels[phase]
+    if known and unit == "bytes":
+        detail = f"{done / 1_000_000_000:,.2f} GB of {total / 1_000_000_000:,.2f} GB checked"
+    elif known and unit != "steps":
+        detail = f"{done:,} of {total:,} {unit}"
+    else:
+        detail = "Working…" if result == "running" else ""
+    message = str(status.get("message") or "No archive has run yet.")
+    if recovery_hold and result == "running":
+        message = "Recovery hold is active. Archive jobs are paused."
+    return {"result": result, "message": message,
+            "attempted_at": format_timestamp(status.get("attempted_at"), zone, fallback="None yet"),
+            "last_success": format_timestamp(success, zone, fallback="None yet"), "counters": counts,
+            "busy": result == "running" and not recovery_hold,
+            "progress_visible": not recovery_hold and (result == "running" or bool(progress)),
+            "progress": {"phase": phase, "label": label, "detail": detail,
+                         "completed": done if known else 0, "total": total if known else None,
+                         "show_meter": result == "running" or known,
+                         "percent": round(done * 100 / total, 1) if known else None}}
+
+
 def archive_schedule_form(store: Store, csrf: str, zone: str, *, draft: dict | None = None,
-                          folder_result: str = "") -> str:
+                          folder_result: str = "", recovery_hold: bool = False) -> str:
     schedule = draft if draft is not None else archive_schedule(store)
     status = archive_status(store)
+    view = archive_status_view(status, zone, recovery_hold=recovery_hold)
     default_folder = str(store.database.parent / "archives")
     folder_value = schedule.get("folder") or default_folder
     live_days = field("archive-live-days", "Live data window (days)",
@@ -1342,19 +1387,12 @@ def archive_schedule_form(store: Store, csrf: str, zone: str, *, draft: dict | N
         f"Use a local server folder; UNC/network shares are not supported. Default: {default_folder}. The service account needs read/write access. Changing this destination affects NEW quarters only. Existing quarters, including the current quarter, stay and are appended at their original locations; files are not moved.", wide=True)
     counters = []
     for key, label in (("passages", "Passages"), ("packets", "Packets"), ("photos", "Photo references"),
-                       ("files", "Quarter files")):
-        value = status.get(key, 0)
-        text = f"{value:,}" if type(value) is int and value >= 0 else "Unavailable"
-        counters.append(f'<div><dt>{label}</dt><dd>{text}</dd></div>')
-    last_success = status.get("last_success")
-    if isinstance(last_success, dict):
-        last_success = last_success.get("completed_at") or last_success.get("attempted_at")
-    success = escape(format_timestamp(last_success, zone, fallback="None yet"))
-    attempted = status.get("attempted_at")
-    attempt = f'<p>Last attempt: {escape(format_timestamp(attempted, zone))}</p>' if attempted else ""
+                       ("files", "Archived files")):
+        counters.append(f'<div data-archive-counter="{key}"><dt>{label}</dt><dd>{view["counters"][key]}</dd></div>')
+    success = escape(view['last_success'])
     notice = f'<p class="folder-result" role="status">{escape(folder_result)}</p>' if folder_result else ""
-    message = escape(str(status.get("message", "No archive has run yet.")))
-    failure = status.get("result") == "error"
+    message = escape(view['message'])
+    failure = view['result'] == "error"
     saved = archive_schedule(store)
     paused = '<p class="notice" role="status">Archiving is paused. Existing archives remain searchable.</p>' if not saved['enabled'] else ''
     return f'''<section id="archive-settings"><h3>Automatic archiving</h3>
@@ -1366,10 +1404,17 @@ def archive_schedule_form(store: Store, csrf: str, zone: str, *, draft: dict | N
         <p>Archives are retained indefinitely. Photos have their own expiry setting in <a href="/admin?section=retention">Data &amp; retention</a>.</p>
         <form class="form-grid" method="post" action="/admin/archives"><input type="hidden" name="csrf" value="{escape(csrf)}">
         <label class="enable field-wide"><input type="checkbox" name="enabled" value="yes" {'checked' if schedule['enabled'] else ''}>Enable automatic archiving</label>
-        {live_days}{run_time}{folder}<p class="form-note">The summary above shows the saved settings. Quarter files use UTC calendar quarters: January–March, April–June, July–September and October–December. Disabling archiving pauses moves; it does not delete passages or hide existing archives. Photo expiry remains independent.</p>
+        {live_days}{run_time}{folder}<p class="form-note">The summary above shows the saved settings. Archived files are grouped by UTC calendar quarter: January–March, April–June, July–September and October–December. Disabling archiving pauses moves; it does not delete passages or hide existing archives. Photo expiry remains independent.</p>
         <div class="form-actions"><button type="submit">Save archive settings</button>
         <button class="secondary" type="submit" name="test_folder" value="yes" formnovalidate>Test folder</button></div></form>{notice}</section>
-        <section><h3>Archive status</h3><p class="notice{' error' if failure else ''}" role="{'alert' if failure else 'status'}">{message}</p>{attempt}<p>Last successful archive: {success}</p>
+        <section data-archive-status data-result="{escape(view['result'])}"><h3>Archive status {help_tip('archive-progress', 'Archive progress', 'Progress shows the current phase: checking existing archived files, then moving older passages. Counts may grow if more eligible reads arrive. Status updates automatically.')}</h3>
+        <p class="notice{' error' if failure else ''}" data-archive-message role="{'alert' if failure else 'status'}">{message}</p>
+        <div class="archive-job-progress" data-archive-progress{' hidden' if not view['progress_visible'] else ''}>
+        <label for="archive-job-progress" data-archive-progress-label>{escape(view['progress']['label'])}</label>
+        <progress id="archive-job-progress" aria-describedby="archive-progress-detail" max="100"{' hidden' if not view['progress']['show_meter'] else ''}{' value="' + str(view['progress']['percent']) + '"' if view['progress']['percent'] is not None else ''}></progress>
+        <span id="archive-progress-detail" data-archive-progress-detail>{escape(view['progress']['detail'])}</span></div>
+        <p>Last attempt: <span data-archive-attempt>{escape(view['attempted_at'])}</span></p>
+        <p>Last successful archive: <span data-archive-success>{success}</span></p>
         <h4>Last run</h4><dl class="storage-summary">{''.join(counters)}</dl><p class="form-note">Times shown in {escape(zone)}.</p></section>'''
 
 
@@ -1894,7 +1939,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                 Require staff sign-in to view the plate log</label>{staff}<p class="form-note">{note}</p>
                 <div class="form-actions"><button type="submit">Save plate log access</button></div></form></section>{password_form(csrf)}'''
         elif section == "archives":
-            content = archive_schedule_form(store, csrf, zone, draft=archive_draft, folder_result=archive_folder_result)
+            content = archive_schedule_form(store, csrf, zone, draft=archive_draft, folder_result=archive_folder_result,
+                                            recovery_hold=recovery_hold)
         elif section == "backups":
             content = backup_schedule_form(store, csrf, zone, recovery_config, draft=backup_draft,
                                            folder_result=backup_folder_result, recovery_hold=recovery_hold,
@@ -1905,7 +1951,9 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             last = store.setting("retention_last_run")
             storage = ''.join(f'<div><dt>{name}</dt><dd>{value}</dd></div>' for name, value in (
                 ("Passages", f'{counts["passages"]:,}'), ("Photos", f'{counts["photos"]:,}'),
-                ("Events", f'{counts["packets"]:,}'), ("Photo storage", f'{counts["photo_bytes"] / 1_048_576:.2f} MiB')))
+                ("Events", f'{counts["packets"]:,}'),
+                ('Photo storage' + help_tip('photo-storage-gb', 'Photo storage', 'Stored photo data in gigabytes (GB). One GB is 1,000,000,000 bytes.'),
+                 f'{counts["photo_bytes"] / 1_000_000_000:,.2f} GB')))
             photos = field("photo-days", "Keep photos (days)", f'<input type="number" name="photo_days" min="1" max="3650" value="{retention["photo_days"]}" required>',
                            "Default: 90 days; choose 1–3650 days independently of the live passage window. Expired images are permanently removed; their passage metadata remains searchable, including in archives.")
             content = f'''<section><h3>Live database storage</h3><dl class="storage-summary">{storage}</dl>
@@ -1977,7 +2025,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
               blacklist_entry: str = "", blacklist_remove: bool = False, blacklist_saved: bool = False,
               ignored_entry: str = "", ignored_remove: bool = False, ignored_saved: bool = False,
               archives_saved: bool = False, backups_saved: bool = False, backup_queued: bool = False,
-              account: str = "", account_saved: bool = False):
+              account: str = "", account_saved: bool = False, camera_removed: bool = False):
         if not persistent:
             return show("<p>Admin needs a persistent data directory and a password set on the server.</p>")
         if not transport_ok(request):
@@ -1989,7 +2037,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         if csrf:
             if current.startswith(INITIAL_ADMIN_PREFIX):
                 return initial_password_page(csrf)
-            message = ("User account saved." if account_saved else "Plate log access saved." if access_saved else "CSV schedule saved." if csv_saved else
+            message = ("Camera removed. Recorded passes and photos were kept; pending alarm actions were held." if camera_removed else
+                       "User account saved." if account_saved else "Plate log access saved." if access_saved else "CSV schedule saved." if csv_saved else
                        "Retention settings saved." if saved else "Sound settings saved." if sounds_saved else
                        "Blacklist updated." if blacklist_saved else "Ignored registrations updated." if ignored_saved else
                        "Archive settings saved." if archives_saved else "Backup settings saved." if backups_saved else
@@ -2127,11 +2176,13 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
     @app.post("/admin/alarms")
     async def save_alarm(request: Request):
         csrf, fields = await authorized_form(request, limit=12_288, max_fields=12)
+        password = fields.pop("password", "")
         camera = fields.get("camera", "")
         original_camera = fields.get("original_camera")
         try:
+            validate_vapix_password(password)
             rule = parse_rule(fields)
-            await run_in_threadpool(store.save_alarm_rule, camera, rule, original_camera=original_camera)
+            await run_in_threadpool(store.save_alarm_rule, camera, rule, original_camera=original_camera, password=password)
         except ValueError as exc:
             if "@" in fields.get("command", ""):
                 fields["command"] = ""
@@ -2336,6 +2387,15 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         return RedirectResponse("/admin?saved=true", status_code=303)
 
 
+    @app.get("/admin/archives/status")
+    def get_archive_status(request: Request):
+        if not admin_csrf(request):
+            raise HTTPException(403, "Sign in as administrator.")
+        zone = store.setting("display_timezone") or str(display_zone)
+        return Response(json.dumps({"status": archive_status_view(archive_status(store), zone,
+                                                                  recovery_hold=recovery_hold)}),
+                        media_type="application/json", headers={"Cache-Control": "no-store"})
+
     @app.post("/admin/archives")
     async def save_archives(request: Request):
         csrf, fields = await authorized_form(request, limit=16_384)
@@ -2504,6 +2564,46 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         enabled = fields.get("enabled") == "yes"
         await run_in_threadpool(store.set_tester_enabled, enabled)
         return RedirectResponse("/admin?section=axis-cameras", status_code=303)
+
+    def camera_removal_page(csrf: str, camera: str, *, message: str = "", status: int = 200) -> HTMLResponse:
+        config = store.camera(camera) if camera != TESTER_CAMERA and re.fullmatch(CAMERA_ID_PATTERN, camera) else None
+        if camera == TESTER_CAMERA or config is None:
+            return dashboard(csrf, message or ("The built-in Tester cannot be removed." if camera == TESTER_CAMERA else
+                             "This camera is no longer configured."), status if status >= 400 else 400, section="axis-cameras")
+        content = f'''<section class="danger-zone"><h3>Remove {escape(camera)}?</h3>
+            <p>Remove this camera's connection settings and stop accepting its events. Recorded passes, photos and archived history remain searchable.</p>
+            <p>Its camera-specific alarm rule will be set to Off, with its activity retained. Pending actions are held. An action already sent cannot be undone.</p>
+            <form method="post" action="/admin/cameras/remove">
+            <input type="hidden" name="csrf" value="{escape(csrf)}">
+            <input type="hidden" name="camera_id" value="{escape(camera)}">
+            <input type="hidden" name="revision" value="{escape(config['revision'])}">
+            <label class="enable"><input type="checkbox" name="confirm" value="yes" required>Remove this camera's connection settings</label>
+            <div class="form-actions"><button class="danger" type="submit">Remove camera</button>
+            <a href="/admin?section=axis-cameras">Cancel</a></div></form></section>'''
+        return HTMLResponse(page("Remove camera", admin_shell("axis-cameras", content, csrf, message=message,
+                            error=status >= 400)), status_code=status)
+
+    @app.get("/admin/cameras/remove", response_class=HTMLResponse)
+    def confirm_camera_removal(request: Request, camera: str = ""):
+        csrf = admin_csrf(request)
+        if not csrf:
+            raise HTTPException(403, "Sign in as administrator.")
+        return camera_removal_page(csrf, camera)
+
+    @app.post("/admin/cameras/remove")
+    async def remove_camera(request: Request):
+        csrf, fields = await authorized_form(request)
+        camera = fields.get("camera_id", "")
+        if fields.get("confirm") != "yes":
+            return camera_removal_page(csrf, camera, message="Confirm camera removal first.", status=400)
+        if "revision" not in fields:
+            return camera_removal_page(csrf, camera, message="Reload the confirmation before removing this camera.", status=409)
+        try:
+            await run_in_threadpool(store.remove_camera, camera, expected_revision=fields["revision"])
+        except ValueError as error:
+            return camera_removal_page(csrf, camera, message=str(error),
+                                       status=409 if isinstance(error, CameraChangedError) else 400)
+        return RedirectResponse("/admin?section=axis-cameras&camera_removed=true", status_code=303)
 
     @app.post("/admin/cameras")
     async def save_camera(request: Request):

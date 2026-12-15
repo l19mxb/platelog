@@ -442,9 +442,10 @@ def _secret_references(db):
 
 
 def _secret_values(db):
+    from .vapix_credentials import resolve_vapix_password
     values, references = {}, []
     for name, required in sorted(_secret_references(db).items()):
-        value = os.environ.get(name)
+        value = resolve_vapix_password(name, db=db) if name.startswith('PLATELOG_AXIS_RELAY_PASSWORD_') else os.environ.get(name)
         if required and not value or value and len(value.encode()) > 16384:
             raise BackupUnavailable('A configured runtime password is unavailable. IT must restore its secret source before a full backup can succeed.')
         if value:

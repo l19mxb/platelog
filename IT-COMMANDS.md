@@ -95,6 +95,12 @@ Keep the same `-SettingsPath` when non-default. This enables camera HTTPS on the
 
 After enabling camera HTTPS or changing launch options, [re-register recovery media](#schedule-full-recovery-backups) with the matching options and restart through the supervisor. Full backups remain unavailable while the active launch differs from its recovery registration.
 
+## Remove a camera
+
+Open **Admin → Axis cameras → Remove**, review the source and confirm. This removes its intake credentials and blocks stale in-flight requests; it does not delete historical passes, photos or archives. History/search can still show its camera name.
+
+Its camera-specific rule is retained **Off**, and pending actions for that source are held, including pending All cameras matches. Re-adding the same camera does not re-enable that retained rule. An action already dispatched cannot be undone. The built-in **Tester** cannot be removed; use its commissioning enable switch instead.
+
 ## Renew or change the HTTPS certificate
 
 In Administrator PowerShell from the installed package folder:
@@ -104,6 +110,15 @@ In Administrator PowerShell from the installed package folder:
 ```
 
 Choose IT-managed or PlateLog-generated and review the expiry. For a generated replacement, prepare its new public trust on clients. After any TLS asset changes, including managed PEM replacement at the same path, [re-register recovery media](#schedule-full-recovery-backups) with the active files/options, preserving aliases and storage bindings, then restart through the supervisor. Otherwise full backups remain unavailable. See [certificate maintenance](docs/CERTIFICATES.md#renewal).
+
+## Optional VAPIX commands
+
+1. Permit outbound HTTPS only to the approved Axis destination and verify its certificate trust under the runtime identity.
+2. In **Admin → Alarm rules**, choose the source, trigger and VAPIX action, then paste the approved timed command URL.
+3. Enter the destination device's **Username** and masked **Password**. These may differ from the source camera's POST credentials. Leave Password blank when editing to keep the saved value; it is never displayed back.
+4. Save in **Log only**, check a controlled match, then witness the approved physical effect before enabling **Live**.
+
+New passwords are stored as Windows DPAPI machine-protected ciphertext, not plaintext, in the protected database. Keep database permissions restricted. Existing IT-managed environment credentials remain supported without exposing a variable-reference field in this rule editor. A database-only copy cannot transfer those encrypted passwords to a different Windows host; use a [full recovery ZIP](docs/BACKUP-RESTORE.md), which includes the referenced recovery secrets. SMTP authentication remains separate.
 
 ## Optional email alerts (SMTP)
 

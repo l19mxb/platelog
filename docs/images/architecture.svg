@@ -62,7 +62,7 @@
   <text x="566" y="817" font-size="14" fill="#26384a">SQLite (WAL): passages, directory, settings, rules and audit</text>
   <text x="566" y="839" font-size="14" fill="#26384a">Quarterly SQLite archives + retained JPEG photos</text>
   <text x="566" y="861" font-size="14" fill="#26384a">Separate startup configuration and TLS certificate / key files</text>
-  <text x="566" y="883" font-size="14" fill="#26384a">Destination passwords supplied through runtime environment</text>
+  <text x="566" y="883" font-size="14" fill="#26384a">VAPIX: protected saved password · SMTP: runtime environment</text>
   <text x="566" y="905" font-size="14" fill="#26384a">Default: 90 live days / nightly archives / 90-day photos</text>
   <text x="566" y="927" font-size="14" fill="#26384a">Archives retained; IT sets backup and disposal policy</text>
   <rect x="1280" y="112" width="288" height="868" rx="10" fill="#fafbfc" stroke="#b1bec9" stroke-width="1.5" stroke-dasharray="7 5"/>

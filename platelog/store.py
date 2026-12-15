@@ -33,6 +33,15 @@ LEGACY_RETENTION = {**DEFAULT_RETENTION, "enabled": False}
 IMPORT_HISTORY_LIMIT = 30
 DEFAULT_HISTORY_DAYS = 30
 
+
+class CameraUnavailableError(ValueError):
+    """The authenticated source was removed, disabled or changed before save."""
+
+
+class CameraChangedError(ValueError):
+    """The camera changed after an administrator opened its confirmation."""
+
+
 ALARM_RULE_SCHEMA = f"""CREATE TABLE IF NOT EXISTS alarm_rules (
     camera TEXT PRIMARY KEY,
     mode TEXT NOT NULL CHECK (mode IN ('off', 'log', 'live')),
@@ -458,11 +467,14 @@ class Store:
     def camera(self, camera_id: str) -> sqlite3.Row | dict[str, str] | None:
         if camera_id == TESTER_CAMERA:
             if not self.tester_enabled():
-                return {"mode": "disabled", "username": TESTER_CAMERA, "verifier": ""}
+                return {"mode": "disabled", "username": TESTER_CAMERA, "verifier": "", "revision": ""}
             credential = tester_credentials(self.database.parent)
-            return {"mode": "basic", "username": credential["username"], "verifier": credential["verifier"]}
+            return {"mode": "basic", "username": credential["username"], "verifier": credential["verifier"], "revision": ""}
         with closing(self.connect()) as db:
-            return db.execute("SELECT mode, username, verifier FROM camera_settings WHERE id=?", (camera_id,)).fetchone()
+            return db.execute("""SELECT mode,username,verifier,coalesce(
+                                    (SELECT value FROM settings WHERE name=?),'') AS revision
+                                 FROM camera_settings WHERE id=?""",
+                              ("camera_revision:" + camera_id, camera_id)).fetchone()
 
     def save_camera(self, camera_id: str, mode: str, username: str, verifier: str) -> None:
         if camera_id == TESTER_CAMERA:
@@ -479,7 +491,44 @@ class Store:
             db.execute("""INSERT INTO camera_settings VALUES (?, ?, ?, ?)
                           ON CONFLICT(id) DO UPDATE SET mode=excluded.mode, username=excluded.username,
                           verifier=excluded.verifier""", (camera_id, mode, username, verifier))
+            db.execute("INSERT INTO settings VALUES (?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+                       ("camera_revision:" + camera_id, uuid4().hex))
             self._audit(db, f"Camera {camera_id} configured ({mode})")
+
+    def remove_camera(self, camera_id: str, *, expected_revision: str) -> dict:
+        """Remove source credentials while retaining evidence and inert rule history."""
+        if camera_id == TESTER_CAMERA:
+            raise ValueError("Tester is a built-in camera and cannot be removed. Use its commissioning enable switch instead.")
+        if not isinstance(camera_id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", camera_id):
+            raise ValueError("Choose a configured Axis camera to remove.")
+        if not isinstance(expected_revision, str):
+            raise CameraChangedError("Reload the camera confirmation before removing it.")
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM camera_settings WHERE id=?", (camera_id,)).fetchone():
+                raise CameraChangedError("This camera has already been removed. Reload the cameras page.")
+            current = db.execute("SELECT value FROM settings WHERE name=?", ("camera_revision:" + camera_id,)).fetchone()
+            if (current[0] if current else "") != expected_revision:
+                raise CameraChangedError("This camera changed after the confirmation was opened. Reload and check its details.")
+            now_ms = time.time_ns() // 1_000_000
+            # Preserve activity foreign keys and an Off override: re-adding this
+            # ID must not silently activate an All cameras rule.
+            rule = db.execute("UPDATE alarm_rules SET mode='off',revision=? WHERE camera=?",
+                              (uuid4().hex, camera_id))
+            source = "(camera=? OR passage_id IN (SELECT id FROM passages WHERE camera=?))"
+            dispatching = db.execute(f"SELECT count(*) FROM alarm_runs WHERE result='dispatching' AND {source}",
+                                     (camera_id, camera_id)).fetchone()[0]
+            pending = db.execute(f"""UPDATE alarm_runs SET result='held',result_ms=?,detail='Source camera removed.'
+                                     WHERE result='pending' AND {source}""", (now_ms, camera_id, camera_id))
+            db.execute("DELETE FROM camera_settings WHERE id=?", (camera_id,))
+            # Reject authenticated requests still reading their bodies. A later
+            # configuration of this ID receives a different revision.
+            db.execute("INSERT INTO settings VALUES (?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+                       ("camera_revision:" + camera_id, uuid4().hex))
+            self._audit(db, f"Camera {camera_id} removed; historical passages and photos retained; "
+                           f"{pending.rowcount} pending alarm actions held")
+            return {"removed": True, "rule_disabled": bool(rule.rowcount),
+                    "pending_held": pending.rowcount, "dispatching": dispatching}
 
     def passage_cameras(self, *, include_archives: bool = False) -> set[str]:
         if type(include_archives) is not bool:
@@ -531,15 +580,19 @@ class Store:
                        (time.time_ns() // 1_000_000,))
             self._audit(db, "SMTP settings saved")
 
-    def save_alarm_rule(self, camera: str, rule: AlarmRule, *, original_camera: str | None = None) -> None:
+    def save_alarm_rule(self, camera: str, rule: AlarmRule, *, original_camera: str | None = None,
+                        password: str | None = None) -> None:
+        from dataclasses import replace
+        from .vapix_credentials import (new_reference, protect_vapix_password, resolve_vapix_password,
+                                        setting_name, validate_vapix_password)
+
+        if password is not None:
+            validate_vapix_password(password)
         if type(rule.include_tester) is not bool or (rule.include_tester and camera not in {ALL_CAMERAS, TESTER_CAMERA}):
             raise ValueError("Include Tester is available only for All cameras.")
         if rule.pulse_kind not in {"virtual", "output"}:
             raise ValueError("Choose a supported Axis pulse kind.")
         include_tester = rule.include_tester or camera == TESTER_CAMERA
-        values = (rule.mode, rule.trigger, rule.module, rule.virtual_input, rule.pulse_seconds,
-                  rule.username, rule.secret_name, rule.action, rule.email_recipients, rule.email_subject,
-                  rule.pulse_kind, int(include_tester))
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             if camera not in {ALL_CAMERAS, TESTER_CAMERA} and not db.execute("SELECT 1 FROM camera_settings WHERE id=?", (camera,)).fetchone():
@@ -549,8 +602,23 @@ class Store:
                     raise ValueError("The original alarm rule no longer exists. Reload the rules page.")
                 if original_camera != camera and db.execute("SELECT 1 FROM alarm_rules WHERE camera=?", (camera,)).fetchone():
                     raise ValueError("That camera already has a rule. Edit its existing rule instead.")
-            if rule.mode == "live" and rule.action != "smtp" and not (rule.module and rule.username and os.environ.get(rule.secret_name)):
-                raise ValueError("Live mode needs a timed HTTPS command, an Axis username, and a password variable set for the PlateLog service.")
+            if rule.action != "smtp":
+                if password:
+                    reference = new_reference()
+                    encrypted = protect_vapix_password(reference, password)
+                    db.execute("INSERT INTO settings VALUES (?,?)", (setting_name(reference), encrypted))
+                    rule = replace(rule, secret_name=reference)
+                elif password is not None and not rule.secret_name:
+                    previous = db.execute("SELECT secret_name FROM alarm_rules WHERE camera=?",
+                                          (original_camera if original_camera is not None else camera,)).fetchone()
+                    if previous:
+                        rule = replace(rule, secret_name=previous[0])
+            values = (rule.mode, rule.trigger, rule.module, rule.virtual_input, rule.pulse_seconds,
+                      rule.username, rule.secret_name, rule.action, rule.email_recipients, rule.email_subject,
+                      rule.pulse_kind, int(include_tester))
+            if rule.mode == "live" and rule.action != "smtp" and not (
+                    rule.module and rule.username and resolve_vapix_password(rule.secret_name, db=db)):
+                raise ValueError("Live mode needs a timed HTTPS command, an Axis username and an available password.")
             smtp = db.execute("SELECT value FROM settings WHERE name='smtp_settings'").fetchone()
             if rule.mode == "live" and rule.action != "vapix" and not (rule.email_recipients and smtp and smtp_ready(json.loads(smtp[0]))):
                 raise ValueError("Live email needs recipients and SMTP settings configured for the PlateLog service.")
@@ -1118,12 +1186,20 @@ class Store:
         )
         return passage, True
 
-    def save(self, camera: str, event: Event) -> dict:
+    def save(self, camera: str, event: Event, *, camera_revision: str | None = None) -> dict:
+        if camera_revision is not None and not isinstance(camera_revision, str):
+            raise CameraUnavailableError("The camera configuration is no longer available.")
         try:
             with closing(self.connect()) as db, db:
                 db.execute("BEGIN IMMEDIATE")
                 if camera == TESTER_CAMERA and not self._tester_enabled(db):
                     raise TesterDisabledError("Commissioning Tester is disabled.")
+                if camera != TESTER_CAMERA:
+                    revision = db.execute("SELECT value FROM settings WHERE name=?", ("camera_revision:" + camera,)).fetchone()
+                    source = db.execute("SELECT mode FROM camera_settings WHERE id=?", (camera,)).fetchone()
+                    if ((revision is not None and source is None) or (camera_revision is not None and
+                            (source is None or source["mode"] == "disabled" or camera_revision != (revision[0] if revision else "")))):
+                        raise CameraUnavailableError("The camera was removed, disabled or changed before the event could be stored.")
                 found = db.execute(
                     "SELECT id, passage_id FROM packets WHERE camera=? AND fingerprint=?",
                     (camera, event.fingerprint),

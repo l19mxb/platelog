@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from .admin_ui import field, help_tip
-from .alarms import ALL_CAMERAS, ALARM_ACTIONS, ALARM_MODES, ALARM_TRIGGERS, MAX_COMMAND_LENGTH, SECRET_PREFIX, pulse_path
+from .alarms import ALL_CAMERAS, ALARM_ACTIONS, ALARM_MODES, ALARM_TRIGGERS, MAX_COMMAND_LENGTH, pulse_path
 from .email_alerts import DEFAULT_SUBJECT, SECURITY_LABELS, SMTP_SECRET_PREFIX
 from .display_time import format_datetime
 from .tester import TESTER_CAMERA
@@ -50,9 +50,8 @@ def rule_editor(csrf: str, camera_control: str, fields: dict, *, editing: bool) 
                     "Use a timed HTTPS virtual-input URL, or /axis-cgi/io/port.cgi?action=2%3A%2F2000%5C for physical output 2 active for two seconds then inactive. Output pulses require an inactive output and 1–30 whole seconds. HTTPS certificates are verified; unconfirmed commands are not resent.", wide=True)
     username = field("rule-username", "Username", f'<input name="username" maxlength="128" value="{escape(fields.get("username", ""))}" autocomplete="off">',
                      "The destination Axis device's operator username. This can differ from the source camera's POST credentials.")
-    secret = field("rule-secret", "Password variable", f'<input name="secret_name" maxlength="80" value="{escape(fields.get("secret_name", ""))}" '
-                   f'placeholder="{SECRET_PREFIX}ENTRY" spellcheck="false" autocomplete="off">',
-                   f"Enter the environment variable name, beginning with {SECRET_PREFIX}. IT supplies its value to the PlateLog service. Do not paste the password here.")
+    secret = field("rule-password", "Password", '<input type="password" name="password" maxlength="1024" autocomplete="new-password">',
+                   "The destination Axis device's password. Leave blank when editing to keep the existing password. Windows protects a new password in the data store; it is never displayed. Existing IT-managed credentials remain supported.")
     recipients = field("rule-recipients", "Recipients", f'<input name="email_recipients" maxlength="2560" '
                        f'value="{escape(fields.get("email_recipients", ""))}" placeholder="gatehouse@example.internal" spellcheck="false">',
                        "Up to 10 email addresses separated by commas. Use addresses only, without display names.")

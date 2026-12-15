@@ -163,6 +163,13 @@ CSS = """
 .admin-content .camera-table :is(td,th) { font-size:14px; padding:11px 12px; }
 .admin-content table code { font-size:12px; overflow-wrap:anywhere; white-space:normal; }
 .admin-content .camera-table code { max-width:40ch; display:inline-block; }
+.admin-content .camera-table a + a { margin-left:12px; }
+.admin-content .camera-remove { color:#912323; }
+.archive-job-progress { display:grid; gap:8px; max-width:640px; margin:12px 0 18px; }
+.archive-job-progress label { font-weight:600; }
+.archive-job-progress progress { width:100%; height:18px; accent-color:#194b79; }
+[data-archive-status][data-result="error"] progress { accent-color:#912323; }
+.archive-job-progress span { color:#4b5d70; font-size:14px; }
 .admin-content .camera-password input { width:100%; }
 .admin-content .alarm-rule-form { display:block; }
 .admin-content .alarm-action-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 24px;
@@ -345,6 +352,48 @@ JS = r"""
         const warning = document.querySelector('[data-smtp-plain-warning]');
         function updateSecurity() { warning.hidden = security.value !== 'none'; }
         security.addEventListener('change', updateSecurity); updateSecurity();
+    }
+    const archive = document.querySelector('[data-archive-status]');
+    if (archive) {
+        let stopped = false, busy = archive.dataset.result === 'running';
+        const progress = archive.querySelector('progress');
+        function text(selector, value, fallback = 'None yet') {
+            const element = archive.querySelector(selector), label = value || fallback;
+            if (element && element.textContent !== label) element.textContent = label;
+        }
+        async function updateArchive() {
+            if (stopped) return;
+            try {
+                const response = await fetch('/admin/archives/status', {credentials:'same-origin', cache:'no-store'});
+                if (response.status === 403) {
+                    text('[data-archive-message]', 'Admin session expired. Sign in again to check archive status.');
+                    archive.querySelector('[data-archive-progress]').hidden = true;
+                    stopped = true; return;
+                }
+                if (!response.ok) throw new Error('Archive status is temporarily unavailable. Retrying…');
+                const state = (await response.json()).status;
+                busy = state.busy;
+                archive.dataset.result = state.result;
+                text('[data-archive-message]', state.message);
+                text('[data-archive-attempt]', state.attempted_at);
+                text('[data-archive-success]', state.last_success);
+                for (const key of ['passages','packets','photos','files']) {
+                    text('[data-archive-counter="' + key + '"] dd', state.counters[key]);
+                }
+                const message = archive.querySelector('[data-archive-message]');
+                message.classList.toggle('error', state.result === 'error');
+                message.setAttribute('role', state.result === 'error' ? 'alert' : 'status');
+                archive.querySelector('[data-archive-progress]').hidden = !state.progress_visible;
+                text('[data-archive-progress-label]', state.progress.label);
+                text('[data-archive-progress-detail]', state.progress.detail, '');
+                progress.hidden = !state.progress.show_meter;
+                if (state.progress.percent === null) progress.removeAttribute('value');
+                else progress.value = state.progress.percent;
+            } catch (error) { text('[data-archive-message]', error.message); }
+            if (!stopped) setTimeout(updateArchive, document.hidden ? 30000 : busy ? 2000 : 10000);
+        }
+        addEventListener('pagehide', () => { stopped = true; }, {once:true});
+        setTimeout(updateArchive, 1000);
     }
     const backup = document.querySelector('[data-backup-status]');
     if (backup) {

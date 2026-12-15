@@ -26,7 +26,9 @@ One verified recovery ZIP contains:
 
 Camera intake can continue during backup. Photo-file deletion is deferred while the snapshot's evidence is copied; archive moves coordinate with the database snapshot. A missing required archive or retained photo fails the job. Incomplete files are not published as successful backups. Retention removes only this installation's completed backup sets after a new verified backup succeeds.
 
-Only referenced notification password variables are copied. A password never configured for an inactive rule remains absent and is labelled accordingly; a missing password required by a Live rule fails the backup. A successful folder test checks private permissions as well as writing, reading and removing a test file.
+Only referenced notification secrets are copied: saved VAPIX passwords and legacy environment-based VAPIX/SMTP credentials. A password never configured for an inactive rule remains absent and is labelled accordingly; a missing password required by a Live rule fails the backup. A successful folder test checks private permissions as well as writing, reading and removing a test file.
+
+New VAPIX passwords are DPAPI machine-protected ciphertext in SQLite. Copying that database alone to another Windows host does not transfer access to those passwords. The **full recovery ZIP** includes the referenced decrypted password values in its protected recovery-secret component; the restored launcher supplies them when the original machine's ciphertext cannot be decrypted. Protect the entire recovery ZIP, not just the database. SMTP's service-environment configuration is unchanged.
 
 Backups contain personal data and secrets. They are **not encrypted by PlateLog**. Use protected storage, restricted permissions and IT-approved encryption at rest and in transit. Keep a trusted copy of the backup checksum separately: a checksum detects changed bytes, but does not authenticate an attacker-controlled replacement.
 

@@ -42,6 +42,10 @@ Column checkboxes only change the table display. They do not remove Name/PSF fro
 5. **Test reports.** In **Daily reports**, run **Test folder** using the actual runtime context. Verify a prior-local-day CSV with headers and expected counts. Existing date files are preserved; agree how to check/backfill missing reports after downtime. Test a bounded Excel export and approved photo use.
 6. **Set time and capacity.** Use the site's internal time source for Windows and cameras. Display time zone does not fix device clock drift. Size disk and backups using measured photos and peak traffic; monitor free space and capture/receipt discrepancies.
 
+**Photo storage** uses decimal GB (**1 GB = 1,000,000,000 bytes**), not total disk usage or free space. Archive progress describes its current phase, not an overall completion estimate; an unknown total displays an indeterminate bar. Check the final job result as well as the **Archived files** count.
+
+Retire a source through **Admin → Axis cameras → Remove** and its confirmation. This deletes intake credentials while preserving historical passes, photos and archives. The specific rule remains Off and pending source actions are held, including All cameras matches; dispatches already claimed cannot be undone. Re-adding the ID does not re-enable its retained rule. Remove obsolete camera-side destinations and firewall access through the site's change process. Tester is protected from removal and has a separate commissioning gate.
+
 ## 5. Commission notifications
 
 Keep rules **Off** or **Log only** until their destination is approved. Witness each approved physical/email effect during site commissioning; an application response is not that evidence.
@@ -52,7 +56,9 @@ Select one trigger: **Site Registered**, **Offboarded User**, **Site Unregistere
 
 ### VAPIX
 
-Record the source camera, trigger, destination, virtual input or physical output, duration, expected physical effect and credential mapping. Supply each password through the approved supervisor/vault environment using its `PLATELOG_AXIS_RELAY_PASSWORD_…` reference. Verify certificate trust and effective egress under the runtime identity. In an approved test window, witness a controlled output and its return to idle. **Accepted** confirms the API response, not the physical effect.
+Record the source camera, trigger, destination, virtual input or physical output, duration, expected physical effect and least-privileged device account. Enter the destination's **Username** and masked **Password** in the rule; a blank Password on edit keeps the existing credential. Password values and internal references are not displayed by this editor. Existing IT-managed environment references remain supported for compatibility. Verify certificate trust and effective egress under the runtime identity. In an approved test window, witness a controlled output and its return to idle. **Accepted** confirms the API response, not the physical effect.
+
+New VAPIX passwords use Windows **DPAPI machine-scope protection** in the database; the database does not store those values as plaintext. This protects the saved value, not the whole database, and does not replace its restrictive ACLs or protect against an administrator on that Windows host. A ciphertext-only database copy is not portable to another host. Use the complete [recovery backup](BACKUP-RESTORE.md), which contains referenced password values for rebuilding and must itself be protected with approved encryption and access controls. SMTP's environment-based credential configuration is unchanged.
 
 For a direct physical output pulse, the accepted form is `https://axis.example.internal/axis-cgi/io/port.cgi?action=2%3A%2F2000%5C`: output 2 active for two seconds, then inactive. Ports are 1–64 and whole-second durations are 1–30. PlateLog reads the port direction and inactive state before sending one camera-timed pulse; an already-active output is held. It checks the reported state after the duration and does not retry an uncertain action or send an extra off command. Actual wiring/polarity still needs witnessed acceptance. [Axis I/O API](https://developer.axis.com/vapix/network-video/input-and-outputs/)
 

@@ -2,7 +2,6 @@
 
 import base64
 import http.client
-import os
 import re
 import ssl
 import time
@@ -15,6 +14,7 @@ from xml.etree import ElementTree
 
 from .email_alerts import DEFAULT_SUBJECT, recipients, send_alarm_email, subject_template
 from .diagnostics import record_event
+from .vapix_credentials import resolve_vapix_password
 
 if TYPE_CHECKING:
     from .store import Store
@@ -148,9 +148,9 @@ def pulse_axis(module: str, virtual_input: int, seconds: int, username: str, sec
         return pulse_output(module, virtual_input, seconds, username, secret_name, data_dir=data_dir, camera=camera)
     if pulse_kind != "virtual":
         return "failed", "Unknown Axis pulse kind; no command sent."
-    password = os.environ.get(secret_name)
+    password = resolve_vapix_password(secret_name, data_dir=data_dir)
     if not password:
-        return "failed", "The PlateLog service cannot read the configured password variable."
+        return "failed", "The PlateLog service cannot read the configured Axis password."
     basic = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
     with closing(http.client.HTTPSConnection(module, timeout=AXIS_TIMEOUT, context=ssl.create_default_context())) as axis:
         try:
@@ -201,9 +201,9 @@ def pulse_output(module: str, port: int, seconds: int, username: str, secret_nam
     """One camera-timed physical pulse, with read-only guards and no resend."""
     if type(port) is not int or type(seconds) is not int or not 1 <= port <= 64 or not 1 <= seconds <= MAX_PULSE_SECONDS:
         return "failed", "Invalid timed output pulse; no command sent."
-    password = os.environ.get(secret_name)
+    password = resolve_vapix_password(secret_name, data_dir=data_dir)
     if not password:
-        return "failed", "The PlateLog service cannot read the configured password variable."
+        return "failed", "The PlateLog service cannot read the configured Axis password."
     basic = base64.b64encode(f"{username}:{password}".encode()).decode("ascii")
     headers = {"Authorization": f"Basic {basic}", "Accept": "text/plain", "Cache-Control": "no-store"}
     attempted = False

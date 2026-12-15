@@ -13,7 +13,7 @@ from unittest.mock import patch
 from platelog.archives import archive_now, archive_schedule
 from platelog.axis import parse_event
 from platelog.credentials import password_verifier
-from platelog.preview import make_preview
+from platelog.preview import archive_status_view, make_preview
 from platelog.simulator import payload
 from platelog.store import Store
 from test_blacklist import cookie_value
@@ -84,7 +84,7 @@ class ArchiveAdminTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b'Archives are retained indefinitely', page)
         self.assertIn(b'NEW quarters only', page)
         self.assertIn(b'Existing quarters, including the current quarter', page)
-        self.assertIn(b'Last successful archive: None yet', page)
+        self.assertIn(b'data-archive-success>None yet</span>', page)
         _, _, retention = await self.call('/admin?section=retention', cookie=self.cookie)
         self.assertIn(b'Automatic photo cleanup', retention)
         self.assertIn(b'legacy 360-day passage setting is inactive', retention)
@@ -162,9 +162,64 @@ class ArchiveAdminTests(unittest.IsolatedAsyncioTestCase):
         }), 'Synthetic archive status')
         _, _, page = await self.call(ADMIN, cookie=self.cookie)
         self.assertIn(b'role="alert">Failed &lt;synthetic&gt;', page)
-        self.assertIn(b'Last successful archive: 9 December 2026 02:00', page)
+        self.assertIn(b'Last successful archive:', page)
+        self.assertIn(b'data-archive-success>9 December 2026 02:00', page)
         self.assertIn(b'<dt>Passages</dt><dd>7</dd>', page)
         self.assertIn(b'<dt>Packets</dt><dd>9</dd>', page)
+
+    async def test_live_archive_status_is_admin_only_and_does_not_expose_extra_settings(self):
+        self.assertEqual((await self.call('/admin/archives/status'))[0], 403)
+        self.store.set_setting('archive_status', json.dumps({
+            'result': 'running', 'message': 'Verifying archived files.', 'private_path': 'private-do-not-publish',
+            'passages': 4, 'progress': {'phase': 'verifying', 'completed': 2_000_000_000,
+                                      'total': 4_000_000_000, 'unit': 'bytes'},
+        }), 'Synthetic progress')
+        status, headers, body = await self.call('/admin/archives/status', cookie=self.cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers[b'cache-control'], b'no-store')
+        view = json.loads(body)['status']
+        self.assertEqual(view['progress']['percent'], 50)
+        self.assertEqual(view['progress']['detail'], '2.00 GB of 4.00 GB checked')
+        self.assertEqual(view['counters']['passages'], '4')
+        self.assertNotIn(b'private-do-not-publish', body)
+        _, _, page = await self.call(ADMIN, cookie=self.cookie)
+        self.assertIn(b'<progress ', page)
+        self.assertIn(b'value="50.0"', re.search(rb'<progress[^>]+>', page).group(0))
+        self.assertIn(b'Archived files', page)
+        self.assertNotIn(b'Quarter files', page)
+
+    async def test_legacy_running_status_is_indeterminate_and_error_text_is_escaped(self):
+        self.store.set_setting('archive_status', json.dumps({'result': 'running', 'message': 'Checking <synthetic>'}), 'Synthetic progress')
+        _, _, page = await self.call(ADMIN, cookie=self.cookie)
+        self.assertNotIn(b'value=', re.search(rb'<progress[^>]+>', page).group(0))
+        self.assertIn(b'Checking &lt;synthetic&gt;', page)
+        self.assertIn(b'data-archive-status', page)
+
+    async def test_photo_storage_uses_decimal_gigabytes(self):
+        counts, changes = self.store.admin_overview()
+        counts = {**counts, 'photo_bytes': int(30225.66 * 1_048_576)}
+        with patch.object(Store, 'admin_overview', return_value=(counts, changes)):
+            status, _, page = await self.call('/admin?section=retention', cookie=self.cookie)
+        self.assertEqual(status, 200)
+        self.assertIn(b'31.69 GB', page)
+        self.assertIn(b'1,000,000,000 bytes', page)
+        self.assertNotIn(b'30225.66 MiB', page)
+
+    def test_unknown_or_invalid_progress_never_invents_a_percentage(self):
+        for progress in ({}, {'completed': True, 'total': 1, 'unit': 'files'},
+                         {'completed': 1, 'total': 0, 'unit': 'files'},
+                         {'completed': 5, 'total': 4, 'unit': 'files'},
+                         {'completed': 1, 'total': 2, 'unit': {}}, {'phase': []}):
+            with self.subTest(progress=progress):
+                view = archive_status_view({'result': 'running', 'progress': progress}, 'UTC')
+                self.assertIsNone(view['progress']['percent'])
+        paused = archive_status_view({'result': 'running'}, 'UTC', recovery_hold=True)
+        self.assertFalse(paused['busy'])
+        self.assertFalse(paused['progress_visible'])
+        self.assertIn('paused', paused['message'])
+        failed = archive_status_view({'result': 'error', 'progress': {'phase': 'error'}}, 'UTC')
+        self.assertFalse(failed['busy'])
+        self.assertFalse(failed['progress']['show_meter'])
 
     async def test_search_and_excel_include_archives_while_live_stays_hot_only(self):
         cold, hot = self.archived_fixture()
