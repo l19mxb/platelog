@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from platelog.admin_ui import SITE_REGISTRATION_HELP, TERMINOLOGY_HELP, TERM_LABELS, term_tip
 from platelog.axis import parse_event
-from platelog.directory_admin import render_directory
+from platelog.directory_admin import directory_page, render_directory
 from platelog.import_review import review_content
 from platelog.preview import make_preview, registered_vehicles_form
 from platelog.simulator import payload
@@ -87,6 +87,8 @@ class TerminologyDefinitionTests(unittest.TestCase):
         self.assertTrue(required <= TERMINOLOGY_HELP.keys())
         self.assertTrue(required <= TERM_LABELS.keys())
         meanings = {key: TERMINOLOGY_HELP[key].casefold() for key in required}
+        self.assertIn("recorded", meanings["name"])
+        self.assertIn("cardholder", meanings["name"])
         self.assertIn("does not identify the driver", meanings["name"])
         self.assertIn("several linked people", meanings["name"])
         self.assertIn("unique user identifier", meanings["psf"])
@@ -96,6 +98,7 @@ class TerminologyDefinitionTests(unittest.TestCase):
         for word in ("commas", "spaces", "removed"):
             self.assertIn(word, meanings["plate"])
         self.assertIn("at least one linked record is yes", meanings["registered"])
+        self.assertIn("for imports with an authorised column", meanings["registered"])
         self.assertIn("no linked yes record", meanings["offboarded"])
         self.assertIn("absent", meanings["unregistered"])
         self.assertIn("does not refer to road registration", meanings["unregistered"])
@@ -162,6 +165,16 @@ class AdminTerminologySurfaceTests(TemporaryDirectoryFixture, unittest.TestCase)
         self.assertIn(SITE_REGISTRATION_HELP, parsed.tooltip_text)
         self.assertIn(TERMINOLOGY_HELP["registered"], parsed.titles)
         self.assertIn(TERMINOLOGY_HELP["offboarded"], parsed.titles)
+        # A legacy Plate-only import is still registered without fabricating
+        # an explicit Yes row, a cardholder identity or legal ownership.
+        legacy = parse_plate_import(b"Plate\r\nLEGACY1\r\n", "csv")
+        preview = self.store.registration_import(legacy.plates, False, imported=legacy)
+        self.store.registration_import(legacy.plates, False, preview["revision"], imported=legacy)
+        self.assertEqual(directory_page(self.store, "LEGACY1").rows[0]["status"], "registered")
+        legacy_html = render_directory(self.store, "LEGACY1")
+        legacy_help = assert_accessible_help(self, legacy_html)
+        self.assertIn(TERMINOLOGY_HELP["registered"], legacy_help.titles)
+        self.assertIn("No cardholder details provided", legacy_html)
 
     def test_duplicate_review_keeps_help_accessible_for_each_column(self):
         run = self.import_people()
