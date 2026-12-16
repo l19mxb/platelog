@@ -59,52 +59,15 @@ def settings_form(csrf: str, settings: dict) -> str:
         Resume sound remains available. Sounds play while the tab is visible.</p></section>"""
 
 
-JS = """
-(() => {
-    let audio;
+CHIME_FACTORY_JS = """
+((getAudio, playing = new Map()) => {
     let blacklistTone;
-    const mutableKinds = ['registered', 'unregistered'];
-    const kinds = [...mutableKinds, 'blacklisted'];
-    const active = { registered: true, unregistered: true, blacklisted: true };
-    const kindVersion = { registered: 0, unregistered: 0, blacklisted: 0 };
-    const after = {};
-    let settings;
-    let hasList = false;
-    let connection = 'checking';
-    let generation = 0;
-    let started;
-    let settingsKey;
-    let pending = false;
-    let reconnecting = true;
-    let lastPoll = 0;
-    let restoreAudio = true;
-    let resumeVersion = 0;
-    let playbackStopped = false;
-    let storageAvailable = true;
-    const preferenceKey = 'platelog.vehicle-sounds.v1';
-    const playing = new Map();
-    const heard = new Map();
-    const control = document.querySelector('#register-audio');
-    const status = control?.querySelector('[data-audio-status]');
-    const resume = control?.querySelector('[data-resume-audio]');
-    const preferenceNote = control?.querySelector('[data-audio-preference-note]');
-    const channels = control ? Object.fromEntries(kinds.map(kind => [kind, {
-        row: control.querySelector('[data-audio-channel="' + kind + '"]'),
-        button: control.querySelector('[data-audio-toggle="' + kind + '"]'),
-        status: control.querySelector('[data-audio-channel="' + kind + '"] [data-audio-kind-status]')
-    }])) : {};
-    const camera = document.querySelector('#register-search [name="camera"]') ||
-        document.querySelector('#register-search select[name="camera"]');
-
-    async function enableAudio() {
-        const Context = window.AudioContext || window.webkitAudioContext;
-        if (!Context) throw new Error('Audio is unavailable in this browser.');
-        audio ??= new Context();
-        await audio.resume();
-        if (audio.state !== 'running') throw new Error('Click Unmute to allow audio.');
-    }
-
+    const kindByStatus = { registered: 'registered', unregistered: 'unregistered',
+        offboarded: 'unregistered', blacklisted: 'blacklisted' };
+    function kindForStatus(status) { return Object.hasOwn(kindByStatus, status) ? kindByStatus[status] : null; }
     function chime(kind, offset = 0) {
+        const audio = getAudio();
+        kind = kindForStatus(kind) ?? kind;
         const success = kind === 'registered';
         const blacklist = kind === 'blacklisted';
         const notes = blacklist ? [500, 500] : success ? [660, 880] : [880, 1320, 880, 1320];
@@ -146,6 +109,56 @@ JS = """
             oscillator.onended = () => { playing.delete(oscillator); oscillator.disconnect(); gain.disconnect(); };
         });
     }
+    return { chime, kindForStatus };
+})
+"""
+
+
+JS = """
+(() => {
+    let audio;
+    const mutableKinds = ['registered', 'unregistered'];
+    const kinds = [...mutableKinds, 'blacklisted'];
+    const active = { registered: true, unregistered: true, blacklisted: true };
+    const kindVersion = { registered: 0, unregistered: 0, blacklisted: 0 };
+    const after = {};
+    let settings;
+    let hasList = false;
+    let connection = 'checking';
+    let generation = 0;
+    let started;
+    let settingsKey;
+    let pending = false;
+    let reconnecting = true;
+    let lastPoll = 0;
+    let restoreAudio = true;
+    let resumeVersion = 0;
+    let playbackStopped = false;
+    let storageAvailable = true;
+    const preferenceKey = 'platelog.vehicle-sounds.v1';
+    const playing = new Map();
+    const heard = new Map();
+    const control = document.querySelector('#register-audio');
+    const status = control?.querySelector('[data-audio-status]');
+    const resume = control?.querySelector('[data-resume-audio]');
+    const preferenceNote = control?.querySelector('[data-audio-preference-note]');
+    const channels = control ? Object.fromEntries(kinds.map(kind => [kind, {
+        row: control.querySelector('[data-audio-channel="' + kind + '"]'),
+        button: control.querySelector('[data-audio-toggle="' + kind + '"]'),
+        status: control.querySelector('[data-audio-channel="' + kind + '"] [data-audio-kind-status]')
+    }])) : {};
+    const camera = document.querySelector('#register-search [name="camera"]') ||
+        document.querySelector('#register-search select[name="camera"]');
+
+    async function enableAudio() {
+        const Context = window.AudioContext || window.webkitAudioContext;
+        if (!Context) throw new Error('Audio is unavailable in this browser.');
+        audio ??= new Context();
+        await audio.resume();
+        if (audio.state !== 'running') throw new Error('Click Unmute to allow audio.');
+    }
+
+    const { chime } = """ + CHIME_FACTORY_JS + """(() => audio, playing);
 
     for (const test of document.querySelectorAll('[data-test-audio]')) {
         test.addEventListener('click', async () => {

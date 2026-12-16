@@ -206,6 +206,25 @@ class RegstatTests(unittest.TestCase):
             result = regstat.latest_status(self.store, 'entry', now_ms=NOW)
         self.assertEqual(result['vehicle']['plate'], 'PLATE1')
 
+    def test_kiosk_sound_permissions_follow_admin_and_expose_only_effective_flags(self):
+        self.enable(sound=True)
+        expected = dict(registered=True, unregistered=True, blacklisted=False)
+        self.store.set_setting('audible_alerts', json.dumps({**expected, 'private_note': 'not-public'}),
+                               'Synthetic sound settings')
+        result = regstat.latest_status(self.store, 'entry', now_ms=NOW)
+        self.assertEqual(result['audible_settings'], expected)
+        self.assertFalse(result['has_registered_list'])
+        self.assertNotIn('not-public', json.dumps(result))
+        self.import_people()
+        result = regstat.latest_status(self.store, 'entry', now_ms=NOW)
+        self.assertTrue(result['has_registered_list'])
+        self.assertEqual(result['audible_settings'], expected)
+        for invalid in ('{', '[]', '"invalid"'):
+            with self.subTest(saved=invalid):
+                self.store.set_setting('audible_alerts', invalid, 'Synthetic corrupt sound settings')
+                self.assertEqual(regstat.latest_status(self.store, 'entry', now_ms=NOW)['audible_settings'],
+                                 dict.fromkeys(expected, False))
+
     def test_rendered_controls_have_independent_guarded_form_and_explicit_public_access_help(self):
         settings = self.enable(require_login=True, flash=True, sound=True)
         html = regstat.admin_controls('entry', 'csrf-value', settings)

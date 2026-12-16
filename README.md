@@ -51,7 +51,7 @@ Manage sources in **Admin → Axis cameras**. **Remove** asks for confirmation a
 
 For a gatehouse display, enable **REGSTAT** for a camera in **Admin → Axis cameras**, then open its `/REGSTAT/<camera-id>` link in an IT-managed kiosk browser. REGSTAT starts disabled for each camera. Its separate sign-in option defaults off when enabled; it does not change main Plate log access.
 
-The screen shows Name and PSF above a large registration square: green for **Site Registered**, red for **Site Unregistered**, **Blacklisted** or **Offboarded User**, with a written status. Flash and sound are optional. The default **30-second** display period returns to neutral after a stale read; lost connectivity also clears the status. A browser may need an initial **Enable sound** click. [REGSTAT setup and access](docs/REGSTAT.md).
+The dark screen shows Name and PSF above a large registration and a colour panel that fills the available screen: green for **Site Registered**, red for **Site Unregistered**, **Blacklisted** or **Offboarded User**, with a written status. It fits wide or square monitors. Flashing is optional; sound uses the same configured tones as PlateLog. After the default **30-second** display period, the screen goes blank black. Connection and sign-in faults remain visible. A browser may need an initial **Enable sound** click. [REGSTAT setup and access](docs/REGSTAT.md).
 
 ## Site registration directory
 
