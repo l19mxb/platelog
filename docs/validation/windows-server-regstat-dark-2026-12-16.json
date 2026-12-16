@@ -1,5 +1,5 @@
 {
-  "result": "Native Windows package validation passed; operational deployment not performed",
+  "result": "Native Windows package validation and existing-server deployment checks passed within the stated scopes",
   "date_sydney": "2026-12-16",
   "application_commit": "90b12f4dc6a1832fae7cc2b7a28f376014276de5",
   "candidate_zip_name": "PlateLog-Windows-Offline.zip",
@@ -39,23 +39,96 @@
     "scope": "This native result does not establish activation of the candidate or final operational postflight."
   },
   "deployment_validation": {
-    "result": "Not performed for this package; existing operational server remains unchanged",
-    "accepted_current_candidate_vm_deployment": false,
-    "tester_pause_occurred": false,
-    "source_hold_occurred": false,
-    "application_source_swap_occurred": false,
-    "normal_activation_occurred": false,
-    "kiosk_settings_changed": false,
+    "result": "Passed within the stated preservation, activation, resumed-stream, kiosk UI and postflight scopes",
+    "date_sydney": "2026-12-16",
+    "accepted_current_candidate_vm_deployment": true,
+    "application_commit": "90b12f4dc6a1832fae7cc2b7a28f376014276de5",
+    "candidate_zip_sha256": "f51a80858d9c189ebbadb16e98e2bcdbd82d6c6d5435497623526c7c9a9cbc23",
     "target_site_acceptance_required": true,
-    "scope": "Native package tests and clean extraction do not establish operational activation or final postflight."
+    "preservation": {
+      "result": "Passed",
+      "strict_receipt_sha256": "13e37fc69cbc39d272b2a0e0acb7fafb8a8c5eea8dcd3a81550a39f84b5abd76",
+      "table_count": 29,
+      "table_delta": 0,
+      "original_rows_rowids_schema_indexes_preserved": true,
+      "existing_configuration_and_schedules_preserved": true,
+      "saved_kiosk_policy_preserved": true,
+      "saved_kiosk_policy_fingerprint_sha256": "da75a5b640d76124741347a6b26e07512b71b5055e671442728fb9fde6118fdc"
+    },
+    "normal_activation": {
+      "result": "Passed",
+      "receipt_sha256": "1e4979f9b740c52e69cd4e8e16d1a3e492838f3d7cd212c430ba6a55da68498b",
+      "normal_startup_verified": true,
+      "native_tested_source_and_package_unchanged": true
+    },
+    "producer_resume": {
+      "result": "Passed",
+      "receipt_sha256": "107a6264f0ef280552740634f08fd28b2bef13f0e879133520a404a3376f1f97",
+      "sole_current_producer_verified": true,
+      "existing_three_scenario_mix_random_jpg_and_five_second_interval_preserved": true
+    },
+    "observed_first_three": {
+      "result": "Passed within the observed consecutive synthetic segment",
+      "proof_sha256": "98639fc83826b36cac489ebaeb1d8d310ff6dda21cf838dfea58626795f8dd40",
+      "raw_sha256": "eaff141094f3102d8837898262ab7b59a49a3fbb24c81cba80e7c5c62feba1eb",
+      "passages": 3,
+      "new_update_packets": 6,
+      "photos": 3,
+      "scenarios": [
+        "Site Registered",
+        "Offboarded User",
+        "Site Unregistered"
+      ],
+      "log_only_decisions": 3,
+      "delivery_actions": 0
+    },
+    "actual_kiosk_browser_acceptance": {
+      "result": "Passed within the stated browser checks",
+      "idle_receipt_sha256": "a2db10b28d1f7ec94f87cce0f398751a0bcc5732b20c5a01f63dd70c794b8974",
+      "live_receipt_sha256": "feab3f4cc0ae0665670faaf63a0f12bf6849cf108ac0c9d8f2370ac4373f6d06",
+      "initial_enable_sound_click_and_ready_status_observed": true,
+      "fully_black_idle_observed": true,
+      "three_status_types_updated_automatically": true,
+      "wide_viewport": {
+        "css_width": 1600,
+        "css_height": 900,
+        "status_panel_percent": 85.12,
+        "all_content_fits": true
+      },
+      "square_viewport": {
+        "css_width": 900,
+        "css_height": 900,
+        "status_panel_percent": 84.37,
+        "all_content_fits": true
+      },
+      "temporary_viewport_reset": true,
+      "physical_speaker_audio_recorded": false
+    },
+    "final_postflight": {
+      "result": "Passed",
+      "receipt_sha256": "01828a6d8a6f6d182073265793d10f813f40b6b1b2f57b48c8cc8cdbbd3380a4",
+      "summary_receipt_sha256": "192f07aff12df16ca6086ece6a3c9c6876155be8a6a8958ede3852bd1dceb4c0",
+      "trusted_tls_and_producer_receipt_sha256": "1eb1dca39938fcd516a6ce88ae546b34ec038d3160b02fd2d9ddfcbdff7cf50c",
+      "network_receipt_sha256": "35618137cbb08381b06e9046090c8a640d21301deb23840ee616298eaad6ae37",
+      "trusted_dns_and_ip_https_verified": true,
+      "recovery_hold": false,
+      "restricted_smb_and_routes_preserved": true,
+      "active_and_persistent_default_routes": 0,
+      "original_startup_task_preserved_and_running": true,
+      "configuration_and_schedules_preserved": true,
+      "health_ready": true
+    },
+    "scope": "The existing Windows Server installation was updated using the unchanged native-tested package. These checks do not establish a fresh OS build, current-data full restore or physical alert delivery."
   },
   "saved_commissioning_kiosk_policy_to_preserve": {
-    "scope": "Preservation requirement for a later existing-VM update; these are not fresh-install defaults or a new deployment result",
+    "scope": "Verified existing saved commissioning kiosk policy preserved during this update; these are not fresh-install defaults",
     "enabled": true,
     "sound": true,
     "flash": true,
     "require_login": false,
-    "hold_seconds": 5
+    "hold_seconds": 5,
+    "preserved": true,
+    "fingerprint_sha256": "da75a5b640d76124741347a6b26e07512b71b5055e671442728fb9fde6118fdc"
   },
   "host_controls": {
     "regstat_script": {
@@ -91,8 +164,8 @@
   },
   "artifact_integrity": {
     "build_receipt_sha256": "1a12de77d313189031a168acb9123d10f0463ba67b6a43973a8c2f9b3947d722",
-    "exact_package_identity": "The exact native-tested identity is bound above; operational deployment and target-site acceptance remain separate.",
-    "publication_rule": "Publish this validation record separately from the tested archive. The unchanged native-tested ZIP may be handed over with this record; target-site deployment acceptance remains required.",
+    "exact_package_identity": "The unchanged exact native-tested source and ZIP above were used for the accepted existing-server deployment.",
+    "publication_rule": "Publish this deployment addendum and IT validation sidecar separately. Do not rebuild, modify or overwrite the exact native-tested ZIP; retain earlier native-only validation versions.",
     "clean_deployment_staging": {
       "result": "Passed within clean-source integrity checks",
       "manifest_members": 217,
@@ -113,11 +186,11 @@
     }
   ],
   "limitations": [
-    "Native package acceptance is established; this record does not establish deployment of this candidate to the existing operational VM or its final postflight.",
+    "Deployment acceptance uses the existing Windows Server installation. The resumed-stream evidence covers the stated three consecutive synthetic passages; target-site acceptance remains required.",
     "No actual workstation speaker recording or human-perception check is established.",
     "No fresh OS installation, full restore of the current operational dataset, long-duration soak or capacity result is established.",
     "No physical relay effect, live SMTP delivery, NTP/clock synchronisation result or new SOC 2 assessment is implied.",
-    "Existing saved settings must be preserved; the commissioning screen is enabled and must not be reset to Off."
+    "The existing enabled commissioning screen and its saved policy were preserved. This does not change fresh-install defaults."
   ],
   "sensitive_data_boundary": "Publish no private paths, addresses, process identities, real person/vehicle totals or records, credentials, secret identifiers, photos or recovery contents.",
   "validation_history": [
