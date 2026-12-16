@@ -14,7 +14,7 @@ portrait displays without limiting the colour panel to a square.
 | Blank black screen | Waiting for a fresh read |
 | Dark panel with a message | Connection unavailable or sign-in needed |
 
-The status is also written inside the square. Shared registrations show **Shared
+The status is also written inside the colour panel. Shared registrations show **Shared
 vehicle**, consistent with Plate log. Unknown vehicles show **Unknown** for Name.
 An enabled Ignore entry suppresses a read; an enabled blacklist takes priority.
 

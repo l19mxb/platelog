@@ -75,9 +75,9 @@ Use **Search settings** in Admin to find a section by name or setting, such as p
 1. In **Axis cameras**, edit the camera, enable **REGSTAT**, then save.
 2. Choose its independent **Require sign-in for this screen** option. It defaults off; anyone who can reach that URL can then see the latest registration, Name and PSF. Main Plate log sign-in is a separate policy.
 3. Use the displayed `/REGSTAT/<camera-id>` link as the start URL in IT's approved kiosk/full-screen browser configuration. No extra listener or camera credential is needed.
-4. Set optional red flashing/sound and the display period (default **30 seconds**). Test green, red and neutral states. A fresh browser may require **Enable sound** once.
+4. Set optional red flashing and vehicle sounds, and the display period (default **30 seconds**). Test green, red and blank idle states. A fresh browser may require **Enable sound** once.
 
-[Kiosk setup and behaviour](docs/REGSTAT.md). REGSTAT starts disabled per camera and returns to neutral when a read expires or the connection fails.
+[Kiosk setup and behaviour](docs/REGSTAT.md). REGSTAT starts disabled per camera. It goes blank black when a read expires; connection faults remain visible.
 
 **Standalone PC.** Run the [trust helper](examples/Trust-PlateLogCertificate.ps1) as the staff user from the handoff folder. Use IT's approved public DER `.cer` and its verified SHA-256.
 

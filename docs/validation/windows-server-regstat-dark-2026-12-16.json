@@ -1,0 +1,134 @@
+{
+  "result": "Native Windows package validation passed; operational deployment not performed",
+  "date_sydney": "2026-12-16",
+  "application_commit": "90b12f4dc6a1832fae7cc2b7a28f376014276de5",
+  "candidate_zip_name": "PlateLog-Windows-Offline.zip",
+  "candidate_zip_sha256": "f51a80858d9c189ebbadb16e98e2bcdbd82d6c6d5435497623526c7c9a9cbc23",
+  "candidate_zip_bytes": 18067223,
+  "manifest_entries": 217,
+  "application_members": 121,
+  "expected_packaged_tests": 703,
+  "runtime": {
+    "python": "3.15.3",
+    "sqlite": "3.53.4",
+    "openssl": "3.5.10",
+    "architecture": "x64"
+  },
+  "changes": [
+    "Dark REGSTAT display with a blank black idle state, visible neutral faults and a status panel sized for wide or square screens.",
+    "REGSTAT uses the existing main-page tones: success, unregistered/offboarded alert and blacklist chirp; Admin sound settings remain effective.",
+    "Browser sound permission can be retried by click, pointer or keyboard even when the automatic audio-resume request remains pending.",
+    "This revision corrects only a nondeterministic Tester test expectation; application behavior is unchanged from the preceding dark-display candidate."
+  ],
+  "native_windows_validation": {
+    "result": "Passed",
+    "date_sydney": "2026-12-16",
+    "tests": 703,
+    "passed": 703,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "wrapper_seconds": 366.384,
+    "unittest_seconds": 366.369,
+    "receipt_sha256": "0977a2e8a3d21a67d24090ba1972dec993f592217fb53599f5e05b07000bfa9d",
+    "unit_receipt_sha256": "9695dd8d9d615823ea15dbc4fba37d78992bbb76bc9b13b0d44fd044d60b9474",
+    "log_sha256": "351cbdb9a9453c491c1b7aace049632d89d8dd7f07c7bd0093bf7b82e9cfe8d6",
+    "tested_source_commit": "90b12f4dc6a1832fae7cc2b7a28f376014276de5",
+    "tested_zip_sha256": "f51a80858d9c189ebbadb16e98e2bcdbd82d6c6d5435497623526c7c9a9cbc23",
+    "environment": "Existing offline Windows Server 2025 OS; isolated exact-package tests with synthetic fixtures",
+    "scope": "This native result does not establish activation of the candidate or final operational postflight."
+  },
+  "deployment_validation": {
+    "result": "Not performed for this package; existing operational server remains unchanged",
+    "accepted_current_candidate_vm_deployment": false,
+    "tester_pause_occurred": false,
+    "source_hold_occurred": false,
+    "application_source_swap_occurred": false,
+    "normal_activation_occurred": false,
+    "kiosk_settings_changed": false,
+    "target_site_acceptance_required": true,
+    "scope": "Native package tests and clean extraction do not establish operational activation or final postflight."
+  },
+  "saved_commissioning_kiosk_policy_to_preserve": {
+    "scope": "Preservation requirement for a later existing-VM update; these are not fresh-install defaults or a new deployment result",
+    "enabled": true,
+    "sound": true,
+    "flash": true,
+    "require_login": false,
+    "hold_seconds": 5
+  },
+  "host_controls": {
+    "regstat_script": {
+      "result": "Passed",
+      "checks": 14,
+      "receipt_sha256": "fbb62f56f04d9c37597bb196f4e3aad0592ff18ae2bed5c48713d69c1ea86bbe",
+      "scope": "Exact product script with mocked DOM, WebAudio, fetch and monotonic time; includes an expected-failing old-script control for pending autoplay."
+    },
+    "main_page_audio": {
+      "result": "Passed",
+      "javascript_cases": 29,
+      "python_tests": 9,
+      "unchanged_waveform_proof_sha256": "45e5a2100e387ed6093576fad6fa87295832604645ad202223b2737f59488603",
+      "scope": "Shared factory extraction preserves the existing main-page oscillator/envelope behavior."
+    },
+    "rendered_layout": {
+      "result": "Passed within synthetic browser checks",
+      "receipt_sha256": "08c39e6b72798f79ef4ae8295893c0bac6cbe7aa390aca38514a1db0824dbd39",
+      "wide_status_area_percent": 85.6,
+      "square_status_area_percent": 84.9,
+      "blank_black_idle": true,
+      "visible_neutral_faults": true,
+      "narrow_layout_fits": true,
+      "private_fields_cleared_in_idle_and_fault": true,
+      "physical_speaker_audio_recorded": false
+    },
+    "tester_fixture": {
+      "result": "Passed locally",
+      "focused_tests": 4,
+      "starting_combinations": 4,
+      "scope": "The corrected test exercises all four starting combinations rather than assuming random data must change the initial values."
+    }
+  },
+  "artifact_integrity": {
+    "build_receipt_sha256": "1a12de77d313189031a168acb9123d10f0463ba67b6a43973a8c2f9b3947d722",
+    "exact_package_identity": "The exact native-tested identity is bound above; operational deployment and target-site acceptance remain separate.",
+    "publication_rule": "Publish this validation record separately from the tested archive. The unchanged native-tested ZIP may be handed over with this record; target-site deployment acceptance remains required.",
+    "clean_deployment_staging": {
+      "result": "Passed within clean-source integrity checks",
+      "manifest_members": 217,
+      "total_files_including_manifest": 218,
+      "application_members": 121,
+      "runtime_venv_absent": true,
+      "scope": "Clean extraction for deployment; no service activation result is implied."
+    }
+  },
+  "historical_evidence": [
+    {
+      "record": "windows-server-production-admin-regstat-2026-12-16.json",
+      "application_commit": "ec5d83a197f4f8f834df06c630d0a02cbe4e8a66",
+      "candidate_zip_sha256": "5ce6673811667d222b735912189c72310f090f17077b5f68a5f142c50cfa88a2",
+      "packaged_tests": 702,
+      "current_candidate_acceptance": false,
+      "scope": "Earlier dated native, deployment, read-only Admin and observed-stream scopes; does not validate this dark-display candidate."
+    }
+  ],
+  "limitations": [
+    "Native package acceptance is established; this record does not establish deployment of this candidate to the existing operational VM or its final postflight.",
+    "No actual workstation speaker recording or human-perception check is established.",
+    "No fresh OS installation, full restore of the current operational dataset, long-duration soak or capacity result is established.",
+    "No physical relay effect, live SMTP delivery, NTP/clock synchronisation result or new SOC 2 assessment is implied.",
+    "Existing saved settings must be preserved; the commissioning screen is enabled and must not be reset to Off."
+  ],
+  "sensitive_data_boundary": "Publish no private paths, addresses, process identities, real person/vehicle totals or records, credentials, secret identifiers, photos or recovery contents.",
+  "validation_history": [
+    {
+      "application_commit": "e68cf9120138d16707a527a5832d0ba881a665a8",
+      "candidate_zip_sha256": "00abb38d4715af6f7eec505743dff094428b18aaaddcbe9031825ed9d42540a6",
+      "candidate_zip_bytes": 18067043,
+      "native_tests_completed": 703,
+      "native_failures": 1,
+      "handover_eligible": false,
+      "note": "The original exact-package Windows run completed with one failure in an existing probabilistic Tester fixture: randomly selected values could already match the starting values. The corrected revision changes only this test expectation and covers all four starting combinations. No application code changed. The failed package and evidence are retained; it is not a handover package."
+    }
+  ]
+}
