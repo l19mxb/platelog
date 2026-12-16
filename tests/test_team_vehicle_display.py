@@ -358,4 +358,3 @@ class TeamVehicleDisplayTests(unittest.IsolatedAsyncioTestCase):
         with closing(reopened.connect()) as db:
             self.assertEqual(team_vehicles.team_for_plate(db, "shared1"),
                              {"id": fleet["id"], "name": "Maintenance & Fleet"})
-
