@@ -125,12 +125,18 @@ try{
     $window.Registration.Text='EDIT999'
     $invalidated=$null-eq$window.Document
     $oldPreviewCleared=![bool]$window.Preview.Text
+    # Random fields may already be Out/Rear. Build a known In/Front preview
+    # before testing that a deliberate observation change invalidates it.
+    $window.Direction.SelectedIndex=0;$window.VehicleView.SelectedIndex=0
     $rebuilt=New-AxisSenderFormDocument
     $gui=@{default=$default;random=$random;make=$window.Make.Text;model=$window.Model.Text;colour=$window.Colour.Text;
         now=$window.Now.Checked;password_masked=$window.Password.UseSystemPasswordChar;no_request=($null-eq$window.Operation);
         changed_preview_invalidated=$invalidated;old_preview_cleared=$oldPreviewCleared;
         random_preview_matches=$randomPreviewMatches;rebuilt_plate=$rebuilt.Registration}
+    $gui.observation_before=@{direction=$window.Direction.SelectedIndex;view=$window.VehicleView.SelectedIndex;
+        document_present=($null-ne$window.Document);passage_present=($null-ne$window.Passage)}
     $window.Direction.SelectedIndex=1;$window.VehicleView.SelectedIndex=1
+    $gui.observation_after=@{direction=$window.Direction.SelectedIndex;view=$window.VehicleView.SelectedIndex}
     $gui.observation_invalidated=($null-eq$window.Document-and$null-eq$window.Passage)
     $null=New-AxisSenderFormDocument;$newJson=$window.Document.Json
     $window.PreviewPacket.SelectedIndex=1
@@ -290,7 +296,8 @@ class AxisSenderTests(unittest.TestCase):
 
     def test_gui_preview_selects_one_valid_wire_packet_without_building_another_passage(self):
         gui = self.cases['gui']
-        self.assertTrue(gui['observation_invalidated'] and gui['preview_preserved_passage'] and gui['preview_returns_original'])
+        for field in ('observation_invalidated', 'preview_preserved_passage', 'preview_returns_original'):
+            self.assertTrue(gui[field], f"{field}: before={gui['observation_before']!r}; after={gui['observation_after']!r}")
         first, update = gui['preview_new'], gui['preview_update']
         self.assertEqual((first['carState'], update['carState']), ('new', 'update'))
         self.assertEqual(first['carID'], update['carID'])
