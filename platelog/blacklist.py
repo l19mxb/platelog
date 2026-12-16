@@ -5,7 +5,7 @@ import unicodedata
 from html import escape
 from urllib.parse import urlencode
 
-from .admin_ui import field, help_tip
+from .admin_ui import field, help_tip, term_tip, TERMINOLOGY_HELP
 from .axis import plate_key
 
 MAX_ENTRIES = 1000
@@ -45,7 +45,7 @@ def admin_panel(csrf: str, entries: list[dict], *, selected: dict | None = None,
             <button class="secondary" type="submit" name="action" value="{action}" aria-label="{action.title()} {plate}">{action.title()}</button></form>
             <a href="{escape(edit)}&amp;blacklist_remove=true#blacklist-editor" aria-label="Remove {plate}">Remove</a></div></td></tr>''')
     listing = (f'''<div class="scroll blacklist-table"><table aria-label="Blacklisted vehicles">
-        <thead><tr><th scope="col">Vehicle Registration</th><th scope="col">Reason / operator instructions</th>
+        <thead><tr><th scope="col">Vehicle Registration {term_tip('blacklist-registration-heading', 'plate')}</th><th scope="col">Reason / operator instructions</th>
         <th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>'''
         if rows else '<p class="muted">No blacklisted vehicles. Choose Add vehicle to create an entry.</p>')
     values = draft if draft is not None else selected or {}
@@ -63,12 +63,12 @@ def admin_panel(csrf: str, entries: list[dict], *, selected: dict | None = None,
     else:
         registration = field("blacklist-plate", "Vehicle Registration",
             f'<input name="plate" value="{escape(str(values.get("plate", "")))}" maxlength="64" placeholder="e.g. ABC123" autocomplete="off" spellcheck="false" required>',
-            "Enter one full registration. Spaces are removed and letters converted to uppercase. Matching uses the same normalisation as camera reads.")
+            TERMINOLOGY_HELP["plate"] + " Enter one full registration here. Matching uses the same normalisation as camera reads.")
         reason = field("blacklist-reason", "Reason / operator instructions",
             f'<textarea name="reason" rows="3" maxlength="{MAX_REASON}">{escape(str(values.get("reason", "")))}</textarea>',
             "Visible to everyone who can view vehicle details in Plate log. Explain the reason and what the operator should do. Avoid unnecessary personal information.", wide=True)
         enabled = values.get("enabled", True) in {True, "yes"}
-        tip = help_tip("blacklist-enabled", "Enabled", "An enabled entry stays active until an administrator disables or removes it. Registration CSV imports do not change this list.")
+        tip = help_tip("blacklist-enabled", "Enabled", TERMINOLOGY_HELP["blacklisted"] + " Registration CSV imports do not change this list.")
         heading = "Edit vehicle" if identity else "Add vehicle"
         editor = f'''<section id="blacklist-editor" class="camera-editor"><h3>{heading}</h3>
             <form class="form-grid" method="post" action="/admin/blacklist"><input type="hidden" name="csrf" value="{token}">

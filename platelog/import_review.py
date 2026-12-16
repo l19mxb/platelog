@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 
 from .daily_csv import csv_text
 from .display_time import format_datetime
-from .admin_ui import field
+from .admin_ui import field, term_tip
 from .store import IMPORT_HISTORY_LIMIT, Store
 
 
@@ -139,8 +139,11 @@ def duplicate_review_content(store: Store, run_id: str | None, number: int, zone
             authorised = "Yes" if row["authorised"] == 1 else "No" if row["authorised"] == 0 else "Not provided"
             body.append(f'<tr><td><strong>{escape(row["plate"])}</strong></td><td class="review-value">{name}</td>'
                         f'<td class="review-value">{psf}</td><td>{authorised}</td><td>{row["source_row"]}</td><td>{row["entry_number"]}</td></tr>')
-        details += ('<div class="review-table"><table><thead><tr><th>Vehicle Registration</th><th>Name</th><th>PSF #</th>'
-                    '<th>Cardholder Authorised</th><th>Source row</th><th>Entry</th></tr></thead>'
+        details += (f'<div class="review-table"><table><thead><tr><th>Vehicle Registration {term_tip("duplicate-plate-heading", "plate")}</th>'
+                    f'<th>Name {term_tip("duplicate-name-heading", "name")}</th>'
+                    f'<th>PSF # {term_tip("duplicate-psf-heading", "psf", "PSF #")}</th>'
+                    f'<th>Cardholder Authorised {term_tip("duplicate-authorised-heading", "authorised", "Cardholder Authorised")}</th>'
+                    '<th>Source row</th><th>Entry</th></tr></thead>'
                     f'<tbody>{"".join(body)}</tbody></table></div>')
         previous = (f'<a href="{escape(review_url(run_id, number - 1, "duplicates"))}">Previous</a>' if number > 1 else "")
         following = (f'<a href="{escape(review_url(run_id, number + 1, "duplicates"))}">Next</a>' if number < pages else "")

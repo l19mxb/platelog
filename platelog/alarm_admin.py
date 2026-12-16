@@ -7,7 +7,7 @@ from sqlite3 import Row
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from .admin_ui import field, help_tip
+from .admin_ui import field, help_tip, SITE_REGISTRATION_HELP
 from .alarms import ALL_CAMERAS, ALARM_ACTIONS, ALARM_MODES, ALARM_TRIGGERS, MAX_COMMAND_LENGTH, pulse_path
 from .email_alerts import DEFAULT_SUBJECT, SECURITY_LABELS, SMTP_SECRET_PREFIX
 from .display_time import format_datetime
@@ -43,7 +43,7 @@ def rule_editor(csrf: str, camera_control: str, fields: dict, *, editing: bool) 
     mode = field("rule-mode", "Mode", f'<select name="mode">{options(ALARM_MODES, fields.get("mode", "log"))}</select>',
                  "Off disables this rule. Log only records a match without sending a command or email. Use Live after testing.")
     trigger = field("rule-trigger", "Trigger", f'<select name="trigger">{options(SITE_TRIGGERS, fields.get("trigger", "unregistered"))}</select>',
-                    "Site Registered matches Yes records; Offboarded User matches No-only records; Site Unregistered matches plates absent from the imported list. Blacklisted matches an enabled blacklist entry across any site status and works without an import. A shared Yes/No plate stays Site Registered. An empty directory holds the three site-status triggers. Each passage uses one chosen rule.")
+                    SITE_REGISTRATION_HELP + " A shared Yes/No plate stays Site Registered. An empty directory holds the three site-status triggers. Each passage uses one chosen rule.")
     action = field("rule-action", "Action", f'<select name="action">{options(ALARM_ACTIONS, fields.get("action", "vapix"))}</select>',
                    "Choose a timed VAPIX command, an email, or both. Each enabled action is attempted once per qualifying passage.")
     command = field("rule-command", "VAPIX command URL", f'<textarea name="command" rows="2" maxlength="{MAX_COMMAND_LENGTH}" '

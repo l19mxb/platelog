@@ -54,10 +54,31 @@ def section_url(key: str) -> str:
     return "/admin/alarms" if key == "alarms" else f"/admin?section={key}"
 
 
+TERMINOLOGY_HELP = {
+    "name": "Recorded vehicle owner/cardholder. Shared vehicles can have several linked people; the plate does not identify the driver.",
+    "psf": "Unique User Identifier supplied by your site. Leading zeros are preserved.",
+    "authorised": "Whether access is valid in the supplied site record: Yes means authorised; No means not authorised.",
+    "plate": "Vehicle registration plate(s). Commas separate multiple plates in an import; spaces within each plate are removed.",
+    "registered": "Vehicle is listed as authorised in PlateLog. For imports with an Authorised column, at least one linked record is Yes.",
+    "offboarded": "Vehicle is in the site directory with Authorised = No and no linked Yes record.",
+    "unregistered": "Vehicle is absent from the current site directory. This does not refer to road registration.",
+    "blacklisted": "Vehicle matches an enabled entry manually added to the blacklist. This is independent of site registration.",
+}
+TERM_LABELS = {"name": "Name", "psf": "PSF", "authorised": "Authorised", "plate": "Vehicle Registration",
+               "registered": "Site Registered", "offboarded": "Offboarded User",
+               "unregistered": "Site Unregistered", "blacklisted": "Blacklisted"}
+SITE_REGISTRATION_HELP = " ".join(f"{TERM_LABELS[key]}: {TERMINOLOGY_HELP[key]}"
+                                  for key in ("registered", "offboarded", "unregistered", "blacklisted"))
+
+
 def help_tip(key: str, label: str, text: str) -> str:
     return (f'<span class="help-wrap"><button type="button" class="help-button" '
             f'aria-label="Help: {escape(label)}" aria-describedby="help-{escape(key)}" data-help>?</button>'
             f'<span id="help-{escape(key)}" class="help-tip" role="tooltip" hidden>{escape(text)}</span></span>')
+
+
+def term_tip(key: str, term: str, label: str | None = None) -> str:
+    return help_tip(key, label or TERM_LABELS[term], TERMINOLOGY_HELP[term])
 
 
 def field(key: str, label: str, control: str, help_text: str = "", *, wide: bool = False) -> str:

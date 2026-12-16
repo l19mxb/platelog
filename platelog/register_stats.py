@@ -5,6 +5,7 @@ from html import escape
 from zoneinfo import ZoneInfo
 
 from .store import Store
+from .admin_ui import TERMINOLOGY_HELP
 
 HOUR_MS = 3_600_000
 BIN_MS = HOUR_MS // 4
@@ -42,10 +43,10 @@ def render_stats(store: Store, end_ms: int, camera: str, zone: timezone | ZoneIn
     time_labels = "".join(f"<span>{value}</span>" for value in (*ticks, "Now"))
     return f'''<dl class="stats-metrics">
         <div><dt title="All vehicle passes in the last 24 hours; repeat visits count separately">Total vehicle passes</dt><dd data-total>{len(rows):,}</dd></div>
-        <div><dt title="Passes matching the current site registration list; repeat visits count separately">Site Registered</dt><dd data-registered>{counts["registered"]:,}</dd></div>
-        <div><dt title="Passes absent from the current site registration list; Offboarded passes are counted separately">Site Unregistered</dt><dd data-unregistered>{counts["unregistered"]:,}</dd></div>
-        <div><dt title="Passes matching currently offboarded users in the site registration list">Offboarded</dt><dd data-offboarded>{counts["offboarded"]:,}</dd></div>
-        <div><dt title="Passes matching an enabled blacklist entry; also included in their site status count">Blacklisted</dt><dd data-blacklisted>{blacklisted:,}</dd></div>
+        <div><dt title="{escape(TERMINOLOGY_HELP['registered'])} Repeat visits count separately.">Site Registered</dt><dd data-registered>{counts["registered"]:,}</dd></div>
+        <div><dt title="{escape(TERMINOLOGY_HELP['unregistered'])} Offboarded passes are counted separately.">Site Unregistered</dt><dd data-unregistered>{counts["unregistered"]:,}</dd></div>
+        <div><dt title="{escape(TERMINOLOGY_HELP['offboarded'])}">Offboarded</dt><dd data-offboarded>{counts["offboarded"]:,}</dd></div>
+        <div><dt title="{escape(TERMINOLOGY_HELP['blacklisted'])} Also included in their site status count.">Blacklisted</dt><dd data-blacklisted>{blacklisted:,}</dd></div>
         </dl>
         <div class="stats-chart"><div class="stats-y" aria-hidden="true"><span>{peak:,}</span><span>0</span></div>
         <svg viewBox="0 0 960 60" preserveAspectRatio="none" role="img"

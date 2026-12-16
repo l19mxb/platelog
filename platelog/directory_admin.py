@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from html import escape
 from urllib.parse import urlencode
 
-from .admin_ui import field
+from .admin_ui import SITE_REGISTRATION_HELP, TERMINOLOGY_HELP, field, help_tip, term_tip
 from .axis import plate_key
 from .directory import STATUS_LABELS
 
@@ -106,9 +106,9 @@ def _people(row: dict) -> str:
     for person in row["cardholders"]:
         name = escape(person["name"]) or '<span class="muted">Not provided</span>'
         psf = escape(person["psf"]) or '<span class="muted">Not provided</span>'
-        people.append(f'<li><span><strong>Name:</strong> {name}</span>'
-                      f'<span><strong>PSF #:</strong> {psf}</span>'
-                      f'<span><strong>Authorised:</strong> {"Yes" if person["authorised"] else "No"}</span></li>')
+        people.append(f'<li><span><strong title="{escape(TERMINOLOGY_HELP["name"])}">Name:</strong> {name}</span>'
+                      f'<span><strong title="{escape(TERMINOLOGY_HELP["psf"])}">PSF #:</strong> {psf}</span>'
+                      f'<span><strong title="{escape(TERMINOLOGY_HELP["authorised"])}">Authorised:</strong> {"Yes" if person["authorised"] else "No"}</span></li>')
     return '<ul class="directory-people">' + "".join(people) + '</ul>'
 
 
@@ -121,7 +121,7 @@ def render_directory(store, q: str = "", status: str = "", page: int = 1) -> str
     options = "".join(f'<option value="{key}"{" selected" if key == current.status else ""}>{escape(label)}</option>'
                       for key, label in STATUSES.items())
     filtering = field("directory-status", "Site registration", f'<select name="directory_status">{options}</select>',
-                      "Yes entries are Site Registered. Vehicles linked only to No entries are Offboarded Users. If a vehicle has both Yes and No entries, Yes takes priority.")
+                      SITE_REGISTRATION_HELP)
     body = []
     for row in current.rows:
         notes = []
@@ -130,14 +130,17 @@ def render_directory(store, q: str = "", status: str = "", page: int = 1) -> str
         if row["registration_conflict"]:
             notes.append('<span class="directory-conflict">Both Yes and No entries; Yes takes priority</span>')
         body.append(f'<tr><td><strong>{escape(row["plate"])}</strong></td>'
-                    f'<td>{escape(STATUS_LABELS[row["status"]])}{"".join(notes)}</td><td>{_people(row)}</td></tr>')
+                    f'<td title="{escape(TERMINOLOGY_HELP[row["status"]])}">{escape(STATUS_LABELS[row["status"]])}{"".join(notes)}</td><td>{_people(row)}</td></tr>')
     if current.total:
         first = (current.page - 1) * PAGE_SIZE + 1
         summary = f'Showing {first:,}–{first + len(current.rows) - 1:,} of {current.total:,} matching vehicles.'
     else:
         summary = "No vehicles match these filters." if current.query or current.status else "The vehicle directory is empty."
-    table = ('<div class="directory-table"><table><thead><tr><th>Vehicle Registration</th>'
-             '<th>Site registration</th><th>Linked cardholders</th></tr></thead>'
+    linked_help = " ".join(f"{label}: {TERMINOLOGY_HELP[key]}" for key, label in
+                           (("name", "Name"), ("psf", "PSF #"), ("authorised", "Authorised")))
+    table = (f'<div class="directory-table"><table><thead><tr><th>Vehicle Registration {term_tip("directory-plate-heading", "plate")}</th>'
+             f'<th>Site registration {help_tip("directory-site-heading", "Site registration", SITE_REGISTRATION_HELP)}</th>'
+             f'<th>Linked cardholders {help_tip("directory-people-heading", "Linked cardholders", linked_help)}</th></tr></thead>'
              f'<tbody>{"".join(body)}</tbody></table></div>') if body else ""
     links = []
     for number, label in ((current.page - 1, "Previous"), (current.page + 1, "Next")):

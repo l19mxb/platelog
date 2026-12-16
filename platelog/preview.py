@@ -30,7 +30,7 @@ from PIL import Image
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from .admin_ui import CSS as ADMIN_CSS, JS as ADMIN_JS, SECTIONS, UNREGISTERED_HISTORY_HELP, admin_shell, field, help_tip
+from .admin_ui import CSS as ADMIN_CSS, JS as ADMIN_JS, SECTIONS, UNREGISTERED_HISTORY_HELP, admin_shell, field, help_tip, term_tip, TERMINOLOGY_HELP, SITE_REGISTRATION_HELP
 from .timezone_ui import TIMEZONE_HELP, timezone_select
 from .alarm_admin import alarm_activity, alarm_table, smtp_form
 from .alarms import SECRET_PREFIX, parse_rule, run_due_alarms
@@ -1646,18 +1646,18 @@ def registered_vehicles_form(csrf: str, count: int, refresh: str, directory_coun
     manual = view == "add"
     if manual:
         registration = field("manual-plate", "Vehicle Registration", '<input name="manual_plate" maxlength="128" required spellcheck="false" autocomplete="off">',
-                             "Enter one registration. Spaces are removed; use letters and numbers. Existing vehicles must be reviewed in Current directory rather than overwritten here.")
-        name = field("manual-name", "Name", '<input name="manual_name" maxlength="200" autocomplete="off">', "Optional cardholder name, shown to operators.")
-        psf = field("manual-psf", "PSF", '<input name="manual_psf" maxlength="80" spellcheck="false" autocomplete="off">', "Optional PSF number. Leading zeros are kept.")
+                             TERMINOLOGY_HELP["plate"] + " Enter one new registration here; review existing vehicles in Current directory.")
+        name = field("manual-name", "Name", '<input name="manual_name" maxlength="200" autocomplete="off">', TERMINOLOGY_HELP["name"] + " Optional.")
+        psf = field("manual-psf", "PSF", '<input name="manual_psf" maxlength="80" spellcheck="false" autocomplete="off">', TERMINOLOGY_HELP["psf"] + " Optional.")
         status = field("manual-status", "Site registration", '<select name="manual_status"><option value="Yes">Site Registered</option><option value="No">Offboarded User</option></select>',
-                       "Site Registered means authorised. Offboarded User records a known person whose authorisation is No. Vehicles absent from the directory are Site Unregistered.")
+                       SITE_REGISTRATION_HELP)
         controls = registration + name + psf + status + '<input type="hidden" name="import_mode" value="add">'
         intro = f'<h4>Add one vehicle</h4><p>Preview a new registration before adding it. <a href="/admin?section=registered-vehicles&amp;view=current">Review existing vehicles</a>.</p>{policy}'
     else:
         source = field("import-source", "Input", '<select name="input_source"><option value="file">Upload file</option><option value="paste">Paste CSV</option></select>',
                        "Upload a CSV or XLSX, or paste CSV text with its header row. Both use the same preview and confirmation.")
         paste = field("paste-csv", "CSV text", '<textarea name="csv_text" rows="8" maxlength="4194304" spellcheck="false" disabled></textarea>',
-                      "Include the header row. Use Cardholder Name, PSF #, Vehicle and Cardholder Authorised (Yes or No), or a simple Plate column. CSV data is limited to 4 MiB.", wide=True)
+                      "Include the header row. Use Cardholder Name, PSF #, Vehicle and Cardholder Authorised (Yes or No), or a simple Plate column. " + TERMINOLOGY_HELP["authorised"] + " CSV data is limited to 4 MiB.", wide=True)
         example = '<details><summary>CSV example</summary><pre>Cardholder Name,PSF #,Vehicle,Cardholder Authorised\nExample Driver,001234,ABC123,Yes\nFormer Driver,005678,OLD456,No</pre></details>'
         upload = field("plate-file", "Plate list", '<input type="file" name="plate_file" accept=".csv,.xlsx" required>',
                        "Use CSV or XLSX. Keep registrations and PSF numbers as Text in Excel to preserve leading zeros.")
@@ -3281,9 +3281,9 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         camera_control = ('<label>Camera <select name="camera">' + ''.join(options) + '</select></label>' if searching else
             monitoring_controls(filters.camera, cameras, help_tip('monitoring-cameras', 'Camera monitoring',
                 'Choose which cameras appear and sound in Live on this browser. The choice is remembered here. All cameras continue logging; VAPIX and email rules are unchanged. All cameras includes future cameras; selected cameras does not. Changing selection starts sounds with fresh reads only.')))
-        controls = f'''<form id="register-search" action="{page_path}" method="get" data-page-path="{page_path}" data-view="{"search" if searching else "live"}">{mode_control}<label>Vehicle Registration <input type="search" name="plate" maxlength="128" value="{escape(filters.plate)}" autocomplete="off" spellcheck="false"></label>
+        controls = f'''<form id="register-search" action="{page_path}" method="get" data-page-path="{page_path}" data-view="{"search" if searching else "live"}">{mode_control}<label>Vehicle Registration <input type="search" name="plate" title="{escape(TERMINOLOGY_HELP['plate'])}" maxlength="128" value="{escape(filters.plate)}" autocomplete="off" spellcheck="false"></label>
             {camera_control}
-            <label>Site registration <select name="registration" title="Matches the current site registration list. Blacklisted shows vehicles on the enabled blacklist, including registered and offboarded vehicles.">{registration_options}</select></label>
+            <label>Site registration <select name="registration" title="{escape(SITE_REGISTRATION_HELP)}">{registration_options}</select></label>
             {time_controls}{live_actions}</form>'''
         toggles = "".join(f'<label><input type="checkbox" id="show-{key}" data-column-toggle="{key}" checked> {"PSF #" if key == "psf" else key.title()}</label>'
                           for key in ("name", "psf", "history", "camera", "direction", "view", *VEHICLE_COLUMNS))
@@ -3403,7 +3403,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                 return f'<td data-column="{label}">{content}</td>'
             people_cells = person_cell("name", "name") + person_cell("psf", "psf")
             blacklisted = "true" if row["blacklisted"] else "false"
-            blacklist_badge = '<span class="blacklist-badge">⚠ Blacklisted</span>' if row["blacklisted"] else ""
+            blacklist_badge = f'<span class="blacklist-badge" title="{escape(TERMINOLOGY_HELP["blacklisted"])}">⚠ Blacklisted</span>' if row["blacklisted"] else ""
             archive_badge = '<span class="archive-badge" title="Stored in a quarterly archive. Photo availability follows the separate photo retention setting.">Archive</span>' if row.get("archived") else ""
             photo_label = "Image expired" if row["photo_expired"] else "No image"
             photo = f'<span class="photo no-photo muted">{photo_label}</span>'
@@ -3427,7 +3427,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                                 f'<strong>{count if count or not unknown else "—"}</strong>'
                                 f'{f"<span class=history-unknown>{unknown} unknown</span>" if unknown else ""}</td>')
             result.append(f'''<tr data-registered="{registered}" data-blacklisted="{blacklisted}" data-site-status="{row['site_status']}"><td>{photo}</td>
-                <td class="registration"><a href="{link}">{plate_text}</a>{blacklist_badge}{archive_badge}<span class="registration-status" title="Current site registration. At first receipt: {recorded}.">{registration}</span>{conflict_badge}</td>
+                <td class="registration"><a href="{link}">{plate_text}</a>{blacklist_badge}{archive_badge}<span class="registration-status" title="{escape(TERMINOLOGY_HELP[row['site_status']])} At first receipt: {recorded}.">{registration}</span>{conflict_badge}</td>
                 {people_cells}{history_cell}<td data-column="camera">{camera_name}</td>
                 <td data-column="direction">{escape(row["direction"].title())}</td><td data-column="view">{escape(row["vehicle_view"].title())}</td>
                 <td>{date}</td><td><time datetime="{capture.isoformat(timespec='seconds')}" title="Device capture time · {capture.strftime('%Z %z')}">{time}</time></td>{cells}</tr>''')
@@ -3438,9 +3438,9 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             'Synchronise cameras and the PlateLog server to your approved NTP source.')
         return f'''<div {result_data.format(page=page)}>{window_note}{top}<p id="register-summary" class="muted">{caption}</p>
             <div class="scroll"><table aria-labelledby="register-summary">
-            <thead><tr><th scope="col">Image</th><th scope="col">Vehicle Registration</th>
-            <th scope="col" data-column="name" title="Current imported cardholder, or Shared vehicle for multiple linked records. Open vehicle details for all names; a plate read does not identify the driver.">Name</th>
-            <th scope="col" data-column="psf" title="PSF # from the current import; leading zeros are preserved.">PSF #</th>
+            <thead><tr><th scope="col">Image</th><th scope="col">Vehicle Registration {term_tip('log-registration', 'plate')}</th>
+            <th scope="col" data-column="name">Name {term_tip('log-name', 'name')}</th>
+            <th scope="col" data-column="psf">PSF # {term_tip('log-psf', 'psf')}</th>
             <th scope="col" class="history-heading" data-column="history"><span class="history-label">Previous Site Unregistered<span class="history-window">passes · {history_days} days</span></span> {history_help}</th>
             <th scope="col" data-column="camera">Camera</th>
             <th scope="col" data-column="direction" title="In or Out from the camera's latest known movement direction. A New packet remains Unknown until Update or Lost supplies a direction. Front or Rear is separate.">Direction</th>
@@ -3611,14 +3611,14 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         if detail["blacklisted"]:
             reason = escape(detail["blacklist_reason"]) or "No reason provided. Contact an administrator for instructions."
             heading += f'''<section class="blacklist-alert" aria-label="Blacklist reason and operator instructions">
-                <h2>⚠ Blacklisted vehicle</h2><p class="blacklist-reason">{reason}</p></section>'''
+                <h2>⚠ Blacklisted vehicle {term_tip('detail-blacklisted', 'blacklisted')}</h2><p class="blacklist-reason">{reason}</p></section>'''
         directory_rows = "".join(f'<tr><td>{escape(person["name"]) or "—"}</td><td>{escape(person["psf"]) or "—"}</td>'
                                  f'<td>{"Site Registered" if person["authorised"] else "Offboarded User"}</td></tr>'
                                  for person in detail["cardholders"])
         conflict = '<p class="directory-conflict">Shared authorisation conflict: this registration appears on both Yes and No records. Site Registered takes precedence.</p>' if detail["registration_conflict"] else ""
-        heading += f'<section><h2>{STATUS_LABELS[detail["site_status"]]}</h2>{conflict}'
+        heading += f'<section><h2>{STATUS_LABELS[detail["site_status"]]} {term_tip("detail-site-status", detail["site_status"])}</h2>{conflict}'
         if directory_rows:
-            heading += f'<p>Linked cardholders from the current import. Driver identity is not verified by a plate read.</p><div class="scroll"><table><thead><tr><th>Name</th><th>PSF #</th><th>Status</th></tr></thead><tbody>{directory_rows}</tbody></table></div>'
+            heading += f'<p>Linked cardholders from the current import. Driver identity is not verified by a plate read.</p><div class="scroll"><table><thead><tr><th>Name {term_tip("detail-name", "name")}</th><th>PSF # {term_tip("detail-psf", "psf")}</th><th>Status {term_tip("detail-authorised", "authorised")}</th></tr></thead><tbody>{directory_rows}</tbody></table></div>'
         else:
             heading += '<p>No cardholder details are available in the current import.</p>'
         heading += '</section>'
