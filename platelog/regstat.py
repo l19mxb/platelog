@@ -179,12 +179,14 @@ def latest_status(store, camera, *, now_ms=None, expected_revision=None):
         state = "blacklisted" if blacklisted else person["site_status"]
         psfs = list(dict.fromkeys(item["psf"] for item in person["cardholders"] if item["psf"]))
         psf = "; ".join(psfs[:3]) + (f" (+{len(psfs) - 3} more)" if len(psfs) > 3 else "")
+        from .team_vehicles import team_for_plate
+        team = team_for_plate(db, recognition["plate"])
         result["state"] = "vehicle"
         result["vehicle"] = {
             "id": packet["passage_id"], "plate": recognition["plate"], "status": state,
             "label": STATUS_LABELS[state], "received_ms": packet["received_ms"],
-            "name": "Shared vehicle" if person["shared_vehicle"] else person["cardholder_name"] or "Unknown",
-            "psf": psf or "—", "shared_vehicle": person["shared_vehicle"],
+            "name": f'Team vehicle: {team["name"]}' if team else "Shared vehicle" if person["shared_vehicle"] else person["cardholder_name"] or "Unknown",
+            "psf": "" if team else psf or "—", "shared_vehicle": person["shared_vehicle"],
         }
         return result
 

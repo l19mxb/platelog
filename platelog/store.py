@@ -25,7 +25,7 @@ from .directory import (SCHEMA as DIRECTORY_SCHEMA, STATUS_LABELS, REGISTRATION_
                         REGISTRATION_FILTER_ERROR, RegistrationChanged,
                         changes as directory_changes, details as directory_details, status_sql)
 from .tester import TESTER_CAMERA, TesterDisabledError, tester_credentials
-from . import archives, post_accounts
+from . import archives, post_accounts, team_vehicles
 
 TRACK_WINDOW_MS = 60_000
 DEFAULT_RETENTION = {"enabled": True, "passage_days": 360, "photo_days": 90}
@@ -342,6 +342,7 @@ class Store:
                           ON passages(history_plate_key,site_status_at_read,first_ms)""")
             archives.init_schema(db)
             post_accounts.initialize_schema(db)
+            team_vehicles.initialize_schema(db)
             if db.execute("PRAGMA foreign_key_check").fetchone():
                 raise sqlite3.IntegrityError("Foreign key validation failed during schema migration.")
 

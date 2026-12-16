@@ -68,6 +68,14 @@ Headers: `Cardholder Name,PSF #,Vehicle,Cardholder Authorised`. **Yes** means **
 
 **Skipped entries** and **Duplicate registrations** retain source-row details for the latest 30 imports. Multiple linked people show **Shared vehicle** in PlateLog; details retain every linked record. A mixed Yes/No plate remains Site Registered with a conflict warning. A plate read does not identify the driver.
 
+## Team vehicles
+
+Open **Admin → Team vehicles**. Add a **Team Name** and registrations, separated by commas or new lines. Edit the team to rename it or change its registrations. A registration can belong to only one team; remove it from its previous team before assigning it elsewhere. Removing a team keeps all imported owners, authorisation and passage history.
+
+Teams are managed manually. CSV imports, including **Replace entire list**, do not change team assignments. PlateLog Live, Historic Search and REGSTAT show **Team vehicle: Operations** instead of individual names or Shared vehicle, with a blank PSF. Vehicle details retain the imported owners and PSFs. Excel and scheduled CSV reports retain the imported identity fields.
+
+**A team assignment does not grant site access.** Registration status still follows the imported authorisation records, blacklist alerts remain effective, and the plate does not identify which team member is driving. Team assignments are included in the database covered by full backups.
+
 ## Blacklisted vehicles
 
 Admins maintain a registration, reason/operator instructions and Enabled flag. Clicking a flagged vehicle shows its reason. Blacklist status is independent of site registration. Its whoop-whoop alert is configured in Admin and is unaffected by the main-page mute controls. Browser audio permission and workstation sound still apply.

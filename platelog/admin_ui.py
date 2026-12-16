@@ -5,6 +5,7 @@ from html import escape
 SECTIONS = {
     "axis-cameras": ("Axis cameras", "Connect cameras and configure their event intake and REGSTAT kiosk display."),
     "registered-vehicles": ("Registered vehicles", "Import and maintain the list used to recognise registered vehicles."),
+    "team-vehicles": ("Team vehicles", "Manage team names and their vehicles independently of CSV imports."),
     "blacklisted-vehicles": ("Blacklisted vehicles", "Flag specific registrations and show operators the reason and instructions."),
     "ignored-vehicles": ("Ignored registrations", "Hide repeat misreads from Plate log while retaining their evidence."),
     "alarms": ("Alarm rules", "Choose what happens when a vehicle is read."),
@@ -24,6 +25,7 @@ SECTIONS = {
 SEARCH_TERMS = {
     "axis-cameras": "camera event receiver http https push authentication credentials username password address enabled tester commissioning disable download sender regstat kiosk registration status green red endpoint name psf",
     "registered-vehicles": "csv xlsx excel import replace paste text manual add vehicle current list search directory registration authorised authorized offboarded name psf scheduled refresh duplicate skipped",
+    "team-vehicles": "team shared fleet pool vehicle registration owner name override manual independent csv imports",
     "blacklisted-vehicles": "blacklist blocked vehicle registration reason instructions alert",
     "ignored-vehicles": "ignore ignored misread plate registration hide viewer evidence",
     "alarms": "rule vapix relay output pulse smtp email mail notification registered unregistered offboarded blacklist command log only live",
@@ -55,7 +57,7 @@ def section_url(key: str) -> str:
 
 
 TERMINOLOGY_HELP = {
-    "name": "Recorded vehicle owner/cardholder. Shared vehicles can have several linked people; the plate does not identify the driver.",
+    "name": "Recorded vehicle owner/cardholder. Shared vehicles can have several linked people. A manually assigned team overrides the operator Name display; vehicle details retain the imported owners. The plate does not identify the driver.",
     "psf": "Unique User Identifier supplied by your site. Leading zeros are preserved.",
     "authorised": "Whether access is valid in the supplied site record: Yes means authorised; No means not authorised.",
     "plate": "Vehicle registration plate(s). Commas separate multiple plates in an import; spaces within each plate are removed.",

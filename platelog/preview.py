@@ -71,6 +71,8 @@ from .export_bundle import build_export, ExportLimitError
 from .vehicle_history_ui import CSS as VEHICLE_HISTORY_CSS, render_history
 from . import post_accounts
 from . import directory_admin
+from . import team_vehicles, team_vehicles_ui
+from .axis import plate_key
 from .post_accounts_ui import CSS as POST_ACCOUNTS_CSS, panel as post_accounts_panel
 from . import admin_activity, regstat
 
@@ -1958,7 +1960,9 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                   backup_draft: dict | None = None, backup_folder_result: str = "",
                   account_selection: str = "", account_draft: dict | None = None,
                   activity_query: dict | None = None, directory_view: str = "current",
-                  directory_q: str = "", directory_status: str = "", directory_page: int = 1) -> HTMLResponse:
+                  directory_q: str = "", directory_status: str = "", directory_page: int = 1,
+                  team_selection: str = "", team_draft: dict | None = None,
+                  team_remove: bool = False, team_page: int = 1) -> HTMLResponse:
         if backup_draft is not None or backup_folder_result:
             section = "backups"
         elif archive_draft is not None or archive_folder_result:
@@ -1996,6 +2000,18 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                 draft=account_draft, zone=activity_zone,
                 activity_controls=admin_activity.activity_controls(activity_data, activity_url, query=activity_query),
                 activity_pagination=admin_activity.activity_pagination(activity_data, activity_url, query=activity_query))
+        elif section == "team-vehicles":
+            teams = team_vehicles.list_teams(store)
+            selected = None
+            if team_selection:
+                try:
+                    selected = team_vehicles.get_team(store, team_selection)
+                except (LookupError, ValueError):
+                    if team_draft is None:
+                        message, status = "This team no longer exists. Review the current list.", 404
+            content = team_vehicles_ui.panel(csrf, teams, selected=selected, draft=team_draft,
+                                             removing=team_remove, page=team_page)
+            actions = f'<a class="camera-add" href="{team_vehicles_ui.ADMIN_URL}#team-editor">Add team</a>'
         elif section == "blacklisted-vehicles":
             entries = store.blacklist_entries()
             selected = next((entry for entry in entries if entry["id"] == blacklist_selection), None)
@@ -2151,7 +2167,9 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
               archives_saved: bool = False, backups_saved: bool = False, backup_queued: bool = False,
               account: str = "", account_saved: bool = False, camera_removed: bool = False,
               view: str = "current", directory_q: str = Query("", max_length=200),
-              directory_status: str = "", directory_page: int = 1):
+              directory_status: str = "", directory_page: int = 1,
+              team: str = Query("", max_length=64), team_remove: bool = False,
+              team_saved: bool = False, team_page: int = Query(1, ge=1)):
         if not persistent:
             return show("<p>Admin needs a persistent data directory and a password set on the server.</p>")
         if not transport_ok(request):
@@ -2166,7 +2184,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             message = ("Camera removed. Recorded passes and photos were kept; pending alarm actions were held." if camera_removed else
                        "User account saved." if account_saved else "Plate log access saved." if access_saved else "CSV schedule saved." if csv_saved else
                        "Retention settings saved." if saved else "Sound settings saved." if sounds_saved else
-                       "Blacklist updated." if blacklist_saved else "Ignored registrations updated." if ignored_saved else
+                       "Team vehicles updated." if team_saved else "Blacklist updated." if blacklist_saved else "Ignored registrations updated." if ignored_saved else
                        "Archive settings saved." if archives_saved else "Backup settings saved." if backups_saved else
                        "Full backup queued. The status below updates automatically." if backup_queued else "")
             refresh_notice = "Refresh schedule saved." if refresh_saved else ""
@@ -2177,7 +2195,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                              refresh_notice=refresh_notice, blacklist_selection=blacklist_entry, blacklist_remove=blacklist_remove,
                              ignored_selection=ignored_entry, ignored_remove=ignored_remove, account_selection=account,
                              activity_query=request.query_params, directory_view=view, directory_q=directory_q,
-                             directory_status=directory_status, directory_page=directory_page)
+                             directory_status=directory_status, directory_page=directory_page,
+                             team_selection=team, team_remove=team_remove, team_page=team_page)
         return login_page("Password changed. Sign in with your new password." if password_changed else "")
 
     @app.post("/admin/login")
@@ -2229,6 +2248,32 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         record_event(store.database.parent, "support.download", "admin", days=int(days) if days != "all" else 0, bytes=len(data))
         filename = f'platelog-support-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{days}.zip'
         return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"})
+
+    @app.post("/admin/team-vehicles")
+    async def save_team_vehicles(request: Request):
+        csrf, fields = await authorized_form(request, limit=262_144)
+        action = fields.get("action", "")
+        identity, revision = fields.get("id", ""), fields.get("revision", "")
+        try:
+            if action == "save":
+                saved = await run_in_threadpool(team_vehicles.save_team, store, fields.get("name", ""),
+                    fields.get("plates", ""), team_id=identity, expected_revision=revision)
+                identity = saved["id"]
+            elif action == "remove-plate":
+                await run_in_threadpool(team_vehicles.remove_plate, store, identity, revision, fields.get("plate", ""))
+            elif action == "delete":
+                if fields.get("confirm") != "yes":
+                    raise ValueError("Confirm removal of this team first.")
+                await run_in_threadpool(team_vehicles.delete_team, store, identity, revision)
+                identity = ""
+            else:
+                raise ValueError("Choose a team vehicle action.")
+        except ValueError as exc:
+            draft = {key: fields.get(key, "") for key in ("id", "revision", "name", "plates")} if action == "save" else None
+            return dashboard(csrf, str(exc), 409 if isinstance(exc, team_vehicles.TeamChanged) else 400,
+                             section="team-vehicles", team_selection=identity, team_draft=draft,
+                             team_remove=action == "delete")
+        return RedirectResponse(team_vehicles_ui.team_url(identity) + "&team_saved=true", status_code=303)
 
     @app.post("/admin/blacklist")
     async def save_blacklist(request: Request):
@@ -3161,7 +3206,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
     @app.get("/app.css")
     @app.get("/preview.css", include_in_schema=False)
     def stylesheet():
-        return Response(CSS + ADMIN_CSS + BLACKLIST_CSS + IGNORED_CSS + VEHICLE_HISTORY_CSS + MONITORING_CSS + POST_ACCOUNTS_CSS + admin_activity.CSS + directory_admin.CSS, media_type="text/css")
+        return Response(CSS + ADMIN_CSS + BLACKLIST_CSS + IGNORED_CSS + VEHICLE_HISTORY_CSS + MONITORING_CSS + POST_ACCOUNTS_CSS + admin_activity.CSS + directory_admin.CSS + team_vehicles_ui.CSS, media_type="text/css")
 
     @app.get("/brand-mark.png")
     def brand_mark():
@@ -3382,6 +3427,8 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         live = ("Search results · fixed until you search again" if page == 1 else page_link(filters, 1, "First results")) if filters.view == "search" else ("Live updates" if page == 1 else page_link(filters, 1, "Return to live"))
         top = f'<div class="register-page-bar"><span class="register-live muted">{live}</span>{pagination(filters, page, last, "top")}</div>'
         bottom = f'<div class="register-page-bar">{pagination(filters, page, last, "bottom")}</div>' if last > 1 else ""
+        with closing(store.connect()) as db:
+            team_names = team_vehicles.teams_for_keys(db, [plate_key(row["plate"]) for row in rows])
         result = []
         for row in rows:
             link = f"/passages/{row['id']}"
@@ -3390,7 +3437,14 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             registration = STATUS_LABELS[row["site_status"]]
             conflict_badge = '<span class="directory-conflict">Shared authorisation conflict</span>' if row["registration_conflict"] else ""
             people = row["cardholders"]
+            team = team_names.get(plate_key(row["plate"]))
             def person_cell(key, label):
+                if team:
+                    if key == "name":
+                        return (f'<td data-column="name"><a class="team-vehicle" href="{link}" '
+                                'title="Manually assigned team. Vehicle details retain imported cardholders and PSF numbers.">'
+                                f'Team vehicle: {escape(team["name"])}</a></td>')
+                    return '<td data-column="psf" title="Team vehicle. View vehicle details for imported PSF numbers."></td>'
                 if key == "name" and row["shared_vehicle"]:
                     return (f'<td data-column="name"><a class="shared-vehicle" href="{link}" '
                             'title="Linked to multiple cardholder records in the current import. View vehicle details for all names and PSF numbers.">Shared vehicle</a></td>')
@@ -3617,6 +3671,11 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                                  for person in detail["cardholders"])
         conflict = '<p class="directory-conflict">Shared authorisation conflict: this registration appears on both Yes and No records. Site Registered takes precedence.</p>' if detail["registration_conflict"] else ""
         heading += f'<section><h2>{STATUS_LABELS[detail["site_status"]]} {term_tip("detail-site-status", detail["site_status"])}</h2>{conflict}'
+        with closing(store.connect()) as db:
+            team = team_vehicles.team_for_plate(db, detail["plate"])
+        if team:
+            heading += (f'<p class="team-vehicle">Team vehicle: {escape(team["name"])}</p>'
+                        '<p class="muted">This manual team assignment changes the displayed name only. Imported cardholders and authorisation remain below.</p>')
         if directory_rows:
             heading += f'<p>Linked cardholders from the current import. Driver identity is not verified by a plate read.</p><div class="scroll"><table><thead><tr><th>Name {term_tip("detail-name", "name")}</th><th>PSF # {term_tip("detail-psf", "psf")}</th><th>Status {term_tip("detail-authorised", "authorised")}</th></tr></thead><tbody>{directory_rows}</tbody></table></div>'
         else:
