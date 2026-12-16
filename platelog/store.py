@@ -916,11 +916,19 @@ class Store:
 
     def registration_import(self, plates: dict[str, str], replace: bool,
                             expected_revision: str | None = None, *, imported: PlateImport | None = None,
-                            source: str = "Manual upload") -> dict:
+                            source: str = "Manual upload", new_only: bool = False) -> dict:
         """Preview changes or apply them atomically against the reviewed revision."""
         with closing(self.connect()) as db, db:
             db.execute("BEGIN" if expected_revision is None else "BEGIN IMMEDIATE")
             applying = expected_revision is not None
+            if new_only:
+                saved = db.execute("SELECT value FROM settings WHERE name='registered_plates_revision'").fetchone()
+                if applying and expected_revision != (saved[0] if saved else ""):
+                    raise RegistrationChanged("The vehicle directory changed. Preview the vehicle again before adding it.")
+                if replace or len(plates) != 1:
+                    raise ValueError("Add one new vehicle at a time. Use Import list for multiple vehicles.")
+                if db.execute("SELECT 1 FROM vehicle_directory WHERE plate_key=?", (next(iter(plates)),)).fetchone():
+                    raise ValueError("This registration is already in the current directory. Review its linked records there; use Import list to update an existing vehicle.")
             result = self._registration_changes(db, plates, replace, apply=applying, expected_revision=expected_revision, imported=imported)
             if applying and (result["added"] or result["removed"] or result["updated"]):
                 mode = "replaced" if replace else "imported"

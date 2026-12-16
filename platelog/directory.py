@@ -87,5 +87,6 @@ def changes(db, plates: dict[str, str], replace: bool, *, apply: bool,
             "offboarded":sum(row[1]=='offboarded' for row in target.values()),
             "existing":len(plates)-len(added),
             "sample":[{"plate":plates[key],"action":"Add" if key in added else "Update" if key in updated else "Keep",
-                       "status":STATUS_LABELS[incoming[key][1]]} for key in list(plates)[:20]],
+                       "status":STATUS_LABELS[incoming[key][1]],
+                       "cardholders":json.loads(incoming[key][2])} for key in list(plates)[:20]],
             "removed_sample":[current[key][0] for key in sorted(removed)[:20]]}

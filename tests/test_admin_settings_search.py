@@ -52,6 +52,7 @@ class AdminSettingsSearchTests(unittest.TestCase):
             '/admin?section=post-accounts': ('user', 'post', 'password', 'sessions'),
             '/admin?section=system': ('history', 'site', 'unregistered', 'days', 'previous', 'visits'),
             '/admin?section=axis-cameras': ('regstat', 'kiosk', 'endpoint', 'name', 'psf'),
+            '/admin?section=registered-vehicles': ('replace', 'paste', 'manual', 'current', 'name', 'psf'),
         }
         for target, words in examples.items():
             for word in words:

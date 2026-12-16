@@ -70,6 +70,7 @@ from .export_media import export_thumbnail, prepare_photos, PhotoPreparationCanc
 from .export_bundle import build_export, ExportLimitError
 from .vehicle_history_ui import CSS as VEHICLE_HISTORY_CSS, render_history
 from . import post_accounts
+from . import directory_admin
 from .post_accounts_ui import CSS as POST_ACCOUNTS_CSS, panel as post_accounts_panel
 from . import admin_activity, regstat
 
@@ -79,6 +80,11 @@ body { margin: 0; }
 main { padding: 24px clamp(12px, 2vw, 32px) 40px; }
 .recovery-hold { margin:12px; padding:12px 16px; border:2px solid #9a5d00; background:#fff5d6; color:#553400; }
 .backup-file-reference { overflow-wrap:anywhere; word-break:break-word; white-space:normal; }
+.directory-tabs { display:flex; flex-wrap:wrap; gap:6px; margin:16px 0; }
+.directory-tabs a { padding:8px 12px; border:1px solid #b9cbd9; border-radius:6px; text-decoration:none; }
+.directory-tabs a[aria-current="page"] { background:#194f78; color:#fff; border-color:#194f78; }
+#vehicle-import textarea { box-sizing:border-box; width:100%; min-height:180px; padding:10px; border:1px solid #8da3b6; border-radius:4px; font:14px/1.5 ui-monospace,Consolas,monospace; }
+#vehicle-import input[name="manual_plate"] { text-transform:uppercase; }
 h1, h2, p { margin: 0; } h1 { font-size: 2.2rem; letter-spacing: -.045em; }
 .platelog-brand { display:inline-flex; align-items:center; gap:10px; }
 .brand-logo { width:44px; height:44px; object-fit:contain; flex:none; }
@@ -851,9 +857,11 @@ if (form) {
 
 const vehicleImport = document.querySelector('#vehicle-import');
 if (vehicleImport) {
+    const manual = vehicleImport.dataset.inputSource === 'manual';
     const fileInput = vehicleImport.elements.plate_file;
+    const sourceInput = vehicleImport.elements.input_source;
+    const textInput = vehicleImport.elements.csv_text;
     const modeInput = vehicleImport.elements.import_mode;
-    const previewButton = vehicleImport.querySelector('button');
     const region = document.querySelector('#registered-vehicles');
     const message = region.querySelector('[data-import-message]');
     const preview = region.querySelector('[data-import-preview]');
@@ -861,22 +869,55 @@ if (vehicleImport) {
     const replaceCheck = confirmation.elements.confirm_replace;
     let reviewed;
 
+    function syncSource() {
+        if (manual) return;
+        const paste = sourceInput.value === 'paste';
+        for (const panel of vehicleImport.querySelectorAll('[data-input-panel]')) {
+            panel.hidden = panel.dataset.inputPanel !== (paste ? 'paste' : 'file');
+        }
+        fileInput.disabled = paste; fileInput.required = !paste;
+        textInput.disabled = !paste; textInput.required = paste;
+    }
+
     function resetPreview() {
         reviewed = undefined;
         preview.hidden = true;
         replaceCheck.checked = false;
     }
 
-    for (const field of [fileInput, modeInput]) {
-        field.addEventListener('change', () => {
+    for (const field of vehicleImport.querySelectorAll('input,select,textarea')) {
+        for (const eventName of ['input', 'change']) field.addEventListener(eventName, () => {
             resetPreview();
             message.textContent = '';
+            syncSource();
         });
+    }
+    syncSource();
+
+    function selection() {
+        let file;
+        const inputSource = manual ? 'manual' : sourceInput.value;
+        if (manual) {
+            const values = ['manual_name', 'manual_psf', 'manual_plate', 'manual_status'].map(name => vehicleImport.elements[name].value);
+            const row = values.map(value => '"' + value.replaceAll('"', '""') + '"').join(',');
+            const csv = ['Cardholder Name,PSF #,Vehicle,Cardholder Authorised', row, ''].join(String.fromCharCode(13, 10));
+            file = new File([csv], 'manual-entry.csv', {type:'text/csv'});
+        } else if (inputSource === 'paste') {
+            if (!textInput.value.trim()) throw new Error('Paste CSV text including its header row.');
+            file = new File([textInput.value], 'pasted-vehicles.csv', {type:'text/csv'});
+        } else {
+            file = fileInput.files[0];
+            if (!file) throw new Error('Choose a CSV or .xlsx file.');
+        }
+        const format = file.name.split('.').pop().toLowerCase();
+        if (!['csv', 'xlsx'].includes(format)) throw new Error('Choose a CSV or .xlsx file.');
+        if (file.size > 4 * 1024 * 1024) throw new Error('Plate lists can be up to 4 MiB.');
+        return {file, mode:manual ? 'add' : modeInput.value, format, inputSource};
     }
 
     async function upload(action, selection) {
-        const { file, mode, format, receipt } = selection;
-        const query = new URLSearchParams({ mode, format, filename: file.name });
+        const { file, mode, format, receipt, inputSource } = selection;
+        const query = new URLSearchParams({ mode, format, filename: file.name, input_source:inputSource });
         const headers = { 'X-CSRF-Token': vehicleImport.dataset.csrf };
         if (receipt) headers['X-Import-Receipt'] = receipt;
         if (replaceCheck.checked) headers['X-Confirm-Replace'] = 'yes';
@@ -890,14 +931,16 @@ if (vehicleImport) {
 
     async function withUpload(action) {
         const apply = confirmation.querySelector('button');
-        for (const field of [fileInput, modeInput, previewButton, apply, replaceCheck]) field.disabled = true;
+        const fields = [...vehicleImport.querySelectorAll('input,select,textarea,button'), apply, replaceCheck];
+        for (const field of fields) field.disabled = true;
         try {
             await action();
         } catch (error) {
             resetPreview();
             message.textContent = error.message || 'The upload failed. Try again.';
         } finally {
-            for (const field of [fileInput, modeInput, previewButton, apply, replaceCheck]) field.disabled = false;
+            for (const field of fields) field.disabled = false;
+            syncSource();
         }
     }
 
@@ -914,20 +957,16 @@ if (vehicleImport) {
     vehicleImport.addEventListener('submit', event => {
         event.preventDefault();
         resetPreview();
-        const file = fileInput.files[0];
-        if (!file) return;
-        const format = file.name.split('.').pop().toLowerCase();
-        if (!['csv', 'xlsx'].includes(format)) {
-            message.textContent = 'Choose a CSV or .xlsx file.';
-            return;
-        }
-        const mode = modeInput.value;
+        let selected;
+        try { selected = selection(); }
+        catch (error) { message.textContent = error.message; return; }
+        const { mode } = selected;
         message.textContent = 'Reading plate list…';
         withUpload(async () => {
-            const result = await upload('preview', { file, mode, format });
-            reviewed = { file, mode, format, receipt: result.receipt };
+            const result = await upload('preview', selected);
+            reviewed = { ...selected, receipt: result.receipt };
             preview.querySelector('[data-import-summary]').textContent =
-                `${result.added.toLocaleString()} added · ${result.existing.toLocaleString()} kept from file · ` +
+                `${result.added.toLocaleString()} added · ${result.existing.toLocaleString()} already present · ` +
                 `${result.removed.toLocaleString()} removed · ${result.duplicates.toLocaleString()} duplicate registrations merged · ` +
                 `${result.updated.toLocaleString()} updated · ${result.total.toLocaleString()} plates after import ` +
                 `(${result.registered.toLocaleString()} Site Registered / ${result.offboarded.toLocaleString()} Offboarded User)`;
@@ -939,13 +978,17 @@ if (vehicleImport) {
                   'Check that commas separate different registrations. ' +
                   (report.shared_plates ? `${report.shared_plates.toLocaleString()} plates appear under both Yes and No; an authorised Yes entry takes priority.` : '')
                 : '';
-            showSample('[data-import-sample]', result.sample.map(row => `${row.action}: ${row.plate} · ${row.status}`));
+            showSample('[data-import-sample]', result.sample.map(row => {
+                const people = (row.cardholders || []).map(person => `${person.name || 'No name'}${person.psf ? ' · PSF ' + person.psf : ''} · ${person.authorised ? 'Yes' : 'No'}`).join('; ');
+                return `${row.action}: ${row.plate} · ${row.status}${people ? ' · ' + people : ''}`;
+            }));
             showSample('[data-import-removals]', result.removed_sample);
             showSample('[data-import-warnings]', report.warnings);
             replaceCheck.required = mode === 'replace';
             replaceCheck.parentElement.hidden = mode !== 'replace';
             preview.hidden = false;
-            message.textContent = 'Preview ready. Review the changes before applying.';
+            message.textContent = 'Preview ready. Review the changes before applying.' +
+                (result.updated ? ' Updates replace the linked names, PSFs and authorisation for those registrations.' : '');
         });
     });
 
@@ -1585,31 +1628,58 @@ def registered_refresh_form(store: Store, csrf: str, zone: str, *, draft: dict |
         {message}{result}</section>'''
 
 
-def registered_vehicles_form(csrf: str, count: int, refresh: str, directory_counts: dict | None = None) -> str:
+def registered_vehicles_form(csrf: str, count: int, refresh: str, directory_counts: dict | None = None,
+                             *, view: str = "current", directory: str = "") -> str:
     counts = directory_counts or {"total": count, "registered": count, "offboarded": 0}
-    upload = field("plate-file", "Plate list", '<input type="file" name="plate_file" accept=".csv,.xlsx" required>',
-                   "Use a CSV or XLSX with a Plate column, or Vehicle and Cardholder Authorised columns. Keep registrations as Text in Excel to preserve leading zeros. Commas separate plates; spaces are removed; punctuation is skipped for review.")
-    mode = field("import-mode", "Import mode", '<select name="import_mode"><option value="replace" selected>Replace entire list</option><option value="add">Add to existing list</option></select>',
-                 "Add keeps existing registrations. Replace removes registrations absent from the file, after you preview and confirm the change.")
-    return f'''<section id="registered-vehicles"><h3>Import list</h3>
-        <p><strong data-registered-count>{counts['total']:,}</strong> imported vehicles ·
-        <span data-directory-status-counts>{counts['registered']:,} Site Registered · {counts['offboarded']:,} Offboarded User</span> ·
-        <a href="/admin/registered-vehicles/template.csv">Download CSV template</a> ·
-        <a href="/admin/import-review">Skipped entries</a> · <a href="/admin/import-review?view=duplicates">Duplicate registrations</a></p>
-        <p>Both Yes and No rows are imported. Yes = Site Registered; No = Offboarded User. Optional Cardholder Name and PSF # columns appear in the plate log. Commas separate registrations; spaces are removed.</p>
-        <form class="form-grid" id="vehicle-import" data-csrf="{csrf}" method="post">{upload}{mode}
-            <div class="form-actions"><button type="submit">Preview import</button></div></form>
+    views = {"current": "Current directory", "add": "Add vehicle", "import": "Import list", "schedule": "Scheduled refresh"}
+    view = view if view in views else "current"
+    navigation = ''.join(f'<a href="/admin?section=registered-vehicles&amp;view={key}"'
+                         f'{" aria-current=\"page\"" if key == view else ""}>{label}</a>' for key, label in views.items())
+    totals = (f'<p><strong data-registered-count>{counts["total"]:,}</strong> vehicles · '
+              f'<span data-directory-status-counts>{counts["registered"]:,} Site Registered · {counts["offboarded"]:,} Offboarded User</span></p>') if view != "current" else ""
+    header = f'<section id="registered-vehicles">{totals}<nav class="directory-tabs" aria-label="Vehicle directory">{navigation}</nav>'
+    if view == "current":
+        return header + directory + '</section>'
+    if view == "schedule":
+        return header + refresh + '</section>'
+    policy = '<p class="form-note">The scheduled file is authoritative. The next successful Replace import removes manually added vehicles that are missing from that file. A failed refresh keeps the current directory.</p>'
+    manual = view == "add"
+    if manual:
+        registration = field("manual-plate", "Vehicle Registration", '<input name="manual_plate" maxlength="128" required spellcheck="false" autocomplete="off">',
+                             "Enter one registration. Spaces are removed; use letters and numbers. Existing vehicles must be reviewed in Current directory rather than overwritten here.")
+        name = field("manual-name", "Name", '<input name="manual_name" maxlength="200" autocomplete="off">', "Optional cardholder name, shown to operators.")
+        psf = field("manual-psf", "PSF", '<input name="manual_psf" maxlength="80" spellcheck="false" autocomplete="off">', "Optional PSF number. Leading zeros are kept.")
+        status = field("manual-status", "Site registration", '<select name="manual_status"><option value="Yes">Site Registered</option><option value="No">Offboarded User</option></select>',
+                       "Site Registered means authorised. Offboarded User records a known person whose authorisation is No. Vehicles absent from the directory are Site Unregistered.")
+        controls = registration + name + psf + status + '<input type="hidden" name="import_mode" value="add">'
+        intro = f'<h4>Add one vehicle</h4><p>Preview a new registration before adding it. <a href="/admin?section=registered-vehicles&amp;view=current">Review existing vehicles</a>.</p>{policy}'
+    else:
+        source = field("import-source", "Input", '<select name="input_source"><option value="file">Upload file</option><option value="paste">Paste CSV</option></select>',
+                       "Upload a CSV or XLSX, or paste CSV text with its header row. Both use the same preview and confirmation.")
+        paste = field("paste-csv", "CSV text", '<textarea name="csv_text" rows="8" maxlength="4194304" spellcheck="false" disabled></textarea>',
+                      "Include the header row. Use Cardholder Name, PSF #, Vehicle and Cardholder Authorised (Yes or No), or a simple Plate column. CSV data is limited to 4 MiB.", wide=True)
+        example = '<details><summary>CSV example</summary><pre>Cardholder Name,PSF #,Vehicle,Cardholder Authorised\nExample Driver,001234,ABC123,Yes\nFormer Driver,005678,OLD456,No</pre></details>'
+        upload = field("plate-file", "Plate list", '<input type="file" name="plate_file" accept=".csv,.xlsx" required>',
+                       "Use CSV or XLSX. Keep registrations and PSF numbers as Text in Excel to preserve leading zeros.")
+        mode = field("import-mode", "Import mode", '<select name="import_mode"><option value="replace" selected>Replace entire list</option><option value="add">Add to existing list</option></select>',
+                     "Replace removes vehicles absent from this input after confirmation. Add keeps other vehicles, but cardholder rows replace the details of matching registrations. Include every linked person when updating a shared vehicle.")
+        controls = source + mode + f'<div class="field-wide" data-input-panel="file">{upload}</div><div class="field-wide" data-input-panel="paste" hidden>{paste}{example}</div>'
+        intro = f'''<h4>Import list</h4><p><a href="/admin/registered-vehicles/template.csv">Download CSV template</a> ·
+            <a href="/admin/import-review">Skipped entries</a> · <a href="/admin/import-review?view=duplicates">Duplicate registrations</a></p>
+            <p>Both Yes and No rows are imported. Yes = Site Registered; No = Offboarded User. Commas separate registrations; spaces are removed.</p>{policy}'''
+    return header + f'''{intro}<form class="form-grid" id="vehicle-import" data-input-source="{'manual' if manual else 'file'}" data-csrf="{csrf}" method="post">{controls}
+            <div class="form-actions"><button type="submit">{'Preview vehicle' if manual else 'Preview import'}</button></div></form>
         <p data-import-message role="status"></p>
         <div data-import-preview hidden>
             <h4>Review import</h4><p data-import-summary></p><p data-import-notes></p>
-            <div class="import-samples"><div>First 20 file entries<ul data-import-sample></ul></div>
+            <div class="import-samples"><div>{'Vehicle to add' if manual else 'First 20 input entries'}<ul data-import-sample></ul></div>
                 <div hidden>First 20 removals<ul data-import-removals></ul></div>
                 <div hidden>First 20 entries for review<ul data-import-warnings></ul></div></div>
             <form data-import-confirm method="post">
                 <label class="enable" hidden><input type="checkbox" name="confirm_replace" value="yes">
-                Remove all imported vehicles missing from this file</label>
-                <button type="submit">Apply import</button></form>
-        </div>{refresh}</section>'''
+                Remove all vehicles missing from this input</label>
+                <button type="submit">{'Add vehicle' if manual else 'Apply import'}</button></form>
+        </div></section>'''
 
 
 def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin: bool,
@@ -1887,7 +1957,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                   archive_draft: dict | None = None, archive_folder_result: str = "",
                   backup_draft: dict | None = None, backup_folder_result: str = "",
                   account_selection: str = "", account_draft: dict | None = None,
-                  activity_query: dict | None = None) -> HTMLResponse:
+                  activity_query: dict | None = None, directory_view: str = "current",
+                  directory_q: str = "", directory_status: str = "", directory_page: int = 1) -> HTMLResponse:
         if backup_draft is not None or backup_folder_result:
             section = "backups"
         elif archive_draft is not None or archive_folder_result:
@@ -1965,7 +2036,13 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             actions = '<a class="camera-add" href="/admin?section=axis-cameras&amp;camera=#camera-editor">Add camera</a>'
         elif section == "registered-vehicles":
             refresh = registered_refresh_form(store, csrf, zone, draft=refresh_draft, notice=refresh_notice)
-            content = registered_vehicles_form(csrf, store.registered_count(), refresh, store.directory_counts())
+            view = "schedule" if refresh_draft is not None or refresh_notice else directory_view
+            view = view if view in {"current", "add", "import", "schedule"} else "current"
+            try:
+                directory = directory_admin.render_directory(store, directory_q, directory_status, directory_page) if view == "current" else ""
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from error
+            content = registered_vehicles_form(csrf, store.registered_count(), refresh, store.directory_counts(), view=view, directory=directory)
         elif section == "audible-alerts":
             content = audible_settings_form(csrf, store.audible_settings())
         elif section == "csv-reports":
@@ -2072,7 +2149,9 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
               blacklist_entry: str = "", blacklist_remove: bool = False, blacklist_saved: bool = False,
               ignored_entry: str = "", ignored_remove: bool = False, ignored_saved: bool = False,
               archives_saved: bool = False, backups_saved: bool = False, backup_queued: bool = False,
-              account: str = "", account_saved: bool = False, camera_removed: bool = False):
+              account: str = "", account_saved: bool = False, camera_removed: bool = False,
+              view: str = "current", directory_q: str = Query("", max_length=200),
+              directory_status: str = "", directory_page: int = 1):
         if not persistent:
             return show("<p>Admin needs a persistent data directory and a password set on the server.</p>")
         if not transport_ok(request):
@@ -2097,7 +2176,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             return dashboard(csrf, message, section=active, camera_selection=camera, camera_saved=camera_saved,
                              refresh_notice=refresh_notice, blacklist_selection=blacklist_entry, blacklist_remove=blacklist_remove,
                              ignored_selection=ignored_entry, ignored_remove=ignored_remove, account_selection=account,
-                             activity_query=request.query_params)
+                             activity_query=request.query_params, directory_view=view, directory_q=directory_q,
+                             directory_status=directory_status, directory_page=directory_page)
         return login_page("Password changed. Sign in with your new password." if password_changed else "")
 
     @app.post("/admin/login")
@@ -2311,17 +2391,31 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         return Response(content, media_type="text/csv",
                         headers={"Content-Disposition": f'attachment; filename="platelog-skipped-{run_id}.csv"'})
 
+    @app.get("/admin/registered-directory", response_class=HTMLResponse)
+    def current_vehicle_directory(request: Request, q: str = Query("", max_length=200), status: str = "", page: int = 1):
+        if not admin_csrf(request):
+            raise HTTPException(403, "Sign in as administrator.")
+        try:
+            return HTMLResponse(directory_admin.render_directory(store, q, status, page))
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+
     @app.post("/admin/registered-vehicles/{action}")
     async def import_registrations(request: Request, action: str, mode: str, file_type: str = Query(alias="format"),
-                                   filename: str = Query("Manual upload", max_length=255)):
+                                   filename: str = Query("Manual upload", max_length=255), input_source: str = "file"):
         require_form_origin(request)
         csrf = admin_csrf(request)
         if not csrf:
             raise HTTPException(403, "Sign in as administrator.")
         if not hmac.compare_digest(csrf.encode(), request.headers.get("X-CSRF-Token", "").encode()):
             raise HTTPException(403, "Reload the Admin page before submitting.")
-        if action not in {"preview", "apply"} or mode not in {"add", "replace"} or file_type not in {"csv", "xlsx"}:
+        if (action not in {"preview", "apply"} or mode not in {"add", "replace"} or file_type not in {"csv", "xlsx"}
+                or input_source not in {"file", "paste", "manual"}):
             raise HTTPException(400, "Choose a CSV or .xlsx file and a valid import mode.")
+        if input_source == "manual" and (mode != "add" or file_type != "csv"):
+            raise HTTPException(400, "Add vehicle accepts one new vehicle in Add mode only.")
+        if input_source == "paste" and file_type != "csv":
+            raise HTTPException(400, "Pasted text must use CSV format.")
         replacing = mode == "replace"
         applying = action == "apply"
         if applying and replacing and request.headers.get("X-Confirm-Replace") != "yes":
@@ -2336,7 +2430,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         digest = hashlib.sha256(body).hexdigest()
 
         def signature(revision: str) -> str:
-            message = f"{csrf}:{mode}:{file_type}:{digest}:{revision}".encode()
+            message = f"{csrf}:{mode}:{file_type}:{input_source}:{digest}:{revision}".encode()
             return hmac.digest(import_secret, message, "sha256").hex()
 
         expected = None
@@ -2348,14 +2442,20 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             expected = match[1]
 
         def process_import():
-            source = filename.replace("\\", "/").rsplit("/", 1)[-1] or "Manual upload"
+            source = ("Manual entry" if input_source == "manual" else "Pasted CSV" if input_source == "paste" else
+                      filename.replace("\\", "/").rsplit("/", 1)[-1] or "Manual upload")
+            imported = None
             try:
                 imported = parse_plate_import(bytes(body), file_type)
+                if input_source == "manual" and (imported.source_format != "cardholders" or imported.rows != 1
+                        or len(imported.plates) != 1 or imported.skipped_entries or imported.duplicates):
+                    raise ValueError("Add one valid vehicle at a time. Use Import list for multiple vehicles.")
             except ValueError as exc:
-                store.record_registration_failure(source, mode, str(exc), getattr(exc, "imported", None))
+                store.record_registration_failure(source, mode, str(exc), getattr(exc, "imported", imported))
                 record_event(store.database.parent, "registration.import_failed", "registered_list", level="warning", error=exc)
                 raise
-            result = store.registration_import(imported.plates, replacing, expected, imported=imported, source=source)
+            result = store.registration_import(imported.plates, replacing, expected, imported=imported, source=source,
+                                               new_only=input_source == "manual")
             if applying:
                 record_event(store.database.parent, "registration.import_completed", "registered_list",
                              added=result["added"], removed=result["removed"], total=result["total"], skipped=imported.skipped_entries)
@@ -3061,7 +3161,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
     @app.get("/app.css")
     @app.get("/preview.css", include_in_schema=False)
     def stylesheet():
-        return Response(CSS + ADMIN_CSS + BLACKLIST_CSS + IGNORED_CSS + VEHICLE_HISTORY_CSS + MONITORING_CSS + POST_ACCOUNTS_CSS + admin_activity.CSS, media_type="text/css")
+        return Response(CSS + ADMIN_CSS + BLACKLIST_CSS + IGNORED_CSS + VEHICLE_HISTORY_CSS + MONITORING_CSS + POST_ACCOUNTS_CSS + admin_activity.CSS + directory_admin.CSS, media_type="text/css")
 
     @app.get("/brand-mark.png")
     def brand_mark():
@@ -3074,7 +3174,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
     @app.get("/app.js")
     @app.get("/preview.js", include_in_schema=False)
     def browser_script():
-        return Response(MONITORING_JS + JS, media_type="text/javascript")
+        return Response(MONITORING_JS + directory_admin.JS + JS, media_type="text/javascript")
 
     @app.get("/audible.js")
     def audible_script():

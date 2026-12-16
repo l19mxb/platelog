@@ -55,9 +55,18 @@ The dark screen shows Name and PSF above a large registration and a colour panel
 
 ## Site registration directory
 
-Import CSV or XLSX under **Admin → Registered vehicles**. Headers: `Cardholder Name,PSF #,Vehicle,Cardholder Authorised`. **Yes** means **Site Registered**, **No** means **Offboarded User**, and an absent plate means **Site Unregistered**. Name and PSF come from the imported directory, not the camera payload.
+Open **Admin → Registered vehicles**:
 
-Commas separate multiple plates; spaces within plates are removed. **Replace entire list** is the default. Review the import before applying it. Scheduled imports also replace the list. **Skipped entries** and **Duplicate registrations** show source rows and reasons for the latest 30 imports. A plate linked to multiple people shows **Shared vehicle**; details retain the linked records and any Yes/No conflict. A plate read does not identify the driver.
+- **Current directory:** search Vehicle Registration, Name or PSF; filter Site Registered or Offboarded User. Results show 25 vehicles per page, all linked people and any Yes/No conflict.
+- **Add vehicle:** preview and add one new vehicle. Existing registrations are rejected to protect shared-vehicle records.
+- **Import list:** upload CSV/XLSX or paste CSV with headers, preview changes, then confirm.
+- **Scheduled refresh:** replace the directory daily from a CSV file.
+
+Headers: `Cardholder Name,PSF #,Vehicle,Cardholder Authorised`. **Yes** means **Site Registered**, **No** means **Offboarded User**, and an absent plate means **Site Unregistered**. Name and PSF come from this directory. Keep PSF as text. Commas separate multiple plates; spaces within plates are removed.
+
+**Replace entire list** is the default. A successful Replace removes absent vehicles, including manual additions; a failed refresh preserves the current directory. In **Add** mode, cardholder imports update a matching plate's entire linked-person list: include every person who should remain linked.
+
+**Skipped entries** and **Duplicate registrations** retain source-row details for the latest 30 imports. Multiple linked people show **Shared vehicle** in PlateLog; details retain every linked record. A mixed Yes/No plate remains Site Registered with a conflict warning. A plate read does not identify the driver.
 
 ## Blacklisted vehicles
 

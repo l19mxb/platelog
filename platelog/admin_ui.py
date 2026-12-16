@@ -23,7 +23,7 @@ SECTIONS = {
 # values: searching must not expose a configured username, path or credential.
 SEARCH_TERMS = {
     "axis-cameras": "camera event receiver http https push authentication credentials username password address enabled tester commissioning disable download sender regstat kiosk registration status green red endpoint name psf",
-    "registered-vehicles": "csv xlsx excel import replace add vehicle directory registration authorised authorized offboarded name psf scheduled refresh duplicate skipped",
+    "registered-vehicles": "csv xlsx excel import replace paste text manual add vehicle current list search directory registration authorised authorized offboarded name psf scheduled refresh duplicate skipped",
     "blacklisted-vehicles": "blacklist blocked vehicle registration reason instructions alert",
     "ignored-vehicles": "ignore ignored misread plate registration hide viewer evidence",
     "alarms": "rule vapix relay output pulse smtp email mail notification registered unregistered offboarded blacklist command log only live",
