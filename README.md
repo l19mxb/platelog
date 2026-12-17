@@ -72,9 +72,9 @@ Headers: `Cardholder Name,PSF #,Vehicle,Cardholder Authorised`. **Yes** means **
 
 Open **Admin → Team vehicles**. Add a **Team Name** and registrations, separated by commas or new lines. Edit the team to rename it or change its registrations. A registration can belong to only one team; remove it from its previous team before assigning it elsewhere. Removing a team keeps all imported owners, authorisation and passage history.
 
-Teams are managed manually. CSV imports, including **Replace entire list**, do not change team assignments. PlateLog Live, Historic Search and REGSTAT show **Team vehicle: Operations** instead of individual names or Shared vehicle, with a blank PSF. Vehicle details retain the imported owners and PSFs. Excel and scheduled CSV reports retain the imported identity fields.
+Teams are managed manually. CSV imports, including **Replace entire list**, do not change team assignments. PlateLog Live, Historic Search, REGSTAT, Excel exports and scheduled CSV reports show **Team vehicle: Operations** instead of individual names or Shared vehicle, with a blank PSF. Vehicle details retain the imported owners and PSFs.
 
-**A team assignment does not grant site access.** Registration status still follows the imported authorisation records, blacklist alerts remain effective, and the plate does not identify which team member is driving. Team assignments are included in the database covered by full backups.
+**Team vehicles are Site Registered, even when the CSV says Authorised = No.** Blacklisting still takes priority for sounds, kiosk status and alarm rules. A blacklisted vehicle matches only a Blacklisted rule trigger, not a Site Registered success action. Removing an assignment returns current status to the imported authorisation records. Existing status-at-read history is preserved; new reads use the current policy. The plate does not identify which team member is driving. Team assignments are included in full backups.
 
 ## Blacklisted vehicles
 

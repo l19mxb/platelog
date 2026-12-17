@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from .admin_ui import field, help_tip
 from .audible import CHIME_FACTORY_JS, effective_settings as effective_sounds
-from .directory import details as directory_details
+from .directory import details as directory_details, has_directory
 from .store import PACKET_ORDER, SETTLE_MS
 from .tester import TESTER_CAMERA
 
@@ -157,7 +157,7 @@ def latest_status(store, camera, *, now_ms=None, expected_revision=None):
         result = {"camera": camera, "server_now_ms": now, "settings_revision": config["revision"],
                   "hold_seconds": config["hold_seconds"], "flash": config["flash"], "sound": config["sound"],
                   "audible_settings": sound_settings,
-                  "has_registered_list": db.execute("SELECT 1 FROM vehicle_directory LIMIT 1").fetchone() is not None,
+                  "has_registered_list": has_directory(db),
                   "state": "waiting", "vehicle": None}
         packet = db.execute("""SELECT passage_id,received_ms FROM packets INDEXED BY regstat_camera_receipt
                                WHERE camera=? AND received_ms>? AND received_ms<=?
@@ -179,14 +179,12 @@ def latest_status(store, camera, *, now_ms=None, expected_revision=None):
         state = "blacklisted" if blacklisted else person["site_status"]
         psfs = list(dict.fromkeys(item["psf"] for item in person["cardholders"] if item["psf"]))
         psf = "; ".join(psfs[:3]) + (f" (+{len(psfs) - 3} more)" if len(psfs) > 3 else "")
-        from .team_vehicles import team_for_plate
-        team = team_for_plate(db, recognition["plate"])
         result["state"] = "vehicle"
         result["vehicle"] = {
             "id": packet["passage_id"], "plate": recognition["plate"], "status": state,
             "label": STATUS_LABELS[state], "received_ms": packet["received_ms"],
-            "name": f'Team vehicle: {team["name"]}' if team else "Shared vehicle" if person["shared_vehicle"] else person["cardholder_name"] or "Unknown",
-            "psf": "" if team else psf or "—", "shared_vehicle": person["shared_vehicle"],
+            "name": f'Team vehicle: {person["team_name"]}' if person["team_vehicle"] else "Shared vehicle" if person["shared_vehicle"] else person["cardholder_name"] or "Unknown",
+            "psf": "" if person["team_vehicle"] else psf or "—", "shared_vehicle": person["shared_vehicle"],
         }
         return result
 

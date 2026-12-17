@@ -1,4 +1,4 @@
-"""Manual team ownership labels, independent of imported authorisation."""
+"""Manual Team vehicles, independent of CSV imports."""
 
 from html import escape
 from urllib.parse import urlencode
@@ -49,14 +49,14 @@ def panel(csrf: str, teams: list[dict], *, selected: dict | None = None,
               f'<input type="hidden" name="revision" value="{escape(revision)}">')
     if removing and selected:
         editor = f'''<section id="team-editor" class="danger-zone"><h3>Remove {escape(selected['name'])}?</h3>
-            <p>This removes the team name and its registration assignments. Imported cardholders, site registration status and vehicle history are kept.</p>
+            <p>This removes the team name and its registration assignments. Current site registration will follow the imported authorisation records. Imported cardholders and vehicle history are kept.</p>
             <form method="post" action="/admin/team-vehicles">{hidden}
             <label class="enable"><input type="checkbox" name="confirm" value="yes" required>Confirm removal of this team</label>
             <button class="danger" name="action" value="delete" type="submit">Remove team</button><a href="{ADMIN_URL}">Cancel</a></form></section>'''
     else:
         name = field("team-name", "Team Name",
             f'<input name="name" value="{escape(str(values.get("name", "")))}" maxlength="100" required autocomplete="off">',
-            "The operator Name column shows Team vehicle: followed by this name. The team label does not identify the driver or grant site access.")
+            "The Name column and reports show Team vehicle: followed by this name, with a blank PSF. Assigned vehicles are Site Registered even when imported Authorised is No. Blacklisting still takes priority. The team label does not identify the driver.")
         plate_value = values.get("plates", "")
         if isinstance(plate_value, list):
             plate_value = "\n".join(plate_value)
@@ -68,10 +68,10 @@ def panel(csrf: str, teams: list[dict], *, selected: dict | None = None,
             <div class="form-actions"><button type="submit" name="action" value="save">{'Save changes' if identity else 'Add team'}</button>
             <a href="{ADMIN_URL}">Cancel</a></div></form></section>'''
     policy = help_tip("team-import-policy", "Team vehicles and CSV imports",
-        "Teams are managed manually and remain saved after every CSV import, including Replace entire list. Imported cardholders and PSF numbers remain visible in vehicle details. The operator Name shows the team and PSF is hidden. Site registration status and blacklist alerts do not change.")
+        "Teams are managed manually and remain saved after every CSV import, including Replace entire list. Assigned vehicles are Site Registered even if the CSV says Authorised = No. Blacklisting still takes priority. Imported cardholders and PSF numbers remain visible in vehicle details. The Name column and reports show the team with a blank PSF. Previous status-at-read records are kept.")
     return f'''<section id="team-vehicles"><h3>Teams and their vehicles {policy}</h3>
         <p>Team names override the operator Name display. CSV imports do not add, remove or change teams.</p>
-        <p class="form-note">Team membership does not grant access. Site registration still follows the imported authorisation records, and blacklist alerts remain effective.</p>
+        <p class="form-note">Assigned vehicles are Site Registered, including when the CSV says Authorised = No. Blacklisting still takes priority.</p>
         <p>{len(teams):,} {'team' if len(teams) == 1 else 'teams'}</p>{listing}{pagination}</section>{editor}'''
 
 

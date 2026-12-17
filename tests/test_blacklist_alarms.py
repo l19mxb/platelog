@@ -1,4 +1,4 @@
-"""Blacklisted rules use an independent flag without changing existing alarms."""
+"""Blacklist rules and priority over ordinary site-status actions."""
 
 import io
 import json
@@ -170,7 +170,7 @@ class BlacklistAlarmTests(unittest.TestCase):
         self.assertEqual((rows[becomes_ordinary["passage_id"]]["result"], rows[becomes_ordinary["passage_id"]]["plate"]),
                          ("unregistered", "ORDINARY2"))
 
-    def test_existing_three_triggers_keep_underlying_matches_when_blacklisted(self):
+    def test_blacklist_suppresses_all_three_site_status_actions_without_replay(self):
         self.directory()
         with patch("platelog.alarms.pulse_axis") as axis, patch("platelog.alarms.send_alarm_email") as mail:
             for plate, trigger in (("REG1", "registered"), ("OFF1", "offboarded"), ("ABSENT1", "unregistered")):
@@ -179,7 +179,14 @@ class BlacklistAlarmTests(unittest.TestCase):
                     self.configure(trigger=trigger)
                     saved = self.event(plate)
                     run_due_alarms(self.store, NOW + SETTLE_MS)
-                    self.assertEqual(self.decisions()[saved["passage_id"]]["result"], "logged")
+                    decision = self.decisions()[saved["passage_id"]]
+                    self.assertEqual(decision["result"], "blacklisted")
+                    self.assertEqual(decision["deliveries"], "{}")
+                    self.assertIn("rule trigger does not match", decision["detail"])
+                    self.assertEqual(self.store.detail(saved["passage_id"])["site_status"], trigger)
+                    self.assertTrue(self.event(plate, sequence=self.counter)["duplicate"])
+                    run_due_alarms(self.store, NOW + SETTLE_MS + 1000)
+                    self.assertEqual(self.decisions()[saved["passage_id"]], decision)
             axis.assert_not_called()
             mail.assert_not_called()
 

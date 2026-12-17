@@ -57,13 +57,13 @@ def section_url(key: str) -> str:
 
 
 TERMINOLOGY_HELP = {
-    "name": "Recorded vehicle owner/cardholder. Shared vehicles can have several linked people. A manually assigned team overrides the operator Name display; vehicle details retain the imported owners. The plate does not identify the driver.",
+    "name": "Recorded vehicle owner/cardholder. Shared vehicles can have several linked people. A manually assigned team is shown as Team vehicle: followed by its name, including in reports. Vehicle details retain the imported owners. The plate does not identify the driver.",
     "psf": "Unique User Identifier supplied by your site. Leading zeros are preserved.",
     "authorised": "Whether access is valid in the supplied site record: Yes means authorised; No means not authorised.",
     "plate": "Vehicle registration plate(s). Commas separate multiple plates in an import; spaces within each plate are removed.",
-    "registered": "Vehicle is listed as authorised in PlateLog. For imports with an Authorised column, at least one linked record is Yes.",
-    "offboarded": "Vehicle is in the site directory with Authorised = No and no linked Yes record.",
-    "unregistered": "Vehicle is absent from the current site directory. This does not refer to road registration.",
+    "registered": "Vehicle belongs to a manually assigned team or has at least one imported Authorised = Yes record. Team membership takes priority over Authorised = No. Blacklisting still takes priority for alerts.",
+    "offboarded": "Vehicle has an imported Authorised = No record, with no linked Yes record and no Team vehicle assignment.",
+    "unregistered": "Vehicle has no Team vehicle assignment and is absent from the current imported site directory. This does not refer to road registration.",
     "blacklisted": "Vehicle matches an enabled entry manually added to the blacklist. This is independent of site registration.",
 }
 TERM_LABELS = {"name": "Name", "psf": "PSF", "authorised": "Authorised", "plate": "Vehicle Registration",

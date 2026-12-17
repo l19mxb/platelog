@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 
 from .admin_ui import SITE_REGISTRATION_HELP, TERMINOLOGY_HELP, field, help_tip, term_tip
 from .axis import plate_key
-from .directory import STATUS_LABELS
+from .directory import STATUS_LABELS, status_sql
 
 
 PAGE_SIZE = 25
@@ -47,7 +47,7 @@ def directory_page(store, q: str = "", status: str = "", page: int = 1) -> Direc
     query = q.strip()
     where, arguments = [], []
     if status:
-        where.append("d.status=?")
+        where.append(f"({status_sql('d')})=?")
         arguments.append(status)
     if query:
         fields, values = [], []
@@ -69,11 +69,13 @@ def directory_page(store, q: str = "", status: str = "", page: int = 1) -> Direc
         db.create_function("directory_casefold", 1, lambda value: str(value or "").casefold(), deterministic=True)
         db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
-        counts = dict(db.execute("SELECT status,count(*) FROM vehicle_directory GROUP BY status"))
+        effective_status = status_sql("d")
+        counts = dict(db.execute(f"SELECT {effective_status},count(*) FROM vehicle_directory d GROUP BY 1"))
         total = db.execute("SELECT count(*) FROM vehicle_directory d" + condition, arguments).fetchone()[0]
         pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
         number = min(number, pages)
-        rows = db.execute("SELECT d.plate_key,d.plate,d.status,d.cardholders FROM vehicle_directory d"
+        rows = db.execute(f"SELECT d.plate_key,d.plate,d.status AS imported_status,d.cardholders,{effective_status} AS status,"
+                          "(SELECT t.name FROM team_vehicle_plates m JOIN vehicle_teams t ON t.id=m.team_id WHERE m.plate_key=d.plate_key) AS team_name FROM vehicle_directory d"
                           + condition + " ORDER BY d.plate_key LIMIT ? OFFSET ?",
                           (*arguments, PAGE_SIZE, (number - 1) * PAGE_SIZE)).fetchall()
     result = []
@@ -125,6 +127,8 @@ def render_directory(store, q: str = "", status: str = "", page: int = 1) -> str
     body = []
     for row in current.rows:
         notes = []
+        if row["team_name"]:
+            notes.append(f'<span class="directory-note">Team vehicle: {escape(row["team_name"])}</span>')
         if row["shared_vehicle"]:
             notes.append('<span class="directory-note">Shared vehicle</span>')
         if row["registration_conflict"]:
@@ -152,7 +156,7 @@ def render_directory(store, q: str = "", status: str = "", page: int = 1) -> str
     pagination = (f'<nav class="pagination" aria-label="Current directory pages">{links[0]}'
                   f'<span>Page {current.page:,} of {current.pages:,}</span>{links[1]}</nav>') if current.pages > 1 else ""
     return f'''<section id="current-vehicle-directory"><h3>Current vehicle directory</h3>
-        <p class="muted">This is the list used for current vehicle status. The next successful Replace import, including a scheduled refresh, removes vehicles absent from its file.</p>
+        <p class="muted">Imported vehicles and their current site status. Team assignments make vehicles Site Registered, even when imported Authorised is No. Team-only vehicles are managed in Team vehicles. The next successful Replace import removes imported records absent from its file; Team assignments are kept.</p>
         <form method="get" action="/admin" data-directory-search>
             <input type="hidden" name="section" value="registered-vehicles"><input type="hidden" name="view" value="current">
             {search}{filtering}<button type="submit">Search directory</button>

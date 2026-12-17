@@ -1,7 +1,7 @@
-"""Manual team associations, independent of imported vehicle authorisation.
+"""Manual Teams grant authorisation independently of imported vehicle records.
 
 The caller renders these labels separately from imported owner and PSF fields.
-This module never changes site registration, passages, rules or notification state.
+Membership transitions preserve historical site status without rewriting passages.
 """
 
 import re
@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from .axis import plate_key
 from .blacklist import validate_entry as validate_registration
+from .directory import effective_memberships, ensure_initial_authorisation, record_membership_transition
 
 
 MAX_NAME = 100
@@ -168,8 +169,10 @@ def save_team(store, name: str, plate_text: str, *, team_id: str = "", expected_
         total = db.execute("SELECT count(*) FROM team_vehicle_plates").fetchone()[0] - len(existing) + len(plates)
         if total > MAX_TOTAL_PLATES:
             raise ValueError(f"Team vehicles can contain up to {MAX_TOTAL_PLATES:,} registrations in total.")
+        ensure_initial_authorisation(db)
         if current is not None and current["name"] == display and set(plates) == existing:
             return _full_team(db, team_id)
+        before = effective_memberships(db)
         revision = uuid4().hex
         if current is None:
             team_id = uuid4().hex
@@ -182,6 +185,7 @@ def save_team(store, name: str, plate_text: str, *, team_id: str = "", expected_
                        ((team_id, key) for key in existing - plates.keys()))
         db.executemany("INSERT INTO team_vehicle_plates(plate_key,plate,team_id) VALUES (?,?,?)",
                        ((key, plates[key], team_id) for key in plates.keys() - existing))
+        record_membership_transition(db, before, effective_memberships(db))
         store._audit(db, "Team vehicle group created" if current is None else "Team vehicle group updated")
         return _full_team(db, team_id)
 
@@ -193,10 +197,13 @@ def remove_plate(store, team_id: str, revision: str, plate: str) -> dict:
     with closing(store.connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         _checked_team(db, team_id, revision)
+        ensure_initial_authorisation(db)
+        before = effective_memberships(db)
         removed = db.execute("DELETE FROM team_vehicle_plates WHERE team_id=? AND plate_key=?", (team_id, key))
         if not removed.rowcount:
             raise TeamChanged("This registration is no longer in the selected team. Reload Team vehicles.")
         db.execute("UPDATE vehicle_teams SET revision=? WHERE id=?", (uuid4().hex, team_id))
+        record_membership_transition(db, before, effective_memberships(db))
         store._audit(db, "Registration removed from team vehicle group")
         return _full_team(db, team_id)
 
@@ -205,7 +212,10 @@ def delete_team(store, team_id: str, revision: str) -> None:
     with closing(store.connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         _checked_team(db, team_id, revision)
+        ensure_initial_authorisation(db)
+        before = effective_memberships(db)
         db.execute("DELETE FROM vehicle_teams WHERE id=?", (team_id,))
+        record_membership_transition(db, before, effective_memberships(db))
         store._audit(db, "Team vehicle group deleted")
 
 

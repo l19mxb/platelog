@@ -23,7 +23,8 @@ from .vehicle_import import PlateImport
 from .vehicle_observations import packet_view
 from .directory import (SCHEMA as DIRECTORY_SCHEMA, STATUS_LABELS, REGISTRATION_FILTER_LABELS,
                         REGISTRATION_FILTER_ERROR, RegistrationChanged,
-                        changes as directory_changes, details as directory_details, status_sql)
+                        changes as directory_changes, details as directory_details, status_sql,
+                        status_for_key_sql, registered_sql, has_directory, ensure_initial_authorisation)
 from .tester import TESTER_CAMERA, TesterDisabledError, tester_credentials
 from . import archives, post_accounts, team_vehicles
 
@@ -222,8 +223,7 @@ PASSAGE_MATCH = f"""FROM passages p WHERE p.first_ms BETWEEN ? AND ?
     AND {CAMERA_MATCH_SQL} AND (?='' OR EXISTS (
         SELECT 1 FROM packets r WHERE r.passage_id=p.id
         AND (r.plate_key=? OR (? AND instr(r.plate_key,?)>0))))
-    AND (?='' OR ?=coalesce((
-        SELECT site.status FROM vehicle_directory site WHERE site.plate_key=p.history_plate_key), 'unregistered')
+    AND (?='' OR ?={status_for_key_sql('p.history_plate_key')}
         OR (?='blacklisted' AND {blacklisted_sql('p.history_plate_key')}))
     AND (? OR NOT {ignored_sql('p.history_plate_key')})"""
 
@@ -675,9 +675,8 @@ class Store:
                 return None
             latest = db.execute(f"""SELECT plate, capture_ms, received_ms, {status_sql('p')} AS site_status,
                                     {ignored_sql('p.plate_key')} AS ignored,
-                                    {blacklisted_sql('p.plate_key')} AS blacklisted, EXISTS (
-                                        SELECT 1 FROM registered_plates r WHERE r.plate_key=p.plate_key
-                                    ) AS registered FROM packets p WHERE passage_id=?
+                                    {blacklisted_sql('p.plate_key')} AS blacklisted,
+                                    {registered_sql('p.plate_key')} AS registered FROM packets p WHERE passage_id=?
                                     ORDER BY {PACKET_ORDER} LIMIT 1""", (run["passage_id"],)).fetchone()
             smtp = db.execute("SELECT value FROM settings WHERE name='smtp_settings'").fetchone()
             smtp_config = json.loads(smtp[0]) if smtp else DEFAULT_SMTP.copy()
@@ -685,7 +684,7 @@ class Store:
             overridden = run["camera"] == ALL_CAMERAS and db.execute(
                 "SELECT 1 FROM alarm_rules WHERE camera=?", (run["source_camera"],)).fetchone()
             trigger_matches = (bool(latest["blacklisted"]) if run["plate_status"] == "blacklisted"
-                               else latest["site_status"] == run["plate_status"])
+                               else not latest["blacklisted"] and latest["site_status"] == run["plate_status"])
             if tester and not self._tester_enabled(db):
                 result, detail = "held", "Commissioning Tester is disabled."
             elif tester and not (run["camera"] in {ALL_CAMERAS, TESTER_CAMERA} and run["include_tester"]):
@@ -695,12 +694,14 @@ class Store:
                 result, detail = "held", "Alarm rule or source camera is disabled or changed."
             elif latest["ignored"] or run["ignore_notification_held"]:
                 result, detail = "ignored", "The effective registration is ignored; no device or email action was requested."
-            elif run["plate_status"] != "blacklisted" and not db.execute("SELECT 1 FROM vehicle_directory LIMIT 1").fetchone():
+            elif run["plate_status"] != "blacklisted" and not has_directory(db):
                 result, detail = "held", "Load a registered vehicle list before evaluating alarms."
             elif run["review"]:
                 result, detail = "held", "The camera packets could not be matched to one passage."
             elif not trigger_matches:
-                result, detail = latest["site_status"], STATUS_LABELS[latest["site_status"]] + ": rule trigger does not match."
+                result = "blacklisted" if latest["blacklisted"] else latest["site_status"]
+                label = "Blacklisted" if latest["blacklisted"] else STATUS_LABELS[result]
+                detail = label + ": rule trigger does not match."
             elif run["mode"] == "log":
                 result = "logged"
                 action = {"vapix": "VAPIX", "smtp": "Email", "both": "VAPIX and email"}[run["action"]]
@@ -850,23 +851,23 @@ class Store:
         """A bounded snapshot of the imported list for an Admin-paired tester."""
         with closing(self.connect()) as db:
             db.execute("BEGIN")
-            total = db.execute("SELECT count(*) FROM registered_plates").fetchone()[0]
-            plates = [row[0] for row in db.execute(
-                "SELECT upper(plate_key) FROM registered_plates ORDER BY random() LIMIT 100")]
+            total = db.execute("SELECT count(*) FROM (SELECT plate_key FROM registered_plates UNION SELECT plate_key FROM team_vehicle_plates)").fetchone()[0]
+            plates = [row[0] for row in db.execute("SELECT upper(plate_key) FROM (SELECT plate_key FROM registered_plates UNION SELECT plate_key FROM team_vehicle_plates) ORDER BY random() LIMIT 100")]
         return {"total": total, "plates": plates}
 
     def tester_scenario_samples(self) -> dict:
         """Bounded plate-only pools; no cardholder names or PSF IDs leave in a tester download."""
         with closing(self.connect()) as db:
             db.execute("BEGIN")
-            counts = dict(db.execute("SELECT status,count(*) FROM vehicle_directory GROUP BY status"))
-            pools = {state: {"total": counts.get(state, 0), "plates": [row[0] for row in db.execute(
-                "SELECT upper(plate_key) FROM vehicle_directory WHERE status=? ORDER BY random() LIMIT 100", (state,))]}
-                for state in ("registered", "offboarded")}
+            queries = {"registered": "SELECT plate_key FROM registered_plates UNION SELECT plate_key FROM team_vehicle_plates",
+                       "offboarded": "SELECT plate_key FROM vehicle_directory WHERE status='offboarded' AND plate_key NOT IN (SELECT plate_key FROM team_vehicle_plates)"}
+            pools = {state: {"total": db.execute(f"SELECT count(*) FROM ({query})").fetchone()[0],
+                             "plates": [row[0] for row in db.execute(f"SELECT upper(plate_key) FROM ({query}) ORDER BY random() LIMIT 100")]}
+                     for state, query in queries.items()}
             absent = []
             while len(absent) < 100:
                 candidate = "TST" + uuid4().hex[:8].upper()
-                if candidate not in absent and not db.execute("SELECT 1 FROM vehicle_directory WHERE plate_key=?", (candidate.lower(),)).fetchone():
+                if candidate not in absent and not db.execute("SELECT 1 FROM vehicle_directory WHERE plate_key=? UNION ALL SELECT 1 FROM team_vehicle_plates WHERE plate_key=?", (candidate.lower(), candidate.lower())).fetchone():
                     absent.append(candidate)
         return {**pools, "unregistered": {"total": len(absent), "plates": absent}}
 
@@ -888,7 +889,7 @@ class Store:
             db.execute("BEGIN")
             saved = db.execute("SELECT value FROM settings WHERE name='audible_alerts'").fetchone()
             settings = effective_sounds(json.loads(saved[0]) if saved else None)
-            has_list = db.execute("SELECT 1 FROM vehicle_directory LIMIT 1").fetchone() is not None
+            has_list = has_directory(db)
             rows = []
             if since is not None and any(settings.values()):
                 rows = db.execute(f"""SELECT p.id,
@@ -896,7 +897,7 @@ class Store:
                     {status_sql('latest')} AS site_status,
                     CASE WHEN EXISTS (SELECT 1 FROM blacklisted_plates WHERE plate_key=latest.plate_key AND enabled=1)
                          THEN 'blacklisted'
-                         WHEN EXISTS (SELECT 1 FROM registered_plates WHERE plate_key=latest.plate_key)
+                         WHEN {registered_sql('latest.plate_key')}
                          THEN 'registered' ELSE 'unregistered' END AS kind
                     FROM passages p JOIN packets latest ON latest.id=(
                         SELECT id FROM packets WHERE passage_id=p.id ORDER BY {PACKET_ORDER} LIMIT 1)
@@ -1079,7 +1080,7 @@ class Store:
         """Read each passage's effective plate and current directory/blacklist matches in one snapshot."""
         with closing(self.connect()) as db:
             return db.execute(f"""
-                SELECT p.first_ms, latest.plate_key, r.plate_key IS NOT NULL AS registered,
+                SELECT p.first_ms, latest.plate_key, {registered_sql('latest.plate_key')} AS registered,
                        {status_sql('latest')} AS site_status,
                        EXISTS(SELECT 1 FROM blacklisted_plates b
                               WHERE b.plate_key=latest.plate_key AND b.enabled=1) AS blacklisted
@@ -1087,7 +1088,6 @@ class Store:
                 JOIN packets latest ON latest.rowid=(
                     SELECT rowid FROM packets WHERE passage_id=p.id ORDER BY {PACKET_ORDER} LIMIT 1
                 )
-                LEFT JOIN registered_plates r ON r.plate_key=latest.plate_key
                 WHERE p.first_ms>=? AND p.first_ms<? AND {CAMERA_MATCH_SQL}
                   AND NOT {ignored_sql('latest.plate_key')}
                 ORDER BY p.first_ms, p.id
@@ -1305,12 +1305,13 @@ class Store:
             raise
 
     def _snapshot_registration(self, db: sqlite3.Connection, passage: str, new_passage: bool) -> None:
+        ensure_initial_authorisation(db)
         row = db.execute(f"""SELECT p.registration_generation,p.review,latest.plate_key FROM passages p
                              JOIN packets latest ON latest.rowid=(SELECT rowid FROM packets WHERE passage_id=p.id
                                                                   ORDER BY {PACKET_ORDER} LIMIT 1)
                              WHERE p.id=?""", (passage,)).fetchone()
         generation = row["registration_generation"]
-        if new_passage and db.execute("SELECT 1 FROM vehicle_directory LIMIT 1").fetchone():
+        if new_passage and has_directory(db):
             generation = int(db.execute("SELECT value FROM settings WHERE name='registration_generation'").fetchone()[0])
         registered = None
         if generation is not None and not row["review"]:
@@ -1418,11 +1419,8 @@ class Store:
             rows = self._matching_passages(db, args, size, (page - 1) * size)
             if rows:
                 keys = [plate_key(row["plate"]) for row in rows]
-                placeholders = ",".join("?" for _ in keys)
-                registered = {row[0] for row in db.execute(
-                    f"SELECT plate_key FROM registered_plates WHERE plate_key IN ({placeholders})", keys)}
                 for row, key in zip(rows, keys):
-                    row["registered"] = key in registered
+                    row["registered"] = row["site_status"] == "registered"
                     lower, upper = row["capture_ms"] - days * 86_400_000, row["capture_ms"]
                     # Live remains hot-only, but its configured previous-visit
                     # window may extend beyond the hot cutoff. Published compact

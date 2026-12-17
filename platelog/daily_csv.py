@@ -15,6 +15,7 @@ from .store import Store
 from .archives import ArchiveUnavailable
 from .diagnostics import record_event
 from .directory import STATUS_LABELS
+from .report_identity import team_report_identity
 
 
 DEFAULT_SCHEDULE = {"enabled": False, "run_time": "00:05", "folder": "", "include_ignored": False}
@@ -106,13 +107,14 @@ def write_report(store: Store, target: Path, start: datetime, end: datetime, *, 
                 for row in passages:
                     captured = datetime.fromtimestamp(row["capture_ms"] / 1000, start.tzinfo)
                     received = datetime.fromtimestamp(row["server_received_ms"] / 1000, start.tzinfo)
+                    name, psf = team_report_identity(row)
                     writer.writerow((csv_text(row["plate"]), captured.isoformat(timespec="seconds"),
                                      received.isoformat(timespec="seconds"),
                                      csv_text(row["camera"]), row["direction"], csv_text(row["make"]),
                                      csv_text(row["model"]), csv_text(row["colour"]), row["packets"],
                                      row["images"], row["id"], STATUS_LABELS.get(row.get("site_status"), "Site Unregistered"),
                                      STATUS_LABELS.get(row.get("site_status_at_read"), "Unknown"),
-                                     csv_text(row.get("cardholder_name")), csv_text(row.get("psf_number")),
+                                     csv_text(name), csv_text(psf),
                                      "Yes" if row.get("ignored") else "No", csv_text(row.get("ignored_reason")),
                                      csv_text((row.get("vehicle_view") or "unknown").title())))
                     count += 1

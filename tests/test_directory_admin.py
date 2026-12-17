@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from platelog.directory_admin import directory_page, directory_url, render_directory
 from platelog.store import Store
+from platelog.team_vehicles import save_team, delete_team
 from platelog.vehicle_import import parse_plate_import
 
 
@@ -126,6 +127,25 @@ class DirectoryAdminTests(unittest.TestCase):
         directory_page(self.store, q="Person")
         render_directory(self.store, status="offboarded", page=999)
         self.assertEqual(self.snapshot(), before)
+
+    def test_team_override_filters_current_status_without_replacing_imported_people(self):
+        self.apply([("Former owner", "0007", "TEAM1", "No"), ("Other", "0008", "OTHER2", "No")])
+        team = save_team(self.store, "Operations", "TEAM1,TEAMONLY3")
+        before = self.snapshot()
+        current = directory_page(self.store, status="registered")
+        self.assertEqual((current.total, current.counts), (1, {"registered": 1, "offboarded": 1, "total": 2}))
+        row = current.rows[0]
+        self.assertEqual((row["plate"], row["status"], row["imported_status"], row["team_name"]),
+                         ("TEAM1", "registered", "offboarded", "Operations"))
+        self.assertEqual(row["cardholders"], [{"name": "Former owner", "psf": "0007", "authorised": False}])
+        self.assertEqual([r["plate"] for r in directory_page(self.store, status="offboarded").rows], ["OTHER2"])
+        html = render_directory(self.store, status="registered")
+        for text in ("Team vehicle: Operations", "Former owner", "0007", "Authorised:</strong> No", "Team-only vehicles are managed in Team vehicles"):
+            self.assertIn(text, html)
+        self.assertEqual(self.snapshot(), before)
+        delete_team(self.store, team["id"], team["revision"])
+        self.assertEqual(directory_page(self.store, status="registered").total, 0)
+        self.assertEqual(directory_page(self.store, status="offboarded").total, 2)
 
     def test_empty_and_legacy_plate_only_directory_have_honest_messages(self):
         self.assertIn("The vehicle directory is empty.", render_directory(self.store))

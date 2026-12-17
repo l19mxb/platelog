@@ -65,6 +65,7 @@ from .vapix_credentials import validate_vapix_password
 from .time_ranges import form_controls as time_range_controls, resolve_window, time_bound
 from .vehicle_import import IMPORT_BYTES, parse_plate_import
 from .directory import STATUS_LABELS, REGISTRATION_FILTER_LABELS, REGISTRATION_FILTER_ERROR
+from .report_identity import team_report_identity
 from .display_time import DISPLAY_TIME_JS, format_time, format_datetime, format_timestamp
 from .export_media import export_thumbnail, prepare_photos, PhotoPreparationCancelled
 from .export_bundle import build_export, ExportLimitError
@@ -1156,7 +1157,7 @@ def excel_report(rows: list[dict], filters: RegisterFilters, zone: timezone | Zo
                              row["make"], row["model"], row["colour"], row["images"],
                              STATUS_LABELS.get(row.get("site_status"), "Site Unregistered"),
                              STATUS_LABELS.get(row.get("site_status_at_read"), "Unknown"),
-                             row.get("cardholder_name", ""), row.get("psf_number", ""),
+                             *team_report_identity(row),
                              "Yes" if row.get("ignored") else "No", row.get("ignored_reason", ""),
                              (row.get("vehicle_view") or "unknown").title()))
 
@@ -3427,8 +3428,6 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         live = ("Search results · fixed until you search again" if page == 1 else page_link(filters, 1, "First results")) if filters.view == "search" else ("Live updates" if page == 1 else page_link(filters, 1, "Return to live"))
         top = f'<div class="register-page-bar"><span class="register-live muted">{live}</span>{pagination(filters, page, last, "top")}</div>'
         bottom = f'<div class="register-page-bar">{pagination(filters, page, last, "bottom")}</div>' if last > 1 else ""
-        with closing(store.connect()) as db:
-            team_names = team_vehicles.teams_for_keys(db, [plate_key(row["plate"]) for row in rows])
         result = []
         for row in rows:
             link = f"/passages/{row['id']}"
@@ -3437,13 +3436,13 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             registration = STATUS_LABELS[row["site_status"]]
             conflict_badge = '<span class="directory-conflict">Shared authorisation conflict</span>' if row["registration_conflict"] else ""
             people = row["cardholders"]
-            team = team_names.get(plate_key(row["plate"]))
+            team_name = row.get("team_name", "")
             def person_cell(key, label):
-                if team:
+                if team_name:
                     if key == "name":
                         return (f'<td data-column="name"><a class="team-vehicle" href="{link}" '
-                                'title="Manually assigned team. Vehicle details retain imported cardholders and PSF numbers.">'
-                                f'Team vehicle: {escape(team["name"])}</a></td>')
+                                'title="Manually assigned team. Site Registered; blacklist alerts take priority. Vehicle details retain imported cardholders and PSF numbers.">'
+                                f'Team vehicle: {escape(team_name)}</a></td>')
                     return '<td data-column="psf" title="Team vehicle. View vehicle details for imported PSF numbers."></td>'
                 if key == "name" and row["shared_vehicle"]:
                     return (f'<td data-column="name"><a class="shared-vehicle" href="{link}" '
@@ -3667,17 +3666,15 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             heading += f'''<section class="blacklist-alert" aria-label="Blacklist reason and operator instructions">
                 <h2>⚠ Blacklisted vehicle {term_tip('detail-blacklisted', 'blacklisted')}</h2><p class="blacklist-reason">{reason}</p></section>'''
         directory_rows = "".join(f'<tr><td>{escape(person["name"]) or "—"}</td><td>{escape(person["psf"]) or "—"}</td>'
-                                 f'<td>{"Site Registered" if person["authorised"] else "Offboarded User"}</td></tr>'
+                                 f'<td>{"Yes" if person["authorised"] else "No"}</td></tr>'
                                  for person in detail["cardholders"])
         conflict = '<p class="directory-conflict">Shared authorisation conflict: this registration appears on both Yes and No records. Site Registered takes precedence.</p>' if detail["registration_conflict"] else ""
         heading += f'<section><h2>{STATUS_LABELS[detail["site_status"]]} {term_tip("detail-site-status", detail["site_status"])}</h2>{conflict}'
-        with closing(store.connect()) as db:
-            team = team_vehicles.team_for_plate(db, detail["plate"])
-        if team:
-            heading += (f'<p class="team-vehicle">Team vehicle: {escape(team["name"])}</p>'
-                        '<p class="muted">This manual team assignment changes the displayed name only. Imported cardholders and authorisation remain below.</p>')
+        if detail.get("team_name"):
+            heading += (f'<p class="team-vehicle">Team vehicle: {escape(detail["team_name"])}</p>'
+                        '<p class="muted">This manual Team assignment makes the vehicle Site Registered even when imported Authorised is No. Blacklisting still takes priority. Imported cardholders and their source authorisation remain below.</p>')
         if directory_rows:
-            heading += f'<p>Linked cardholders from the current import. Driver identity is not verified by a plate read.</p><div class="scroll"><table><thead><tr><th>Name {term_tip("detail-name", "name")}</th><th>PSF # {term_tip("detail-psf", "psf")}</th><th>Status {term_tip("detail-authorised", "authorised")}</th></tr></thead><tbody>{directory_rows}</tbody></table></div>'
+            heading += f'<p>Linked cardholders from the current import. Driver identity is not verified by a plate read.</p><div class="scroll"><table><thead><tr><th>Name {term_tip("detail-name", "name")}</th><th>PSF # {term_tip("detail-psf", "psf")}</th><th>Imported Authorised {term_tip("detail-authorised", "authorised")}</th></tr></thead><tbody>{directory_rows}</tbody></table></div>'
         else:
             heading += '<p>No cardholder details are available in the current import.</p>'
         heading += '</section>'

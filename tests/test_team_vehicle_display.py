@@ -1,4 +1,4 @@
-"""Team labels are a display overlay, independent of site authorisation and people."""
+"""Team registration, display and reports retain the raw imported people."""
 
 from contextlib import closing
 import csv
@@ -145,11 +145,11 @@ class TeamVehicleDisplayTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn(b"Shared authorisation conflict", detail)
                 self.assertTrue(self.store.detail(identity)["shared_vehicle"])
 
-    async def test_team_membership_never_grants_registration_or_removes_blacklist(self):
+    async def test_team_membership_registers_vehicles_without_removing_blacklist(self):
         self.team(plates="ACTIVE1,SHARED1,FORMER1,UNKNOWN1,BLACK1")
         self.store.save_blacklist_entry("BLACK1", "Synthetic instructions", True)
-        expected = (("ACTIVE1", "registered", False), ("FORMER1", "offboarded", False),
-                    ("UNKNOWN1", "unregistered", False), ("BLACK1", "unregistered", True))
+        expected = (("ACTIVE1", "registered", False), ("FORMER1", "registered", False),
+                    ("UNKNOWN1", "registered", False), ("BLACK1", "registered", True))
         for plate, status, blacklisted in expected:
             with self.subTest(plate=plate):
                 identity = self.capture(plate)
@@ -165,8 +165,8 @@ class TeamVehicleDisplayTests(unittest.IsolatedAsyncioTestCase):
         self.store.save_blacklist_entry("BLACK1", "Synthetic instructions", True)
         regstat.save_settings(self.store, "entry", enabled=True, require_login=False,
                               flash=True, sound=True, hold_seconds=30)
-        for plate, expected in (("ACTIVE1", "registered"), ("SHARED1", "registered"), ("FORMER1", "offboarded"),
-                                ("UNKNOWN1", "unregistered"), ("BLACK1", "blacklisted")):
+        for plate, expected in (("ACTIVE1", "registered"), ("SHARED1", "registered"), ("FORMER1", "registered"),
+                                ("UNKNOWN1", "registered"), ("BLACK1", "blacklisted")):
             with self.subTest(plate=plate):
                 self.capture(plate)
                 data = regstat.latest_status(self.store, "entry", now_ms=self.now + self.counter * 100)
@@ -181,7 +181,7 @@ class TeamVehicleDisplayTests(unittest.IsolatedAsyncioTestCase):
         team = self.team(plates=" aBc 123 ")
         identity = self.capture("ABC-123")
         row = self.assert_team_cells(await self.page(), identity)
-        self.assertIn(b'data-site-status="unregistered"', row)
+        self.assertIn(b'data-site-status="registered"', row)
         with closing(self.store.connect()) as db:
             self.assertEqual(team_vehicles.team_for_plate(db, "abc 123")["id"], team["id"])
         self.assertEqual(self.store.registered_count(), 3)
@@ -197,38 +197,38 @@ class TeamVehicleDisplayTests(unittest.IsolatedAsyncioTestCase):
         team_vehicles.delete_team(self.store, updated["id"], updated["revision"])
         self.assertEqual(plain(self.cells(await self.page(), shared)[1]), "Shared vehicle")
 
-    async def test_authoritative_csv_replace_preserves_team_but_changes_people_and_status(self):
+    async def test_authoritative_csv_replace_changes_people_without_revoking_team_registration(self):
         team = self.team()
         identity = self.capture("ACTIVE1")
         self.import_people(b"Plate\nOTHER1\n")
         row = self.assert_team_cells(await self.page(), identity)
-        self.assertIn(b'data-site-status="unregistered"', row)
+        self.assertIn(b'data-site-status="registered"', row)
         self.assertEqual(team_vehicles.get_team(self.store, team["id"])["name"], team["name"])
         self.import_people(b"Cardholder Name,PSF #,Vehicle,Cardholder Authorised\nNew Example,009,ACTIVE1,No\n")
         row = self.assert_team_cells(await self.page(), identity)
-        self.assertIn(b'data-site-status="offboarded"', row)
+        self.assertIn(b'data-site-status="registered"', row)
         detail = await self.page("/passages/" + identity)
         self.assertIn(b"New Example", detail)
         self.assertIn(b"009", detail)
         self.assertNotIn(b"Alex Example", detail)
 
-    async def test_team_overlay_does_not_replace_imported_people_in_excel_or_daily_csv(self):
+    async def test_team_reports_show_team_name_and_blank_psf_while_detail_keeps_people(self):
         self.team(plates="SHARED1")
         identity = self.capture("SHARED1")
         before = self.store.detail(identity)
         report = await self.page("/register/export?photos=false")
         with ZipFile(BytesIO(report)) as archive:
             xml = b"\n".join(archive.read(name) for name in archive.namelist() if name.endswith(".xml"))
-        self.assertIn(b"Bob Example; Bill Example", xml)
-        self.assertIn(b"002; 003", xml)
-        self.assertNotIn(b"Team vehicle:", xml)
+        self.assertIn(b"Team vehicle: Maintenance &amp; Fleet", xml)
+        self.assertNotIn(b"Bob Example; Bill Example", xml)
+        self.assertNotIn(b"002; 003", xml)
         start = datetime.fromtimestamp(self.now / 1000, timezone.utc) - timedelta(days=1)
         end = start + timedelta(days=2)
         target = self.root / "synthetic-report.csv"
         self.assertEqual(write_report(self.store, target, start, end), 1)
         with target.open(encoding="utf-8", newline="") as stream:
             row = next(csv.DictReader(stream))
-        self.assertEqual((row["Name"], row["PSF #"]), ("Bob Example; Bill Example", "002; 003"))
+        self.assertEqual((row["Name"], row["PSF #"]), ("Team vehicle: Maintenance & Fleet", ""))
         self.assertEqual(self.store.detail(identity)["cardholders"], before["cardholders"])
 
     async def test_archived_historic_rows_use_current_team_without_rewriting_old_status(self):
@@ -285,12 +285,17 @@ class TeamVehicleDisplayTests(unittest.IsolatedAsyncioTestCase):
         retained = team_vehicles.get_team(self.store, team["id"])
         self.assertEqual((retained["name"], set(retained["plates"])), ("Newer name", {"ACTIVE1", "FORMER1"}))
 
-    async def test_current_import_directory_and_review_keep_actual_cardholder_information(self):
+    async def test_current_directory_keeps_imported_people_beside_effective_team_status(self):
         self.team()
         directory = await self.page("/admin/registered-directory?q=ACTIVE1")
         self.assertIn(b"Alex Example", directory)
         self.assertIn(b"001", directory)
-        self.assertNotIn(b"Team vehicle:", directory)
+        imported_rows = re.search(rb"<tbody>(.*?)</tbody>", directory, re.S).group(1)
+        visible = plain(imported_rows)
+        self.assertIn("Team vehicle: Maintenance & Fleet", visible)
+        self.assertIn("Site Registered", visible)
+        self.assertIn("Name: Alex Example", visible)
+        self.assertIn("PSF #: 001", visible)
         self.assertEqual(self.store.directory_counts(), {"total": 4, "registered": 3, "offboarded": 1})
 
     async def test_settings_search_finds_team_vehicles_without_indexing_private_team_names(self):
@@ -304,7 +309,7 @@ class TeamVehicleDisplayTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("PRIVATE_TEAM_81f9", terms)
         self.assertIn(b"Team Name", page)
         self.assertIn(b"Vehicle Registrations", page)
-        self.assertIn(b"does not grant access", page)
+        self.assertIn(b"Site Registered", page)
 
     async def test_full_backup_restore_preserves_team_tables_memberships_and_imported_people(self):
         fleet = self.team(name="Maintenance & Fleet", plates="ACTIVE1,SHARED1")

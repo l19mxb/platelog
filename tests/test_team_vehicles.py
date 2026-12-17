@@ -1,4 +1,4 @@
-"""Manual team labels cannot change imported authorisation or ownership."""
+"""Manual Team authorisation retains imported authorisation and ownership records."""
 
 import json
 import sqlite3
@@ -143,14 +143,22 @@ class TeamVehicleTests(unittest.TestCase):
                 teams.save_team(self.store, "Reception", "THREE3")
         self.assertEqual(teams.get_team(self.store, team["id"]), team)
 
-    def test_team_operations_preserve_all_original_data_except_constant_audit_entries(self):
+    def test_team_operations_preserve_people_and_other_rows_with_exact_authorisation_boundaries(self):
         self.import_file(b'Cardholder Name,PSF #,Vehicle,Cardholder Authorised\nBob,001,ACTIVE1,Yes\nFormer,002,FORMER2,No\n')
         self.store.save_blacklist_entry("ACTIVE1", "Synthetic instruction", True)
         protected = self.protected_rows()
         team = teams.save_team(self.store, "Operations", "ACTIVE1,FORMER2,ABSENT3")
         updated = teams.remove_plate(self.store, team["id"], team["revision"], "FORMER2")
         teams.delete_team(self.store, updated["id"], updated["revision"])
-        self.assertEqual(self.protected_rows(), protected)
+        after = self.protected_rows()
+        self.assertEqual(set(after), set(protected))
+        changed = {"settings", "registration_membership", "offboarded_membership"}
+        for name in set(protected) - changed:
+            self.assertEqual(after[name], protected[name], name)
+        self.assertEqual(dict(after["settings"]), {**dict(protected["settings"]), "registration_generation": "5"})
+        self.assertEqual(set(after["registration_membership"]),
+                         {("active1", 2, None), ("former2", 3, 4), ("absent3", 3, 5)})
+        self.assertEqual(set(after["offboarded_membership"]), {("former2", 2, 3), ("former2", 4, None)})
 
     def test_csv_replace_add_and_clear_never_change_team_membership_or_identity(self):
         self.import_file(b'Cardholder Name,PSF #,Vehicle,Cardholder Authorised\nBob,001,SHARED1,Yes\nBill,002,SHARED1,Yes\n')
