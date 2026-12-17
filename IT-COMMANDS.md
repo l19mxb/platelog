@@ -4,7 +4,7 @@ Tested on **Windows Server 2025** with **CPython 3.15.3 x64** and **SQLite 3.53.
 
 **Release evidence:** use the exact package SHA-256, runtime versions and [production readiness record](docs/PRODUCTION-READINESS.md). Earlier validation results retain their original versions and scopes.
 
-**Deployment:** [Deployment overview](docs/DEPLOYMENT.md) · [System architecture](docs/ARCHITECTURE.md). **Starting VM:** 4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data storage, SSD-backed, 1 Gbps LAN. [Sizing assumptions and measured ten-desk performance](docs/PERFORMANCE.md).
+**Deployment:** [Deployment overview](docs/DEPLOYMENT.md) · [System architecture](docs/ARCHITECTURE.md). **Five-year planning allocation:** 8 vCPUs, 32 GB RAM, 120 GB OS, 6 TB usable expandable local SSD data and 24 TB usable separate backup storage. Assumes two million passes, one 1 MB JPEG each and seven retained full backups. **Backup scaling and full-history load acceptance are required before approving this target.** [Server specification and limits](docs/SERVER-SIZING.md) · [Measured performance](docs/PERFORMANCE.md).
 
 **Before operational use:** complete the [hardening and site acceptance checks](docs/HARDENING.md). The supported runtime is Python **3.15.3**, SQLite **3.53.4** and OpenSSL **3.5.10**.
 
@@ -13,6 +13,7 @@ Tested on **Windows Server 2025** with **CPython 3.15.3 x64** and **SQLite 3.53.
 - **Files** — Put the approved **offline handover ZIP** and its trusted `.sha256` file in the same server folder. GitHub's **Download ZIP** is source only. IT supplies the approved Python runtime separately.
 - **DNS and TLS** — Choose the internal DNS name. Setup offers **IT-managed certificate (preferred)** or **PlateLog-generated certificate (fallback)** with a selectable lifetime; see [certificate options](docs/CERTIFICATES.md).
 - **Access** — Allow **TCP 443** from staff networks. Give the runtime account read/execute on the app, venv and base Python installation, read on TLS files, and write on the data folder. Prefer an all-users Python installation; the venv still depends on that runtime.
+- **Storage**: use the dedicated data volume for the log and photos. Examples below use `D:\PlateLog\data`; substitute the actual volume and existing paths for maintenance commands. Reserve recovery working space and service-account TEMP capacity as described in the [server specification](docs/SERVER-SIZING.md).
 
 ## 1. Install and start on the server
 
@@ -25,7 +26,7 @@ For a fresh install, edit the paths and paste the block into **Administrator Pow
     $Python = 'C:\Path\To\Approved\Python315\python.exe'
     $PythonInstaller = 'C:\Staging\python-3.15.3-amd64.exe'
     $Package = 'C:\Program Files\PlateLog\server'
-    $Data = 'C:\ProgramData\PlateLog\data'
+    $Data = 'D:\PlateLog\data'
     $SiteName = 'platelog.example.internal'
     $Configuration = 'C:\ProgramData\PlateLog\config'
 
@@ -151,7 +152,7 @@ Use **Admin → Access & security → Change administrator password**. For a for
 ```powershell
 & {
     $Package = 'C:\Program Files\PlateLog\server'
-    $Data = 'C:\ProgramData\PlateLog\data'
+    $Data = 'D:\PlateLog\data'
     if (!(Test-Path -LiteralPath (Join-Path $Data 'platelog.sqlite3') -PathType Leaf)) {
         throw 'Set $Data to the active PlateLog data directory.'
     }
@@ -252,11 +253,11 @@ From the approved offline handover folder on a fresh server in **Administrator P
 
 ```powershell
 .\Restore-PlateLog.ps1 -BackupPath 'D:\Recovery\platelog-full-<timestamp>-<id>.zip' `
-    -BackupSHA256 '<trusted backup SHA-256>' -TargetDirectory 'C:\ProgramData\PlateLog-Restored' `
+    -BackupSHA256 '<trusted backup SHA-256>' -TargetDirectory 'D:\PlateLog-Restored' `
     -PythonPath 'C:\Program Files\Python315\python.exe'
 
-& 'C:\ProgramData\PlateLog-Restored\package\Install-PlateLogTask.ps1' `
-    -SettingsPath 'C:\ProgramData\PlateLog-Restored\config\installation.json'
+& 'D:\PlateLog-Restored\package\Install-PlateLogTask.ps1' `
+    -SettingsPath 'D:\PlateLog-Restored\config\installation.json'
 Start-ScheduledTask -TaskName 'PlateLog'
 ```
 
@@ -271,7 +272,7 @@ If PlateLog will not start, edit the paths and run this from PowerShell. It uses
 ```powershell
 & {
     $Package = 'C:\Program Files\PlateLog\server'
-    $Data = 'C:\ProgramData\PlateLog\data'
+    $Data = 'D:\PlateLog\data'
     $Output = 'C:\Staging\platelog-support.zip'
     & (Join-Path $Package '.venv\Scripts\python.exe') -I -S -B `
         (Join-Path $Package 'app\platelog\diagnostics.py') --data-dir $Data --days 1 --output $Output

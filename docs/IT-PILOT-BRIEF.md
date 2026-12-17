@@ -12,6 +12,8 @@ PlateLog receives camera events, displays a live vehicle log, checks an imported
 
 ## Requested server
 
+**Superseded allocation:** this historical table assumed 90 days of photos. For the current two-million-pass target with five years of photos, use the [server specification](SERVER-SIZING.md), including its unresolved software scaling requirements.
+
 | Item | Starting allocation |
 | --- | --- |
 | Operating system | Windows Server 2025 x64; tested runtime **Python 3.15.2 / SQLite 3.53.4** |

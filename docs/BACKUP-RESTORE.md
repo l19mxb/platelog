@@ -12,6 +12,10 @@ Use **Admin → Backups** for a recoverable PlateLog installation. Quarterly arc
 
 Every backup is a full copy. Allow space for the retained copies plus the next backup and temporary snapshot files. Retained photos usually dominate size; changing photo retention does not remove photos from older backups. Set backup retention and disposal according to site policy.
 
+**Large-retention limit:** the current recovery format accepts at most **1,000,000 ZIP members** and a **256 MiB manifest**. Two million retained photo files exceed that format; the manifest can reach its limit sooner. Backup inventory/manifest processing is in memory, and each run fully verifies the retained backup sets again. Multi-terabyte nightly backups require a reviewed scalable recovery strategy and a full-scale restore test. Additional disk or a faster network does not remove these limits. See the [five-year server specification](SERVER-SIZING.md).
+
+The backup ZIP is written directly to the chosen destination. Local staging copies the main database, quarterly files and recovery assets, not all JPEGs. Verification also needs temporary space for another main-database copy under the runtime account's TEMP location. Keep that space available separately from the retained backup copies.
+
 Files are written inside an installation-specific subfolder of the selected destination. Changing the destination does not move or delete earlier backups; the retained-copy limit applies to the current destination. Keep the old location and its separately retained checksums in the recovery record until IT disposes of those copies.
 
 ## Contents

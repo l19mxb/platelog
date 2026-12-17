@@ -16,7 +16,9 @@ Use the same release in your acceptance environment and operational environment.
 | Camera intake | Separate **HTTPS TCP 8766**, explicitly enabled; a credential per camera |
 | Service identity | **Local Service** by default; application/configuration read-only, data writable |
 | Startup | Built-in Windows Task Scheduler helper, or an approved supervisor using the same runtime identity |
-| Starting resources | **4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data**, SSD storage, 1 Gbps LAN |
+| Five-year planning allocation | **8 vCPUs, 32 GB RAM, 120 GB OS + 6 TB usable local SSD data**; separate backup storage, subject to the [sizing assumptions and software limits](docs/SERVER-SIZING.md) |
+
+**Two million passes with five years of photos:** plan **24 TB usable separate backup storage** for seven full copies plus the next, assuming one 1 MB JPEG per pass. This is a capacity estimate, not a tested two-million-pass rating. The current backup file/manifest limits and full-history concurrency need scaling work and acceptance before this retention target can be approved. [IT server specification](docs/SERVER-SIZING.md) · [Existing performance measurements](docs/PERFORMANCE.md).
 
 IT supplies the approved Python runtime and its official installer separately. The **PlateLog-Windows-Offline.zip** includes readable application/setup source, local hash-locked dependencies, manifests and instructions. GitHub's **Download ZIP** contains source; it is not the offline deployment package. Setup requires a unique administrator password of at least **14 characters**; there is no default administrator password in the supported deployment.
 

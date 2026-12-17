@@ -9,11 +9,13 @@ Use one reviewed release for acceptance testing and production. Installation is 
 | Windows | Supported/licensed Windows Server 2025 x64 |
 | Python | Approved **CPython 3.15.3 x64**; reference libraries **SQLite 3.53.4 / OpenSSL 3.5.10** |
 | Package | **PlateLog-Windows-Offline.zip**, trusted SHA-256 and matching official Python installer |
-| Resources | Start at **4 vCPUs, 8 GB RAM, 80 GB OS + 200 GB expandable data**, SSD, 1 Gbps LAN |
+| Five-year resources | Plan **8 vCPUs, 32 GB RAM, 120 GB OS + 6 TB usable local SSD data**; **24 TB usable separate backups** under the [one-photo sizing assumptions](SERVER-SIZING.md) |
 | Identity | **Local Service** by default; approved non-admin service identity for alternate supervision |
 | Name/certificate | Internal DNS name and trusted Server Authentication certificate; generated fallback available |
 
 The offline ZIP contains the app, setup/maintenance scripts, hash-locked wheels and guides. Python is supplied separately. GitHub's source download is not the deployment ZIP.
+
+The five-year target is **two million passes with photos**, not an established capacity rating. Current full-backup limits and archive-search concurrency require scaling work and target-server acceptance. See the [IT server specification](SERVER-SIZING.md) before approving storage or this retention target. Use a dedicated data volume; local SSD data and separate backup capacity are additional to the OS disk.
 
 ## Connections
 
@@ -42,6 +44,8 @@ For a gatehouse kiosk, opt the camera into [REGSTAT](REGSTAT.md). Its separate s
 ## Storage defaults
 
 **90 days live**, a **daily 02:00** archive job, quarter-grouped files and **90 days of photos** independently. Archives remain searchable and have no automatic expiry. Full backups default to **03:00 / 7 successful copies / disabled until configured**. Agree disposal and storage capacity for archives, reports, backups and imported identity records.
+
+For the proposed five-year profile, keep the 90-day live window and set **Keep photos (days)** to **1,827** only after its [backup and workload acceptance requirements](SERVER-SIZING.md#acceptance-before-five-year-retention) are resolved. This does not recover previously expired photos or introduce automatic five-year archive deletion.
 
 ## Acceptance and support
 

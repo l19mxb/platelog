@@ -54,6 +54,8 @@ Official runtime references: [Python 3.15.3](https://www.python.org/downloads/re
 5. **Devices and alerts:** witness a real Axis crossing and replay, verify time/photo/direction, and separately witness any physical relay/email effect. Keep actions Off or Log only until commissioned. Disable commissioning intake afterwards.
 6. **Operations:** prove startup after reboot, agreed concurrent workload, list freshness, camera-read monitoring and outage/manual procedures. Retain the matching previous package and backup for rollback.
 
+**Five-year retention assessment, 17 December 2026:** the new target is two million passes with retained photos. Existing validation does not establish that capacity. Current recovery ZIP limits (1,000,000 members / 256 MiB manifest), repeated full-backup verification and serialised archive-inclusive reads require scaling work and measured acceptance. Hardware sizing alone cannot approve this target. The [server specification](SERVER-SIZING.md) records the capacity assumptions and outstanding checks; no two-million-record benchmark or full-scale restore has been completed.
+
 These are deployment acceptance controls, not automatic results of installing the application. Use the [hardening guide](HARDENING.md) and [IT commands](../IT-COMMANDS.md) to record them. Earlier security and validation reports remain dated evidence in the source repository.
 
 [REGSTAT configuration](REGSTAT.md) · [Activity log scope](ADMIN-ACTIVITY.md).

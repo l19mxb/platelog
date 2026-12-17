@@ -1,0 +1,77 @@
+# Server sizing: five-year retention
+
+**Planning target:** approximately **2 million vehicle passes, five years of photos and 10 concurrent desks**. This is a capacity estimate, not a tested two-million-pass rating.
+
+**Current restriction:** the existing full-backup format cannot accommodate two million retained JPEGs. Backup scalability and concurrent archive access require engineering and acceptance testing before committing to this retention target. Adding storage or CPU does not resolve these limits.
+
+## Proposed IT allocation
+
+Assume **one retained JPEG per pass, averaging 1 MB**:
+
+| Component | Planning allocation |
+| --- | --- |
+| OS/runtime | Licensed, supported Windows Server 2025 x64; approved CPython 3.15.3 x64 |
+| CPU | **8 modern, reserved vCPUs** |
+| RAM | **32 GB** |
+| OS disk | **120 GB SSD**, with backup-validation TEMP on the data volume, or additional OS space for its database copy |
+| Data disk | **6 TB usable local SSD**, expandable |
+| Backup storage | **24 TB usable, separate protected storage**, assuming 7 retained full copies plus the next backup |
+| Network | **1 Gbps staff LAN**; consider **10 Gbps for bulk backup traffic**, subject to measured storage throughput |
+
+Capacities are usable space presented to Windows after storage protection overhead. The data and backup figures include **25% free space**. Backups must survive loss of the application server. A faster link is not a guarantee that a nightly backup will finish.
+
+Keep SQLite databases on local volumes. Browser clients connect through HTTPS; they must not open SQLite files on a share. [SQLite WAL requirements](https://www.sqlite.org/wal.html). These workload allocations exceed Windows minimum requirements, but still require a site test deployment. [Microsoft hardware requirements](https://learn.microsoft.com/en-us/windows-server/get-started/hardware-requirements).
+
+## Retention profile
+
+Fresh-install photo retention remains **90 days**. After the acceptance gates below are resolved, the intended five-year profile uses **Keep photos: 1,827 days** in Admin, allowing for leap years. Keep **90 days live**, with nightly archiving into quarterly files. Archived passages have **no automatic expiry** and remain searchable; this is not an automatic five-year deletion policy. Expired photos cannot be recovered by increasing the setting later.
+
+Full backups default to **7 successful copies**, disabled until configured. A site explicitly retaining 6 copies needs less backup capacity; do not confuse a site's saved setting with the fresh-install default. Photo expiry does not remove photos from older backups.
+
+## Storage calculation
+
+Decimal units: **1 KB = 1,000 bytes; 1 MB = 1,000,000 bytes; 1 TB = 1,000,000,000,000 bytes**. No photo-compression saving is assumed.
+
+Let **P** be retained photo TB. Provisional allowances, not measured forecasts:
+
+- **M = 0.100 TB:** databases, archive files, catalogues and recovery assets.
+- **S = 0.100 TB:** local database/archive snapshot staging.
+- **T = 0.100 TB:** an additional main-database copy for verification under service-account TEMP.
+- **W = 0.050 TB:** journals, logs, exports and update workspace.
+- **B = P + M:** approximate size of one full recovery ZIP.
+
+Reserve one additional **B** locally for recovery ZIP handling. This is recovery headroom, not the scheduled backup's current staging method. A restore drill on the same server while keeping its live dataset needs another restored dataset's space; use a separate recovery server or allocate that additional capacity.
+
+**Data capacity = (P + M + B + S + T + W) / 0.75.** This assumes verification TEMP uses the data volume.
+
+**Separate backup capacity = 8 × B / 0.75** for 7 retained copies plus the next; use **7 × B / 0.75** for 6 retained copies. Divide by 0.75 to leave 25% of allocated capacity free.
+
+Approximate requirements for two million passes:
+
+| JPEGs/pass | Average JPEG | Photos P | Local data | Separate backups, 7 retained |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 200 KB | 0.400 TB | 1.667 TB | 5.333 TB |
+| 1 | 500 KB | 1.000 TB | 3.267 TB | 11.733 TB |
+| 1 | 1 MB | 2.000 TB | 5.933 TB | 22.400 TB |
+| 1 | 2 MB | 4.000 TB | 11.267 TB | 43.733 TB |
+| 2 | 200 KB | 0.800 TB | 2.733 TB | 9.600 TB |
+| 2 | 500 KB | 2.000 TB | 5.933 TB | 22.400 TB |
+| 2 | 1 MB | 4.000 TB | 11.267 TB | 43.733 TB |
+| 2 | 2 MB | 8.000 TB | 21.933 TB | 86.400 TB |
+
+Measure actual saved JPEG sizes, photos and packets per pass during camera commissioning. Increase allowances if observed growth exceeds the estimate.
+
+## Acceptance before five-year retention
+
+The current backup implementation (`platelog/backups.py`) limits recovery ZIPs to **1,000,000 members** and manifests to **256 MiB**. The manifest can reach its limit before the member ceiling. It builds photo inventories in memory and fully revalidates every retained ZIP during cleanup. Multi-terabyte nightly full backups need a revised, validated strategy. Scheduled staging copies databases, archives and assets; photos stream directly into the destination ZIP. Verification also extracts the main database into TEMP.
+
+The archive implementation (`platelog/archives.py`) serialises archive-inclusive reads with a process-wide lock and a **one-second acquisition timeout**. Concurrent long historic searches can therefore fail rather than queue successfully. The main database keeps searchable metadata for all retained quarters, even after passages leave the live window.
+
+Existing [performance results](PERFORMANCE.md) cover 360,000 passages and predate archive-inclusive queries. Before production acceptance, test the intended full dataset with:
+
+1. Ten desks searching full history while camera ingestion and live monitoring continue.
+2. Scheduled imports, archiving, reports and backups overlapping normal traffic.
+3. Full-size backup creation, retention cleanup and restore on a fresh server within agreed windows.
+4. Monitoring for disk growth, free space, RAM, latency, rejected requests, failed jobs and clock drift.
+
+Record measured results and revise the allocation before promising five-year capacity.

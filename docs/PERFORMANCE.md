@@ -4,36 +4,19 @@
 
 **Archive release scope — 10 December 2026:** [Functional acceptance](validation/windows-server-archives-2026-12-10.json) covers archive correctness, not an archive backfill or archive-inclusive search/export performance benchmark. The timings below predate archive-inclusive reads. Assess the actual production dataset, storage and concurrent workload before relying on them for archived searches.
 
-## Workload and recommended VM
+## Five-year planning target
 
-At **7,000 passages/week**, traffic averages **1,000/day**, or roughly **364,000 per 52 weeks**. The current default keeps **90 days live** and moves older passages to quarterly archives with **no automatic expiry**. Live rows can stabilise around 90,000, while total live-plus-archive data continues to grow. Photo retention defaults to **90 days** independently. Camera corrections and state updates can create several event packets for one passage.
+The current requirement is approximately **two million passes with five years of photos and ten concurrent desks**. See the [IT server specification](SERVER-SIZING.md) for **8 vCPUs, 32 GB RAM, 120 GB OS, 6 TB usable local SSD data and 24 TB separate backup storage**, assuming one 1 MB JPEG per pass and seven retained full backups. Those are planning allocations, not measured two-million-pass capacity.
 
-| Component | Recommended starting allocation |
-| --- | --- |
-| OS/runtime | Windows Server 2025 x64; current deployment reference **CPython 3.15.3 / SQLite 3.53.4**; historical benchmark runtime stated below |
-| CPU | **4 modern vCPUs**; consider 8 if concurrent full-history searches are common |
-| RAM | **8 GB**, preferably **16 GB** if available |
-| OS disk | **80 GB**, SSD-backed |
-| PlateLog data disk | **200 GB**, SSD-backed, expandable |
-| Network | **1 Gbps LAN** |
+Two million passes over five years average about **1,100/day**. A 90-day live window would hold about **99,000 live passes**, with older passes in quarterly archives. The main database also retains searchable archive metadata, so its total size is not bounded by the live window. Several camera packets or images may belong to one pass.
 
-These are our starting recommendations, not a measured capacity rating for that allocation. The benchmark laptop had **eight logical processors**. CPU generation, contention on the hypervisor, storage latency and Windows/security workloads affect the actual VM. Repeat the ten-desk test and camera acceptance on the assigned server.
+**Current software limits:** the backup format cannot contain two million retained JPEG files. Its member/manifest limits, in-memory processing and repeated verification of retained full backups need scaling work. Archive-inclusive reads also share a process-wide lock with a one-second acquisition timeout. Extra CPU or RAM does not remove that contention. Complete the [five-year acceptance checks](SERVER-SIZING.md#acceptance-before-five-year-retention) before relying on this target.
 
-Keep the active SQLite database on a local volume inside the VM; exports and backups can use approved separate storage. SQLite WAL requires database processes on the same host and does not work over a network filesystem. SSD-backed virtual disks presented locally to the guest fit this arrangement. [SQLite WAL documentation](https://www.sqlite.org/wal.html)
+## Scope of the existing measurements
 
-## Storage estimate
+The results below use **360,000 passages**, based on the earlier workload estimate of **7,000/week**. They predate archive-inclusive queries and do not measure five years of photos, two million passes, multi-terabyte backup/restore, or concurrent historical searches across quarter files. Keep the recorded timings as historical evidence rather than extrapolating them to the new allocation.
 
-At this traffic level, 90 days contains approximately **90,000 passages**. Assuming **one saved JPEG per passage**:
-
-| Average JPEG size | Approximate retained photos |
-| --- | ---: |
-| 200 KB | 18 GB |
-| 500 KB | 45 GB |
-| 1 MB | 90 GB |
-
-These are decimal capacity estimates. Multiply by the actual number of saved images per passage. For example, two 1 MB images per passage need roughly **180 GB for photos alone**. Allow additional space for the database, journals, reports, temporary exports, updates and recovery operations. Protect backups separately and size them for the site's backup retention.
-
-The synthetic database was **593,592,320 bytes (about 594 MB)** before the concurrent test. That measures this generated metadata only: it excludes the image files and is not a forecast for every camera's metadata. Measure actual JPEG sizes and packet/image counts during initial camera acceptance; expand the data volume before free space becomes constrained.
+The synthetic database was **593,592,320 bytes (about 594 MB)** before the concurrent test, excluding JPEG files. It is not a measured allowance for the current schema, raw quarter files or every camera's packet shape. The benchmark laptop had eight logical processors. Repeat workload acceptance on the assigned server.
 
 ## Single-user database timings
 
