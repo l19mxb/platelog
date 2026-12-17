@@ -35,7 +35,7 @@ Use **IT-managed certificates** where available. The generated fallback defaults
 
 ## Live and Historic Search
 
-[Baseline Live HTTP load results](docs/PERFORMANCE.md#main-live-http-load-18-december-2026): before the status-query update, ten authenticated sessions passed functional checks, but clock/last-read polling and ten-searcher full-plate p95 exceeded the five-second assessment target.
+[Ten-user benchmark after the status update](docs/PERFORMANCE.md#status-polling-benchmark-after-update-18-december-2026): 37,857 requests, zero unexpected errors/timeouts and zero skipped refreshes. With ten rotating searchers, status polling p95 was **0.33 s** and full-plate search p95 **1.91 s**. The same 90-day Live partition was measured within two million retained passes; these shared-host loopback results do not replace target-server acceptance. The original baseline is retained in the performance report.
 
 The current clock/last-read lookup compares the newest indexed hot and archived packet candidates in one database snapshot. No migration is required. Use the matching release validation supplied with the offline ZIP for its measured results; target-server acceptance remains required.
 

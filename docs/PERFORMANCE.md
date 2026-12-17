@@ -33,6 +33,34 @@ The completed recovery ZIP uses 520 outer members and 489 photo packs for two mi
 
 Tiny photos total 390 MB at two million files. They do not qualify representative 2 TB transfer or a nightly backup window. Direct Store/API timings are not HTTP/TLS or ten-user acceptance. The older search measurements below retain their original scope.
 
+## Status polling benchmark after update, 18 December 2026
+
+**Functional checks passed. All observed row/status p95 timings were within five seconds.** The same ten authenticated HTTP-session workload ran on a fresh copy of the same two-million-pass metadata fixture (98,576 live / 1,901,424 archived). The measurement driver is byte-identical; only run, path and release identity pins changed. [All request metrics and method](benchmarks/2026-12-18-status-polling-fix.json).
+
+| Status workload | Baseline p95 (s) | Updated p95 (s) | Baseline busy ticks | Updated busy ticks |
+| --- | ---: | ---: | ---: | ---: |
+| Ten monitoring | 6.529 | 0.379 | 40 | 0 |
+| Eight monitoring, two searching | 7.758 | 0.432 | 182 | 0 |
+| Ten rotating searchers | 9.464 | 0.332 | 119 | 0 |
+| Fifteen-minute mixed soak | 8.770 | 0.361 | 867 | 0 |
+
+| Row request | Updated n | Baseline p95 (s) | Updated p50 (s) | Updated p95 (s) | Updated max (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ten monitoring, Live rows | 240 | 1.382 | 0.481 | 0.770 | 0.963 |
+| Two searching, full plate | 20 | 3.684 | 0.711 | 1.500 | 1.546 |
+| Ten rotating searchers, full plate | 48 | 5.226 | 1.036 | 1.908 | 1.959 |
+| Ten rotating searchers, partial plate | 48 | 3.833 | 0.971 | 1.763 | 1.922 |
+| Ten rotating searchers, no match | 48 | 4.794 | 1.048 | 1.916 | 1.988 |
+| Mixed soak, full plate | 72 | 4.721 | 0.700 | 1.576 | 1.688 |
+
+The run recorded **37,857 requests**, zero unexpected HTTP/transport errors or timeouts, and **0 status / 0 whole-row-slot / 0 other busy skips**. All 11 bounded access/validation cases, camera-filter isolation, record/photo identity checks and SQLite integrity passed. Intake retained **278 passes, 556 New/Update packets and 278 photos**; 278 duplicate replays added no records. New JPEGs were 906,348 bytes each.
+
+The concurrent export returned **1,000 verified rows and photos in 1.927 seconds**. These exported JPEGs were only 195 bytes each, not representative 1 MB photos. Device/server timestamps, registration, Direction and View matched the selected records.
+
+The exact ZIP passed **864 native Windows tests** with zero failures, errors, skips or unraisable exceptions. Source data and all 20 original quarter files were preserved; owned listeners stopped normally. The running VM and Tester were untouched.
+
+**Scope:** observed Windows 11 loopback HTTPS timings on the shared HP, not a target-server or production SLA acceptance. Fresh TLS, serial first-ten-photo row slots, fixed 90-day partition, small seed photos, one first plus 20 warm cases, and disabled schedules match the baseline. First/warm and all request-group counts, maxima and skips remain in the JSON. No LAN/browser rendering/autoplay, ordinary physical tones, destination delivery, background-job overlap, concurrent full-history capacity or new full-count recovery was established. Both runs remain dated observations; host load was not isolated.
+
 ## Main Live HTTP load, 18 December 2026
 
 **Baseline before the status-query update: functional checks passed; the five-second assessment target was not met.** Ten authenticated HTTP sessions exercised the unchanged `bf51fec` / `4607dacd` release on a Windows 11 HP laptop. Live queried a frozen 90-day partition of **98,576 live passes**, with **two million retained records and 20 quarter databases** present. These are HTTP-session measurements, not ten physical desks or a production SLA. [Full request metrics and method](benchmarks/2026-12-18-live-90-day-http.json).

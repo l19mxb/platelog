@@ -1,0 +1,121 @@
+{
+  "schema": 1,
+  "scope": "Existing native Windows 11 host, exact offline ZIP and isolated HTTPS benchmark",
+  "software": {
+    "source_commit": "0c7e2b190bbd7b57e676ce8a856a2a0741c20819",
+    "offline_zip_sha256": "bfb603b961e7fe76039cd6886281f32faffb98021cca94ad3fe8b46900ae05b8",
+    "source_reference_sha256": "bf6db69765ad6ac2e58fd44f92eab7cecc6700ca2395f6e125e6eb3870584994",
+    "application_files_verified_unchanged": 137,
+    "python": "3.15.3",
+    "sqlite": "3.53.4",
+    "openssl": "3.5.10"
+  },
+  "native_suite": {
+    "tests": 864,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "unraisable": 0,
+    "runtime": {
+      "python": "3.15.3",
+      "sqlite": "3.53.4",
+      "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+      "bits": 64,
+      "platform": "Windows-11-10.0.26300-SP0"
+    },
+    "seconds": 427.678,
+    "manifest_entries": 238,
+    "zip_members": 239,
+    "all_application_and_manifest_paths_unchanged": true,
+    "no_package_extras": true,
+    "stderr_scope": "Asyncio test debug timing and expected duplicate-ZIP warning retained; no outer process stderr or unraisable exceptions."
+  },
+  "query_change": "One read snapshot compares the indexed newest hot and archived arrival candidates; no schema or cache change.",
+  "benchmark": {
+    "functional_result": "Passed",
+    "performance_assessment": {
+      "target_ms": 5000,
+      "result": "Observed p95 target met",
+      "scope": "Concurrent row/status p95 observations, not every response or a production SLA.",
+      "exceeded_groups": [],
+      "production_sla_accepted": false
+    },
+    "requests": 37857,
+    "errors": 0,
+    "skipped_ticks": {
+      "status": 0,
+      "rows_including_photo_slot": 0,
+      "total": 0,
+      "other_endpoints": 0
+    },
+    "camera": {
+      "passes": 278,
+      "accepted_new_update_packets": 556,
+      "duplicate_replays": 278,
+      "jpeg_bytes_each": 906348,
+      "requests_by_kind": {
+        "camera_new": 278,
+        "camera_update": 278,
+        "camera_duplicate": 278
+      },
+      "observed_http_span_seconds": 1386.728,
+      "passes_per_observed_http_span_second": 0.200472,
+      "rate_scope": "Raw UTC completion timestamps with first-request ms subtracted; an observed span/rate, not a guaranteed capture cadence."
+    },
+    "export": {
+      "rows": 1000,
+      "expected_rows": 1000,
+      "photos": 1000,
+      "bytes": 404021,
+      "sha256": "82e094bfca56212c49a5d1479c02c655dc3c4f769f9ce9de95235054cf686cda",
+      "ms": 1927.404,
+      "worksheet": "xl/worksheets/sheet2.xml",
+      "all_exported_identity_fields_verified": true,
+      "source_jpeg_bytes": {
+        "min": 195,
+        "max": 195
+      },
+      "representative_1MB_export": false
+    },
+    "sqlite_integrity": "ok",
+    "report": "../benchmarks/2026-12-18-status-polling-fix.json"
+  },
+  "source_and_owned_cleanup": {
+    "source_database_and_20_quarters_unchanged": true,
+    "application_files_unchanged": 137,
+    "running_vm_or_tester_changed": false,
+    "normal_owned_stop": true,
+    "exit_code": 0
+  },
+  "not_repeated": [
+    "Full two-million-photo backup and restore",
+    "VM deployment",
+    "Fresh Windows Server installation",
+    "Target-site/LAN/background-job overlap/physical destinations/SOC2 attestation"
+  ],
+  "prior_recovery_scope": "The dated bf51fec/4607dacd recovery record remains historical; this read-query update did not repeat that full-count restore.",
+  "limitations": [
+    "Loopback HTTPS, not LAN latency or ten real browsers.",
+    "No scheduler startup or background-job overlap.",
+    "First request is not OS-cold; no caches flushed.",
+    "Fresh HTTPS connection per request includes TLS setup overhead; no browser connection pooling.",
+    "Conservative whole-cycle row slot waits for first10 sequential original JPEGs; HTML and each photo latency are recorded separately.",
+    "Main Live hot-only; history counts can use compact archive catalogue.",
+    "Physical clone is all hot photos plus at most100 archive photos.",
+    "Five-second refresh is an assessment target, not a production SLA.",
+    "No physical sound/autoplay/relay/SMTP/backup acceptance.",
+    "Shared Windows 11 HP host at BelowNormal priority, not isolated target Windows Server.",
+    "A repeated shared-host run is observational, not a controlled OS-cold comparison.",
+    "Ten searching sessions rotate cases; not ten synchronised full-plate submissions.",
+    "All hot seed photos plus 86 archived photos are copied; two million retained metadata records remain present.",
+    "Seed export photos are 195 bytes each; 906348-byte new intake is a separate realism check."
+  ],
+  "evidence_sha256": {
+    "raw_result": "a3c49540267685a9eed53dc089d6b87d9b5febee2d01f6e9ea0eb19a26423ad3",
+    "raw_http_samples": "4baaf55a102123f16fa4e8c72fd856c457beec760824872aeb9f9094ecbee65e",
+    "aggregation": "d9f9365607905ebce17d4aeab5be0a1f123251b0ad6dfebaf5a49ec15524fb89",
+    "aggregator": "e031cac743cc65f025ab5e77e468c0487f7bf6c8f085527b23181455e14950bc",
+    "root_acceptance": "434e664bd92555c6140569cc98adb65ae44d68dfb0ac08d6cd4abb66c572df71",
+    "native_suite": "569deae82206e824c6635b2ff60c8ae1f6f58f5fecdebb3c39e3d9707f91de5b"
+  }
+}

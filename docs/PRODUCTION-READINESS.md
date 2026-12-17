@@ -1,6 +1,6 @@
 # PlateLog production readiness review
 
-**15 December 2026 release review; functional addenda 16 and 17 December 2026** · Supported deployment: offline Windows Server, direct trusted HTTPS and authenticated camera intake.
+**15 December 2026 release review; functional addenda 16–18 December 2026** · Supported deployment: offline Windows Server, direct trusted HTTPS and authenticated camera intake.
 
 This review covers application code, startup defaults, deployment/recovery scripts and package contents. It is an engineering review, not an independent SOC 2 attestation. The same release is intended for acceptance and production; site configuration and commissioning determine its operational use.
 
@@ -29,7 +29,9 @@ Request limits bound application work; they do not replace source firewall restr
 
 ## Release validation
 
-The current `bf51fec` / `4607dacd` offline package passed **859 native Windows tests**, zero failures/errors/skips, in about 8.1 minutes on an existing Windows 11 host. The 100,000 and two-million-pass/photo recovery checks passed backup, shipped native restore, independent comparisons and recovered-function checks. The [native backup record](validation/windows-native-backup-scale-2026-12-17.json) states methods, exceptions and scope. Representative photo-volume throughput and target-site Windows Server acceptance remain required.
+The current `0c7e2b1` / `bfb603b9` offline package passed **864 native Windows tests**, zero failures/errors/skips/unraisables, on the existing Windows 11 host. The [matching release record](validation/windows-native-status-polling-2026-12-18.json) includes the unchanged ten-session HTTPS workload over the two-million-pass metadata fixture: **37,857 requests**, zero unexpected errors/timeouts and zero skipped refreshes. All observed row/status p95 timings were below five seconds. The status query compares two indexed arrival candidates in one snapshot, without a migration or cache. These are native-host and isolated HTTP observations, not target-site Windows Server, LAN/browser or background-job overlap acceptance.
+
+The earlier `bf51fec` / `4607dacd` offline package passed **859 native Windows tests**, zero failures/errors/skips, in about 8.1 minutes on an existing Windows 11 host. Its 100,000 and two-million-pass/photo recovery checks passed backup, shipped native restore, independent comparisons and recovered-function checks. The [native backup record](validation/windows-native-backup-scale-2026-12-17.json) retains that version's methods, exceptions and scope. The status-query update did not repeat full-count recovery. Representative photo-volume throughput and target-site Windows Server acceptance remain required.
 
 The [17 December Team registration validation](validation/windows-server-production-team-registration-2026-12-17.json) retains historical Windows Server evidence for software commit **6fcce172cc418787de4cf44202a8a8465099ea06**, exact ZIP SHA-256 `248b7d08d3d3fd6cf37191b2ce8bb73dbcc4e7641fdf9112582e50d213c05909`, **798 tests / 0 failures / 0 errors / 0 skips**. Its existing-server update preserved all 31 existing tables at the held boundary and passed normal startup, trusted UI, fresh Team-registered reads and HTTPS postflight. Team authorisation and report overrides are functional changes; this addendum is not a new SOC 2 assessment, advisory-feed review, physical-device acceptance or full-current-data restore. The documentation-only follow-up does not rebuild or retest the unchanged software ZIP; the published documentation commit can differ from the tested software commit. Target-site acceptance remains required.
 
