@@ -224,8 +224,12 @@ class IgnoredStoreTests(unittest.TestCase):
         decisions = {row['passage_id']: row['result'] for row in self.store.alarm_overview()[1]}
         self.assertEqual(decisions[blocked['passage_id']], 'ignored')
         self.store.save_blacklist_entry('SIGNTEXT', 'Synthetic instruction.', True)
-        override, _ = self.event(at=NOW + 8000)
-        self.assertEqual(self.store.claim_alarm(NOW + 11000)['result'], 'logged')
+        override, parsed = self.event(at=NOW + 8000)
+        decision = self.store.claim_alarm(NOW + 11000)
+        self.assertEqual(decision['result'], 'blacklisted')
+        self.assertEqual(decision['deliveries'], '{}')
+        self.assertTrue(self.store.save('entry', parsed)['duplicate'])
+        self.assertIsNone(self.store.claim_alarm(NOW + 12000))
         self.assertFalse(self.store.detail(override['passage_id'])['ignored'])
 
     def test_normal_to_ignored_settles_quiet_and_old_delayed_packet_does_not_release_hold(self):
@@ -274,8 +278,16 @@ class IgnoredStoreTests(unittest.TestCase):
         self.event(at=NOW + 4000, state='update', track='blacklist-correction')
         self.assertIsNone(self.store.claim_alarm(NOW + 7000))
         self.assertEqual(self.audible(NOW + 7000), [])
-        self.event('ALERT2', at=NOW + 8000, state='update', track='blacklist-correction')
-        self.assertEqual(self.store.claim_alarm(NOW + 11000)['result'], 'logged')
+        corrected, parsed = self.event('ALERT2', at=NOW + 8000, state='update', track='blacklist-correction')
+        self.assertEqual(corrected['passage_id'], saved['passage_id'])
+        decision = self.store.claim_alarm(NOW + 11000)
+        self.assertEqual(decision['result'], 'blacklisted')
+        self.assertEqual(decision['deliveries'], '{}')
+        with closing(self.store.connect()) as db:
+            self.assertEqual(db.execute('SELECT ignore_notification_held FROM passages WHERE id=?',
+                                        (saved['passage_id'],)).fetchone()[0], 0)
+        self.assertTrue(self.store.save('entry', parsed)['duplicate'])
+        self.assertIsNone(self.store.claim_alarm(NOW + 12000))
         self.assertEqual([(row['id'], row['kind']) for row in self.audible(NOW + 11000)],
                          [(saved['passage_id'], 'blacklisted')])
 

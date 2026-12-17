@@ -97,9 +97,11 @@ class TerminologyDefinitionTests(unittest.TestCase):
             self.assertIn(word, meanings["authorised"])
         for word in ("commas", "spaces", "removed"):
             self.assertIn(word, meanings["plate"])
-        self.assertIn("at least one linked record is yes", meanings["registered"])
-        self.assertIn("for imports with an authorised column", meanings["registered"])
+        for word in ("manually assigned team", "at least one imported authorised = yes",
+                     "takes priority over authorised = no", "blacklisting"):
+            self.assertIn(word, meanings["registered"])
         self.assertIn("no linked yes record", meanings["offboarded"])
+        self.assertIn("no team vehicle assignment", meanings["offboarded"])
         self.assertIn("absent", meanings["unregistered"])
         self.assertIn("does not refer to road registration", meanings["unregistered"])
         self.assertIn("independent of site registration", meanings["blacklisted"])
