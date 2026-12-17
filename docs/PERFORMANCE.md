@@ -1,6 +1,6 @@
 # PlateLog performance and server sizing
 
-**Measured 1 December 2026.** These results describe application revision [`d26d2c1612579ce0aa49e6a64efb51a1d190f119`](https://github.com/l19mxb/platelog/commit/d26d2c1612579ce0aa49e6a64efb51a1d190f119). [Deployment overview](DEPLOYMENT.md) · [Machine-readable results](benchmarks/2026-12-01.json)
+**Historical search measurements, 1 December 2026.** The search timings below describe application revision [`d26d2c1612579ce0aa49e6a64efb51a1d190f119`](https://github.com/l19mxb/platelog/commit/d26d2c1612579ce0aa49e6a64efb51a1d190f119). [Deployment overview](DEPLOYMENT.md) · [Machine-readable results](benchmarks/2026-12-01.json)
 
 **Archive release scope — 10 December 2026:** [Functional acceptance](validation/windows-server-archives-2026-12-10.json) covers archive correctness, not an archive backfill or archive-inclusive search/export performance benchmark. The timings below predate archive-inclusive reads. Assess the actual production dataset, storage and concurrent workload before relying on them for archived searches.
 
@@ -11,6 +11,27 @@ The current requirement is approximately **two million passes with five years of
 Two million passes over five years average about **1,100/day**. A 90-day live window would hold about **99,000 live passes**, with older passes in quarterly archives. The main database also retains searchable archive metadata, so its total size is not bounded by the live window. Several camera packets or images may belong to one pass.
 
 **Recovery and search scope:** format 2 backups stream bounded photo packs rather than creating a ZIP/JSON entry for every photo. A test with millions of small JPEGs establishes count/integrity coverage, not multi-terabyte throughput. Archive-inclusive reads still share a process-wide lock with a one-second acquisition timeout. Extra CPU or RAM does not remove that contention. Complete the [five-year acceptance checks](SERVER-SIZING.md#acceptance-before-five-year-retention) before relying on this target.
+
+## Backup count validation, 17 December 2026
+
+The [native Windows record](validation/windows-native-backup-scale-2026-12-17.json) identifies current `bf51fec` / `4607dacd` and its **859 passed tests**. **The 100,000 and two-million-pass/photo backup/restore checks passed**, including independent physical/data/archive comparison and recovered-function checks. A complete two-million-pass fixture contains 98,576 live passes, 1,901,424 archived passes and 20 quarterly files, with one New packet and one valid 195 byte JPEG per pass. Real camera updates or multiple images can retain more photos per pass. It uses actual SQL schemas rather than camera requests and does not modify the running Server VM.
+
+| Software and dataset | Backup bytes | Create/verify (min) | Native restore (min) | Independent checks |
+| --- | ---: | ---: | ---: | --- |
+| Current `bf51fec`, 100,000 passes/photos | 264,255,029 | 5.2 | 3.0 | Passed |
+| Current `bf51fec`, 2,000,000 passes/photos | 4,260,803,159 | 88.0 | 44.1 | Passed |
+
+Source index/filename qualification took 12.1 seconds for the pilot and 4.4 minutes for the full source, without reopening source photo content. The full backup passed in about 88.0 minutes and shipped native restore passed in about 44.1 minutes; independent physical verification passed in 87.0 minutes and recovered-function checks passed. These count-test observations do not establish representative-image throughput.
+
+**Material search finding:** over the recovered five-year dataset, an exact-registration query returning only **10 rows** took **62.4 seconds**. The ten-row page query took **17.5 seconds** with **40 total matches**. Vehicle-history pages took about **0.65 seconds** each (25 rows on page one and the oldest on page two). These were single sequential Store/API calls, not HTTP/TLS or concurrent-browser measurements. Correct recovered results do not establish acceptable full-history latency; target-server search and ten-desk acceptance remain open.
+
+The completed recovery ZIP uses 520 outer members and 489 photo packs for two million photos, with a 101,788 byte manifest. Bounded ZIP directory/manifest/header inspection observed forced ZIP64 headers and 64-bit lengths on the 2.414 GB SQLite entry. The whole 4,260,803,159 byte ZIP is below 4 GiB; this is not a >4 GiB whole-ZIP transfer test, and the metadata observation did not repeat whole-ZIP verification.
+
+**Comparison method:** all 31 user tables, rows, rowids and schema are compared, excluding only `settings.backup_status` captured mid-job and normalising `archive_files.path` / configured `settings.archive_schedule.folder` for relocation. Whole main-database bytes are not claimed identical. All raw quarter SHA-256 values must match. Source qualification checks every indexed photo hash and every filename/metadata entry; it does not independently open source photo content. The real backup verifies every source photo, and the independent verifier then opens every restored JPEG to check factory bytes, length, SHA-256 and complete counts. The restored functional check covers oldest details/history, dates, Direction/View and both ten-row Excel variants; its strict before/after comparison excludes `backup_status` only, without path normalisation.
+
+**Product update:** full-count observation exposed slow serial per-file reads. Current code uses eight source-read workers and at most 16 pending reads while keeping SQLite, ordered ZIP writes and progress on the owning thread. File identity/length/hash checks and the photo-pack format remain intact. Both count datasets passed end-to-end recovery checks. Representative-image throughput still requires site acceptance.
+
+Tiny photos total 390 MB at two million files. They do not qualify representative 2 TB transfer or a nightly backup window. Direct Store/API timings are not HTTP/TLS or ten-user acceptance. The older search measurements below retain their original scope.
 
 ## Scope of the existing measurements
 

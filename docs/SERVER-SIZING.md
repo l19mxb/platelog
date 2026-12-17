@@ -1,12 +1,12 @@
 # Server sizing: five-year retention
 
-**Planning target:** approximately **2 million vehicle passes, five years of photos and 10 concurrent desks**. This is a capacity estimate, not a tested two-million-pass rating.
+**Planning target:** approximately **2 million vehicle passes, five years of photos and 10 concurrent desks**. This remains a planning estimate for production storage and performance.
 
 **Acceptance required:** the packed-photo backup format removes the earlier per-photo ZIP/JSON limits. That does not establish multi-terabyte backup duration or concurrent archive-search performance. Review the matching recovery validation record and complete the site checks below before approving this retention target.
 
 ## Proposed IT allocation
 
-Assume **one retained JPEG per pass, averaging 1 MB**:
+Assume **one retained JPEG per pass, averaging 1 MB**. AXIS New/Update events and multiple `ImageArray` entries can retain more JPEGs per pass. The count fixture uses one New packet and one JPEG per pass; measure the real photos/pass ratio and average JPEG size before accepting the allocation:
 
 | Component | Planning allocation |
 | --- | --- |
@@ -62,6 +62,10 @@ Approximate requirements for two million passes:
 Measure actual saved JPEG sizes, photos and packets per pass during camera commissioning. Increase allowances if observed growth exceeds the estimate.
 
 ## Acceptance before five-year retention
+
+The [dated native backup record](validation/windows-native-backup-scale-2026-12-17.json) identifies current `bf51fec` / `4607dacd` and its 859 tests. The 100,000 and two-million-pass/photo recovery checks passed backup, shipped native restore, independent comparisons and recovered-function checks. These count/integrity checks use 195 byte JPEGs on Windows 11, so representative photo-volume transfer and Windows Server acceptance remain required.
+
+**Historic-search acceptance remains open:** on this two-million-pass fixture, an exact-registration query returning only ten rows took **62.4 seconds**; the ten-row page query took **17.5 seconds** with **40 total matches**. These were sequential Store/API calls, not HTTP or concurrent staff sessions. Agree acceptable latency and test the target server under the intended ten-desk load before approving five-year operation.
 
 New recovery ZIPs use **format 2**: bounded photo packs and a streamed database index replace the per-JPEG ZIP members and in-memory JSON inventory. Packs hold at most **4,096 photos / 256 MiB**; the outer inventory remains bounded to **100,000 members / 16 MiB JSON**. The legacy format 1 reader keeps its original **1,000,000-member / 256 MiB** limits for existing backups. Neither limit is a photo-count ceiling for the new packed format.
 

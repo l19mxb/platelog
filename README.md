@@ -123,9 +123,13 @@ Tester events enter normal logs, reports and retention. Alert rules exclude them
 
 Download **Admin → Diagnostics** for 24 hours, 2 days, 3 days or all retained diagnostic history. It excludes raw payloads, plates, photos, credentials and file paths. Nothing uploads automatically. If the app cannot start, use the [offline diagnostics command](IT-COMMANDS.md#download-diagnostics).
 
-The **17 December Team registration release** passed **798 tests / 0 failures / 0 errors / 0 skips** on offline Windows Server 2025 with **CPython 3.15.3 x64, SQLite 3.53.4 and OpenSSL 3.5.10**. The exact tested software is commit **6fcce172cc418787de4cf44202a8a8465099ea06**, ZIP SHA-256 `248b7d08d3d3fd6cf37191b2ce8bb73dbcc4e7641fdf9112582e50d213c05909`. Its existing-server update passed preservation of all 31 existing tables at the held boundary, normal startup, trusted UI, fresh Team-registered reads and HTTPS postflight. [Validation record and limits](docs/validation/windows-server-production-team-registration-2026-12-17.json).
+**Current software:** `bf51fec` passed **859 tests** on Windows 11 x64. [Exact ZIP checksum, runtime and validation](docs/validation/windows-native-backup-scale-2026-12-17.json).
 
-This documentation-only follow-up does not rebuild or retest that ZIP. The published documentation commit can differ from the tested software commit. The [16 December REGSTAT validation](docs/validation/windows-server-regstat-dark-2026-12-16.json) retains its original 703-test package and scope. Target-site acceptance remains required.
+**Recovery validation passed with 2,000,000 passes and photos:** backup, native restore, independent record/photo/archive comparisons and recovered history/Excel checks. The 195 byte JPEGs test counts and integrity; representative 2 TB throughput, full historic-search performance and target-site Windows Server acceptance remain required.
+
+**Historical Windows Server evidence:** `6fcce17` / `248b7d08` passed **798 tests** on Server 2025. [Original record and scope](docs/validation/windows-server-production-team-registration-2026-12-17.json). The [earlier REGSTAT record](docs/validation/windows-server-regstat-dark-2026-12-16.json) retains its own package and scope.
+
+The handover preserves the tested `4607dacd` ZIP. A later documentation commit updates its validation/HANDOVER sidecars without rebuilding that ZIP.
 
 Use the [production readiness review](docs/PRODUCTION-READINESS.md), [hardening guide](docs/HARDENING.md) and [performance measurements](docs/PERFORMANCE.md) for the deployment record. Measurements and earlier validation retain their stated versions and scopes. Site acceptance covers the actual server, camera, network, identity, restore, startup and alert destinations. The readiness review is not an independent SOC 2 attestation.
 

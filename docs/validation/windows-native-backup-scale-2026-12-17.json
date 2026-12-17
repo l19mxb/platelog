@@ -1,0 +1,545 @@
+{
+  "schema_version": 1,
+  "status": "passed",
+  "review_date": "2026-12-17",
+  "source_commit": "bf51fec13d59bd248b3b41065ecff4b8a358b13d",
+  "offline_zip_sha256": "4607dacdb7aa7d4e6d506ba69ef6a58ce1b7a8b37a49b2c49d88cf11c41c2bc7",
+  "runtime": {
+    "python": "3.15.3 x64",
+    "sqlite": "3.53.4",
+    "openssl": "3.5.10"
+  },
+  "execution_environment": {
+    "os": "Existing Windows 11 x64 hosts",
+    "scale_storage": "Fresh isolated local NTFS directories on a separate physical host",
+    "windows_server_vm_used_for_scale_test": false,
+    "fresh_os_installation": false,
+    "live_installation_modified": false,
+    "scale_run_listeners_or_tasks_started": false,
+    "real_notification_destinations_used_for_scale_run": false,
+    "scale_host_logical_processors": 8,
+    "scale_host_storage": "Samsung 850 EVO 500 GB SATA SSD; local NTFS"
+  },
+  "native_package_suite": {
+    "result": "passed",
+    "tests": 859,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "seconds": 484.936,
+    "scope": "Exact packaged suite on an existing Windows 11 x64 host, not the new pilot or two-million-photo recovery result.",
+    "unraisable_events": 0
+  },
+  "fixture_method": {
+    "construction": "Bounded SQL inserts using the actual application schema and raw quarterly archive layout, not replayed HTTP events; accepted existing fixtures are reused without regenerating records or photos",
+    "capture_start_utc": "2021-12-17T00:00:00Z",
+    "capture_end_utc_exclusive": "2026-12-17T00:00:00Z",
+    "live_window_days": 90,
+    "photo_retention_days": 1827,
+    "packets_per_pass": 1,
+    "photos_per_pass": 1,
+    "photo_bytes_each": 195,
+    "photo_type": "Valid synthetic JPEG with a unique embedded identifier and SHA-256 per physical file",
+    "hardlinks_symlinks_or_missing_photo_stubs": false,
+    "source_prebackup_oracle": "Every database photo reference is checked against factory SHA-256, and every physical filename and cached regular-file/reparse/size metadata entry is inventoried. This is not an independent physical source-content preaudit.",
+    "source_content_check": "The real production backup reads each source photo, checks before/opened/after file identity, length and SHA-256, and then verifies the backup.",
+    "required_restored_photo_audit": "The independent eight-worker verifier opens every restored physical JPEG and checks exact factory bytes, SHA-256, file/link identity and complete filename/reference counts.",
+    "real_camera_multiplicity": "The fixture has one New packet and one retained JPEG per pass. AXIS New/Update packets and multiple ImageArray entries can retain more than one image per pass; measure actual retained photos/pass and average JPEG size.",
+    "payload_storage": "ImageArray is removed from stored packet metadata; retained JPEGs are stored separately per packet."
+  },
+  "pilot_100000": {
+    "result": "passed",
+    "source_fixture_reused": true,
+    "source_generation_commit": "2598bcf8d7748da8caa93646cad6eaec6fa83c9c",
+    "passages": 100000,
+    "packets": 100000,
+    "physical_jpegs": 100000,
+    "hot_passages": 4928,
+    "archived_passages": 95072,
+    "quarters": 20,
+    "new_source_index_qualification": {
+      "result": "passed",
+      "seconds": 11.868626,
+      "all_four_original_source_components": "matched",
+      "main_tables": 31,
+      "indexed_photos": 100000,
+      "quarter_files": 20,
+      "independent_source_physical_content_preaudit": false,
+      "scope": "Database-reference and complete filename/metadata qualification only; the pilot backup, native restore and independent physical verification passed separately."
+    },
+    "backup": {
+      "result": "passed",
+      "bytes": 264255029,
+      "creation_verification_and_independent_checksum_seconds": 309.42376,
+      "peak_process_memory_bytes": 109129728,
+      "source_oracle_seconds": 12.083289,
+      "source_oracle_all_four_original_components": "matched",
+      "source_independent_physical_content_preaudit": false,
+      "scope": "Actual registered offline package, Python installer and TLS assets; timings are not a controlled speed comparison with the historical pilot."
+    },
+    "native_restore": {
+      "result": "passed",
+      "seconds": 178.5593499,
+      "method": "Shipped Restore-PlateLog.ps1 with approved isolated Python runtime",
+      "installer_executed": false,
+      "startup_task_registered": false,
+      "recovery_hold": true
+    },
+    "independent_restored_photo_and_record_checks": {
+      "result": "passed",
+      "seconds": 280.086822,
+      "component_seconds": {
+        "counts": 0.328346,
+        "database": 8.91095,
+        "photos": 270.249615,
+        "quarters": 0.597835
+      },
+      "peak_process_memory_bytes": 46981120,
+      "main_tables": 31,
+      "quarter_files": 20,
+      "physical_jpegs": 100000,
+      "actual_photo_bytes": 19500000,
+      "all_four_components_match_new_source_and_original_source": true,
+      "photo_workers": 8,
+      "rows_per_chunk": 1024,
+      "maximum_pending_chunks": 8,
+      "all_photo_bytes_sha256_and_link_checks": true,
+      "source_independent_physical_content_preaudit": false,
+      "whole_main_database_byte_identity_claimed": false
+    },
+    "archived_search_and_excel_checks": {
+      "result": "passed",
+      "actual_restored_application_imported": true,
+      "oldest_archived_detail": "passed",
+      "oldest_archive_quarter": "2021-Q4",
+      "five_year_exact_registration_search": "passed",
+      "exact_vehicle_history_matches": 2,
+      "history_page_limit": 25,
+      "exports": [
+        {
+          "photos": false,
+          "rows": 10,
+          "embedded_photos": 0,
+          "bytes": 3387
+        },
+        {
+          "photos": true,
+          "rows": 10,
+          "embedded_photos": 10,
+          "bytes": 7785
+        }
+      ],
+      "selected_original_photo_count": 10,
+      "selected_original_photo_bytes_each": 195,
+      "capture_and_server_received_timestamps": "passed",
+      "direction_and_view": "passed",
+      "main_tables_unchanged_during_reads_and_exports": true,
+      "functional_read_comparison_excludes": [
+        "settings.backup_status"
+      ],
+      "functional_read_path_normalisation": false,
+      "timings_seconds": {
+        "store_open": 0.015555,
+        "oldest_archived_detail": 0.032277,
+        "five_year_exact_plate_rows": 2.786381,
+        "five_year_plate_page": 1.216694,
+        "vehicle_history_first_page": 0.015535,
+        "vehicle_history_oldest_page": 0.012546,
+        "ten_oldest_export_selection": 0.040278,
+        "excel_without_photos": 0.01437,
+        "excel_with_photos": 0.012414
+      },
+      "timing_scope": "Single sequential Store/API checks on the actual recovered application and data, not HTTP/TLS or ten-user throughput."
+    },
+    "scope": "These completed pilot results apply to this exact package. The earlier package pilot is retained separately as historical evidence."
+  },
+  "full_2000000": {
+    "result": "passed",
+    "target_passages": 2000000,
+    "target_packets": 2000000,
+    "target_physical_jpegs": 2000000,
+    "target_logical_photo_bytes": 390000000,
+    "actual_hot_passages": 98576,
+    "actual_archived_passages": 1901424,
+    "actual_quarters": 20,
+    "actual_physical_photos": 2000000,
+    "backup_bytes": 4260803159,
+    "backup_creation_and_verification_seconds": 5282.369397,
+    "native_restore_seconds": 2648.4317659,
+    "source_audit_component_seconds": {
+      "counts": 5.746352,
+      "database": 187.329885,
+      "photo_index": 22.354519,
+      "filename_inventory": 38.167834,
+      "quarters": 10.153009
+    },
+    "restored_audit_component_seconds": {
+      "counts": 0.20474,
+      "database": 90.03107,
+      "photos": 5117.997442,
+      "quarters": 10.189277
+    },
+    "all_main_rows_and_rowids_equal": "passed",
+    "all_photo_bytes_and_hashes_equal": "passed",
+    "all_quarter_hashes_equal": "passed",
+    "oldest_archived_detail_and_exact_history": "passed",
+    "full_date_range_plate_search": "passed",
+    "bounded_excel_with_and_without_photos": "passed",
+    "capture_received_direction_view_preserved": "passed",
+    "actual_seeded_hot_passages": 98576,
+    "actual_seeded_archived_passages": 1901424,
+    "actual_seeded_packets": 2000000,
+    "actual_seeded_physical_jpegs": 2000000,
+    "actual_seeded_quarters": 20,
+    "seeded_counts_scope": "Seeded counts matched the current source and actual recovered dataset.",
+    "source_oracle_comparison": {
+      "result": "passed",
+      "all_four_original_source_components": "matched",
+      "seconds": 263.752413,
+      "component_seconds": {
+        "counts": 5.746352,
+        "database": 187.329885,
+        "photo_index": 22.354519,
+        "filename_inventory": 38.167834,
+        "quarters": 10.153009
+      },
+      "peak_process_memory_bytes": 65060864,
+      "main_tables": 31,
+      "physical_filename_entries": 2000000,
+      "raw_quarter_files": 20,
+      "independent_source_physical_content_preaudit": false,
+      "scope": "Original/new source reuse qualification only; the complete backup, native restore and independent recovered-data/functionality checks passed separately."
+    },
+    "source_independent_physical_content_preaudit": false,
+    "backup_phase": "passed",
+    "native_restore_phase": "passed",
+    "independent_full_physical_audit": {
+      "result": "passed",
+      "seconds": 5218.422638,
+      "component_seconds": {
+        "counts": 0.20474,
+        "database": 90.03107,
+        "photos": 5117.997442,
+        "quarters": 10.189277
+      },
+      "peak_process_memory_bytes": 46628864,
+      "photo_workers": 8,
+      "rows_per_chunk": 1024,
+      "maximum_pending_chunks": 8,
+      "main_tables": 31,
+      "raw_quarter_files": 20,
+      "physical_jpegs": 2000000,
+      "actual_photo_bytes": 390000000,
+      "all_four_components_match_current_and_original_source": true,
+      "all_actual_photo_factory_bytes_sha256_regular_file_reparse_and_single_link_checks": "passed",
+      "scope": "Independent read of every actual restored photo and all logical main records/rowids/schema and raw quarter hashes, with the documented status/path comparison exceptions."
+    },
+    "backup_peak_process_memory_bytes": 100712448,
+    "backup": {
+      "result": "passed",
+      "bytes": 4260803159,
+      "creation_verification_and_independent_checksum_seconds": 5282.369397,
+      "wrapper_seconds_including_source_oracle": 5553.7943146,
+      "peak_process_memory_bytes": 100712448,
+      "production_source_photo_and_backup_verification": "passed",
+      "verified_photos": 2000000,
+      "passages": 2000000,
+      "raw_quarter_files": 20,
+      "all_five_new_pilot_proofs_bound": true,
+      "source_all_four_original_components_matched": true,
+      "retained_successful_full_copies": 1,
+      "copies_deleted": 0,
+      "scope": "Real completed format-2 backup with registered exact offline ZIP, approved Python installer and TLS assets. Subsequent native restore and independent recovered-data/functionality checks passed separately."
+    },
+    "native_restore": {
+      "result": "passed",
+      "seconds": 2648.4317659,
+      "method": "Shipped Restore-PlateLog.ps1 with approved existing isolated Python runtime",
+      "count": 2000000,
+      "restored_application_members": 137,
+      "source_and_restored_application_identities_match": true,
+      "installer_executed": false,
+      "tasks_or_listeners_started": false,
+      "recovery_hold": true,
+      "fresh_target_on_existing_windows11_host": true,
+      "independent_full_audit_required_by_native_step": true,
+      "followup_independent_full_audit": "passed"
+    },
+    "observed_zip_metadata": {
+      "result": "observed",
+      "backup_format": 2,
+      "outer_members": 520,
+      "photo_packs": 489,
+      "photos_in_packs": 2000000,
+      "maximum_photos_in_an_observed_pack": 4096,
+      "maximum_observed_pack_bytes": 897042,
+      "manifest_bytes": 101788,
+      "main_sqlite_bytes": 2414096384,
+      "sqlite_zip64_extract_version": 45,
+      "sqlite_local_zip64_extract_version": 45,
+      "zip64_size_placeholders_observed": true,
+      "scope": "Bounded central-directory, manifest and SQLite entry-header observation only, showing forced ZIP64 local headers and 64-bit member lengths. The 4,260,803,159 byte whole archive is below 4 GiB; this is not a >4 GiB whole-ZIP transfer test or fresh whole-ZIP verification.",
+      "artifact_below_4gib": true,
+      "whole_zip_larger_than_4gib_tested": false
+    },
+    "physical_audit_seconds": 5218.422638,
+    "physical_audit_peak_process_memory_bytes": 46628864,
+    "maximum_of_recorded_python_helper_peak_bytes": 100712448,
+    "memory_scope": "Observed peaks for source-oracle, backup and physical-audit Python helpers only; no aggregate server-memory, native-restorer or functional-helper peak was measured.",
+    "recovered_functional_checks": {
+      "result": "passed",
+      "actual_restored_application_imported": true,
+      "wrapper_seconds_including_strict_before_after_checks": 416.1378173,
+      "oldest_archive_quarter": "2021-Q4",
+      "five_year_total_registration_matches": 40,
+      "bounded_exact_query_rows_returned": 10,
+      "history_first_page_rows": 25,
+      "history_page_limit": 25,
+      "history_oldest_page": 2,
+      "export_selection_limit": 10,
+      "exports": [
+        {
+          "photos": false,
+          "rows": 10,
+          "embedded_photos": 0,
+          "bytes": 3365
+        },
+        {
+          "photos": true,
+          "rows": 10,
+          "embedded_photos": 10,
+          "bytes": 7763
+        }
+      ],
+      "selected_original_photo_count": 10,
+      "selected_original_photo_bytes_each": 195,
+      "capture_and_server_received_timestamps": "passed",
+      "direction_and_view": "passed",
+      "strict_all_31_tables_rows_rowids_and_schema_unchanged": true,
+      "comparison_excludes": [
+        "settings.backup_status"
+      ],
+      "path_normalisation_in_functional_comparison": false,
+      "timings_seconds": {
+        "store_open": 0.178475,
+        "oldest_archived_detail": 0.410365,
+        "five_year_exact_plate_rows": 62.358912,
+        "five_year_plate_page": 17.528089,
+        "vehicle_history_first_page": 0.65416,
+        "vehicle_history_oldest_page": 0.64901,
+        "ten_oldest_export_selection": 0.398944,
+        "excel_without_photos": 0.008962,
+        "excel_with_photos": 0.012988
+      },
+      "listeners_started": 0,
+      "tasks_started": 0,
+      "real_device_or_email_actions": 0,
+      "live_vm_actions": false,
+      "scope": "Single sequential Store/API checks, not HTTP/TLS or concurrent staff-browser performance."
+    }
+  },
+  "software_scope": {
+    "new_backup_format": 2,
+    "legacy_format_1_reader_retained": true,
+    "photo_inventory": "Ordered inventory in the frozen SQLite recovery database; no JSON object per photo",
+    "photo_storage": "Bounded framed photo packs, with per-photo identity, length and SHA-256 verification",
+    "maximum_photos_per_pack": 4096,
+    "maximum_pack_bytes": 268435456,
+    "maximum_individual_photo_bytes": 3145728,
+    "retention": "Protected verification receipts avoid revalidating every unchanged retained ZIP each night; retiring copies still require their whole-file checksum",
+    "restore_validation": "Whole trusted backup checksum and complete member/photo validation remain required",
+    "source_photo_read_workers": 8,
+    "maximum_pending_source_photo_reads": 16,
+    "source_read_memory_scope": "Each source result is bounded by the existing 3 MiB photo limit; no unbounded executor map or all-photo Python list.",
+    "ordered_writer": "SQLite photo cursor, ordered pack frames, ZIP writes and progress updates stay on the owning thread.",
+    "photo_checks": "Source before/opened/after identity, declared length and SHA-256 checks retained; the reader format and checks remain compatible."
+  },
+  "limitations": [
+    "Five-year exact registration retrieval returned only its bounded ten rows in 62.358912 seconds; the paged query took 17.528089 seconds for a ten-row page with forty total matches. Target-site full-history latency and ten-desk acceptance remain required.",
+    "The tiny JPEG fixture tests photo counts, streaming and recovery integrity. It is not a two-terabyte photo-volume or backup-network throughput test.",
+    "At one 1 MB image per pass, two million images are approximately 2 TB before databases, staging and backups. The full-backup window still needs acceptance with representative image sizes and production storage.",
+    "Fresh-target restore on an existing Windows 11 host is not a fresh Windows Server VM or new OS installation.",
+    "Synthetic SQL construction does not qualify real-camera ingestion, NTP accuracy, HTTP/TLS concurrency, physical relays or SMTP delivery.",
+    "Sequential Store/API search timings are not ten-user or archive-inclusive capacity benchmarks.",
+    "Archive-inclusive request contention and the separate server sizing assumptions still require target-site acceptance.",
+    "The 6 TB data and 24 TB separate-backup allocations assume one 1 MB retained JPEG per pass and seven retained full copies. Multiple retained photos/pass increase these estimates. Only two million physical JPEGs are in this count test, even though the packed format can represent more files within its pack/member bounds.",
+    "The recovery ZIP is 4,260,803,159 bytes, below 4 GiB. Observed ZIP64 entry headers and 64-bit member lengths do not establish a >4 GiB whole-ZIP transfer result."
+  ],
+  "harness_corrections": [
+    {
+      "case": "Initial seed row factory",
+      "outcome": "The first attempt stopped before completing its first database batch because a new schema-defaulted field was missing. R2 derives default/nullable values from the actual schema and rejects unsupported required fields. Failed evidence is retained."
+    },
+    {
+      "case": "Runner lifecycle and exit reporting",
+      "outcome": "A detached attempt ended without starting the seed. A later wrapper did not reliably return the child exit code. The R3 foreground controller keeps its management channel open and checks the actual native-process exit status. Earlier evidence is retained."
+    },
+    {
+      "case": "Direct Python recovery entry point",
+      "outcome": "The direct API attempt lacked the package/runtime bootstrap expected from the native restore procedure. It failed and was retained. Accepted recovery uses the unchanged shipped Restore-PlateLog.ps1, followed by independent dataset comparisons."
+    }
+  ],
+  "candidate_application_changed_for_harness_corrections": false,
+  "verification_method": {
+    "logical_main_database": "Compare all 31 user tables, rows, rowids and schema with only the three documented status/path exceptions. Whole database bytes are not claimed identical.",
+    "raw_quarter_files": "Every raw quarter SHA-256 remains identical.",
+    "photos": "Production backup verifies every source photo; after shipped restore, the independent verifier checks every actual restored photo against the original deterministic bytes, lengths and database SHA-256, with complete filename counts. Source index preaudit does not open source photo content.",
+    "functional_before_after": "Strict logical rowid/table/schema comparison within the restored database before/after Store startup, searches and exports. Excludes settings.backup_status only; no archive-path normalisation."
+  },
+  "historical_format2_pilot": {
+    "source_commit": "2598bcf8d7748da8caa93646cad6eaec6fa83c9c",
+    "offline_zip_sha256": "f850825e861c96b875a7ece9753adb321938d57dea271529c1078eef41a611cd",
+    "native_package_suite": {
+      "result": "passed",
+      "tests": 849,
+      "failures": 0,
+      "errors": 0,
+      "skips": 0,
+      "seconds": 506.752,
+      "scope": "Exact packaged functional suite on an existing native Windows host. This is not the two-million-photo acceptance result."
+    },
+    "pilot_100000": {
+      "passages": 100000,
+      "photos": 100000,
+      "backup": {
+        "result": "passed",
+        "bytes": 264249673,
+        "creation_and_verification_seconds": 113.133,
+        "scope": "Real format-2 backup with real registered offline package, approved Python installer and TLS assets"
+      },
+      "native_restore": {
+        "result": "passed",
+        "seconds": 134.5828,
+        "method": "Shipped Restore-PlateLog.ps1 using the approved isolated Python runtime",
+        "installer_executed": false,
+        "startup_task_registered": false,
+        "recovery_hold": true
+      },
+      "independent_source_and_native_restore_comparison": {
+        "result": "passed",
+        "matched_components": [
+          "combined_counts",
+          "all_main_tables_rows_rowids_and_schema",
+          "every_physical_photo_factory_bytes_and_sha256",
+          "all_raw_quarter_file_sha256"
+        ],
+        "main_tables": 31,
+        "physical_jpegs": 100000,
+        "quarter_files": 20,
+        "normalisations": [
+          "Exclude only settings.backup_status, captured while the backup job was active.",
+          "Normalise archive_files.path by quarter for required relocation.",
+          "Normalise settings.archive_schedule.folder when configured for required relocation."
+        ],
+        "sequential_source_audit_seconds": 572.841,
+        "sequential_native_restore_audit_seconds": 948.456,
+        "main_database_whole_file_byte_identity_claimed": false
+      },
+      "parallel_verifier_equivalence_to_sequential_source_audit": {
+        "result": "passed",
+        "photo_workers": 8,
+        "rows_per_chunk": 1024,
+        "maximum_pending_chunks": 8,
+        "source_all_four_components": "matched",
+        "native_restore_all_four_components": "matched",
+        "source_audit_seconds": 466.180785,
+        "native_restore_audit_seconds": 390.592582,
+        "source_component_seconds": {
+          "counts": 0.486385,
+          "database": 16.972572,
+          "photos": 447.599386,
+          "quarters": 1.122353
+        },
+        "native_restore_component_seconds": {
+          "counts": 0.437524,
+          "database": 16.809625,
+          "photos": 369.206292,
+          "quarters": 4.139042
+        },
+        "timing_scope": "Separate sequential observations with uncontrolled cache/host-load differences, not a controlled speed comparison or two-million-photo runtime estimate."
+      },
+      "archived_search_and_excel_checks": {
+        "result": "passed",
+        "oldest_archived_detail": "passed",
+        "five_year_exact_registration_search": "passed",
+        "exact_vehicle_history_matches": 2,
+        "history_page_limit": 25,
+        "exports": [
+          {
+            "photos": false,
+            "rows": 10,
+            "embedded_photos": 0,
+            "bytes": 3387
+          },
+          {
+            "photos": true,
+            "rows": 10,
+            "embedded_photos": 10,
+            "bytes": 7785
+          }
+        ],
+        "selected_original_photo_count": 10,
+        "selected_original_photo_bytes_each": 195,
+        "capture_and_server_received_timestamps": "passed",
+        "direction_and_view": "passed",
+        "main_tables_unchanged_during_reads_and_exports": true,
+        "functional_read_comparison_excludes": [
+          "settings.backup_status"
+        ],
+        "functional_read_path_normalisation": false,
+        "timings_seconds": {
+          "store_open": 0.021094,
+          "oldest_archived_detail": 0.043222,
+          "five_year_exact_plate_rows": 4.070888,
+          "five_year_plate_page": 1.43995,
+          "vehicle_history_first_page": 0.02218,
+          "vehicle_history_oldest_page": 0.019609,
+          "ten_oldest_export_selection": 0.050449,
+          "excel_without_photos": 0.018679,
+          "excel_with_photos": 0.016686
+        },
+        "timing_scope": "Single sequential Store/API checks, not HTTP/TLS or ten-user performance."
+      },
+      "backup_restore_integrity_result": "passed",
+      "packets": 100000,
+      "hot_passages": 4928,
+      "archived_passages": 95072,
+      "quarters": 20,
+      "main_tables": 31,
+      "physical_photo_bytes": 19500000
+    }
+  },
+  "source_fixture_reuse": {
+    "result": "passed: pilot and full source qualified against original accepted oracles; full restored data and functionality accepted",
+    "generation_source_commit": "2598bcf8d7748da8caa93646cad6eaec6fa83c9c",
+    "generation_zip_sha256": "f850825e861c96b875a7ece9753adb321938d57dea271529c1078eef41a611cd",
+    "runtime_change": "Only platelog/backup_photos.py differs; the new package adds bounded source-read prefetch and explicit SQLite cursor cleanup.",
+    "schema_change": false,
+    "fixture_records_or_photos_regenerated": false,
+    "reuse_gate": "Original accepted seed/runtime/factory provenance plus all source logical tables/rowids/schema, counts, indexed photo hashes and raw quarter hashes must match the original accepted oracle."
+  },
+  "product_performance_change": {
+    "reason": "The first full-count run exposed slow serial per-file source reads.",
+    "change": "Bounded eight-worker source prefetch with at most 16 pending reads and explicit cursor cleanup.",
+    "format_changed_by_prefetch": false,
+    "integrity_checks_removed": false,
+    "end_to_end_count_acceptance": "passed for two million independent 195 byte JPEG files; representative photo-volume and historic-search performance remain site acceptance items"
+  },
+  "acceptance_scope": "Synthetic two-million-pass/photo backup, shipped native restore and independent recovery integrity/functionality; production performance acceptance remains outstanding.",
+  "production_performance_accepted": false,
+  "material_performance_finding": {
+    "result": "site_acceptance_required",
+    "dataset_passages": 2000000,
+    "search_range": "Five UTC years including quarterly archives",
+    "total_exact_registration_matches": 40,
+    "bounded_exact_registration_rows_returned": 10,
+    "bounded_exact_registration_seconds": 62.358912,
+    "registration_page_size": 10,
+    "paged_registration_seconds": 17.528089,
+    "vehicle_history_first_page_rows": 25,
+    "vehicle_history_first_page_seconds": 0.65416,
+    "vehicle_history_oldest_page_number": 2,
+    "vehicle_history_oldest_page_seconds": 0.64901,
+    "scope": "Sequential Store/API queries on the test host, not HTTP/TLS or concurrent users. Correct results do not establish acceptable full-history latency; agree and test this on the target server before ten-desk acceptance."
+  }
+}

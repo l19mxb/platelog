@@ -1,8 +1,8 @@
 # PlateLog IT deployment commands
 
-Tested on **Windows Server 2025** with **CPython 3.15.3 x64** and **SQLite 3.53.4**.
+**Target:** Windows Server 2025 x64 with CPython **3.15.3**, SQLite **3.53.4** and OpenSSL **3.5.10**. Package `bf51fec` passed **859 tests on Windows 11 x64**; see the [current validation and exact ZIP checksum](docs/validation/windows-native-backup-scale-2026-12-17.json).
 
-**Release evidence:** use the exact package SHA-256, runtime versions and [production readiness record](docs/PRODUCTION-READINESS.md). Earlier validation results retain their original versions and scopes.
+**Release evidence:** the [earlier Server 2025 record](docs/validation/windows-server-production-team-registration-2026-12-17.json) applies to `6fcce17`. Use the matching [readiness record](docs/PRODUCTION-READINESS.md) for site acceptance.
 
 **Deployment:** [Deployment overview](docs/DEPLOYMENT.md) · [System architecture](docs/ARCHITECTURE.md). **Five-year planning allocation:** 8 vCPUs, 32 GB RAM, 120 GB OS, 6 TB usable expandable local SSD data and 24 TB usable separate backup storage. Assumes two million passes, one 1 MB JPEG each and seven retained full backups. **Multi-terabyte recovery and full-history load acceptance are required before approving this target.** [Server specification and limits](docs/SERVER-SIZING.md) · [Measured performance](docs/PERFORMANCE.md).
 

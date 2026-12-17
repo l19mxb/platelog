@@ -2,6 +2,10 @@
 
 Use **Admin → Backups** for a recoverable PlateLog installation. Quarterly archives preserve old passages; CSV/Excel reports and diagnostic ZIPs are not recovery backups.
 
+## Recorded recovery checks
+
+The [dated native validation](validation/windows-native-backup-scale-2026-12-17.json) identifies the exact package and comparison method. Recovery checks passed with two million passes and photos, including shipped native restore and independent record/photo/archive comparisons. Its 195 byte JPEGs and existing Windows 11 hosts do not establish a new Windows Server installation or representative multi-terabyte backup timing.
+
 ## Configure the schedule
 
 1. Register the matching offline installation ZIP and approved Python installer during setup. Keep both files at durable, protected paths readable by the runtime account. Existing installations need the [recovery registration command](../IT-COMMANDS.md#schedule-full-recovery-backups). Re-register and restart after changing the release, certificate or launch options.
