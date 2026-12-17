@@ -47,7 +47,7 @@ The 15 December dependency review matched all **16** pinned wheel hashes to vers
 
 Official runtime references: [Python 3.15.3](https://www.python.org/downloads/release/python-3153/), [Windows x64 runtime SBOM](https://www.python.org/ftp/python/3.15.3/python-3.15.3-amd64.exe.spdx.json), [OpenSSL 3.5 maintenance notes](https://openssl-library.org/news/openssl-3.5-notes/).
 
-**Live performance assessment, 18 December 2026:** the [ten-session HTTPS benchmark](PERFORMANCE.md#main-live-http-load-18-december-2026) passed functional, intake, replay, export and integrity checks over the 90-day live partition within two million retained records. The five-second assessment target was not met for clock/last-read status polling and full-plate search with ten searchers. Status polling is an open performance issue; these Windows 11 loopback results do not establish target-server or full-history capacity.
+**Live performance baseline, 18 December 2026, before the status-query update:** the [ten-session HTTPS benchmark](PERFORMANCE.md#main-live-http-load-18-december-2026) passed functional, intake, replay, export and integrity checks over the 90-day live partition within two million retained records. The five-second assessment target was not met for clock/last-read status polling and full-plate search with ten searchers. The current query bounds the latest-read lookup to two indexed candidates without a migration. Use the matching release validation for its measured results; Windows 11 loopback results do not establish target-server or full-history capacity.
 
 ## Site acceptance before operational use
 

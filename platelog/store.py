@@ -454,10 +454,16 @@ class Store:
     def last_received_ms(self) -> int | None:
         with closing(self.connect()) as db:
             # Preserve the last stored read when the final hot passage moves.
-            # Catalogue access does not open historical quarter files.
+            # Bound each indexed source before combining them: sorting the full
+            # union scans every retained packet on each staff clock poll.
+            # One statement keeps both candidates in the same read snapshot.
             row = db.execute("""SELECT received_ms FROM (
-                                SELECT rowid AS arrival,received_ms FROM packets
-                                UNION ALL SELECT source_rowid,received_ms FROM archive_packets)
+                                SELECT * FROM (
+                                    SELECT rowid AS arrival,received_ms FROM packets
+                                    ORDER BY rowid DESC LIMIT 1)
+                                UNION ALL SELECT * FROM (
+                                    SELECT source_rowid AS arrival,received_ms FROM archive_packets
+                                    ORDER BY source_rowid DESC LIMIT 1))
                                 ORDER BY arrival DESC LIMIT 1""").fetchone()
             return row[0] if row else None
 

@@ -142,6 +142,71 @@ class ArchiveSearchTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT count(*) FROM packets').fetchone()[0], 0)
             self.assertEqual(db.execute('SELECT count(*) FROM alarm_runs').fetchone()[0], 0)
 
+    def test_last_received_is_empty_without_any_packet(self):
+        self.assertIsNone(self.store.last_received_ms())
+
+    def test_last_received_uses_hot_arrival_not_capture_or_largest_receipt(self):
+        self.capture(age=1, received=NOW + 1000)
+        self.capture(age=2, received=NOW - 1000)
+        self.assertEqual(self.store.last_received_ms(), NOW - 1000)
+
+    def test_last_received_uses_archived_arrival_when_no_hot_packets_remain(self):
+        self.capture(age=100, received=NOW + 1000)
+        self.capture(age=150, received=NOW - 1000)
+        self.move()
+        with closing(self.store.connect()) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM packets').fetchone()[0], 0)
+        self.assertEqual(self.store.last_received_ms(), NOW - 1000)
+
+    def test_last_received_selects_latest_arrival_between_hot_and_archive(self):
+        self.capture(age=150, received=NOW + 1000)
+        self.capture(age=1, received=NOW)
+        self.capture(age=100, received=NOW - 1000)
+        self.move()
+        self.assertEqual(self.store.last_received_ms(), NOW - 1000)
+        self.capture(age=2, received=NOW - 2000)
+        self.assertEqual(self.store.last_received_ms(), NOW - 2000)
+
+    def test_last_received_lookup_has_bounded_work_on_retained_packet_catalogue(self):
+        cold = self.capture(age=100)
+        self.move()
+        hot = self.capture(age=1)
+        with closing(self.store.connect()) as db, db:
+            db.executemany('''INSERT INTO archive_packets
+                (id,passage_id,camera,fingerprint,capture_ms,received_ms,counter,
+                 plate,plate_key,direction,state,metadata,source_rowid,quarter)
+                VALUES(?,?,'entry',?,0,?,0,'SCALE','scale','in','new','{}',?,'2029-Q4')''',
+                ((f'cold-{n}', cold['passage_id'], f'cold-{n}', NOW + n, n)
+                 for n in range(3, 10003)))
+            db.executemany('''INSERT INTO packets
+                (rowid,id,passage_id,camera,fingerprint,capture_ms,received_ms,counter,
+                 plate,plate_key,direction,state,metadata)
+                VALUES(?,?,?,'entry',?,0,?,0,'SCALE','scale','in','new','{}')''',
+                ((n, f'hot-{n}', hot['passage_id'], f'hot-{n}', NOW - n)
+                 for n in range(10003, 11003)))
+        queries = []
+        progress = []
+        connect = self.store.connect
+
+        def bounded():
+            db = connect()
+            db.set_trace_callback(queries.append)
+
+            def budget():
+                progress.append(1)
+                return len(progress) >= 10
+
+            # A full catalogue scan exceeds this instruction budget. Indexed
+            # top-one reads and ordering their two candidates do bounded work.
+            db.set_progress_handler(budget, 100)
+            return db
+
+        with patch.object(self.store, 'connect', side_effect=bounded):
+            self.assertEqual(self.store.last_received_ms(), NOW - 11002)
+        selects = [query for query in queries if query.lstrip().startswith('SELECT')]
+        self.assertEqual(len(selects), 1)
+        self.assertLess(len(progress), 10)
+
     def test_arrival_anchor_and_first_receipt_survive_all_hot_rows_moving(self):
         selected = self.capture(age=150)
         self.capture(age=100)

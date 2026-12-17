@@ -35,7 +35,9 @@ Use **IT-managed certificates** where available. The generated fallback defaults
 
 ## Live and Historic Search
 
-[Main Live HTTP load results](docs/PERFORMANCE.md#main-live-http-load-18-december-2026): ten authenticated sessions passed functional checks, but clock/last-read polling and ten-searcher full-plate p95 exceeded the five-second assessment target. Target-server acceptance remains required.
+[Baseline Live HTTP load results](docs/PERFORMANCE.md#main-live-http-load-18-december-2026): before the status-query update, ten authenticated sessions passed functional checks, but clock/last-read polling and ten-searcher full-plate p95 exceeded the five-second assessment target.
+
+The current clock/last-read lookup compares the newest indexed hot and archived packet candidates in one database snapshot. No migration is required. Use the matching release validation supplied with the offline ZIP for its measured results; target-server acceptance remains required.
 
 **Live** refreshes page one every five seconds. **Monitor cameras** selects the cameras for that browser's rows, counters, graph and sounds; all sources continue recording. **All cameras** includes newly configured sources. **Clear filters** also clears the monitoring selection. [Camera monitoring](docs/CAMERA-MONITORING.md).
 

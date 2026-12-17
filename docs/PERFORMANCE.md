@@ -35,7 +35,7 @@ Tiny photos total 390 MB at two million files. They do not qualify representativ
 
 ## Main Live HTTP load, 18 December 2026
 
-**Functional checks passed; the five-second assessment target was not met.** Ten authenticated HTTP sessions exercised the unchanged `bf51fec` / `4607dacd` release on a Windows 11 HP laptop. Live queried a frozen 90-day partition of **98,576 live passes**, with **two million retained records and 20 quarter databases** present. These are HTTP-session measurements, not ten physical desks or a production SLA. [Full request metrics and method](benchmarks/2026-12-18-live-90-day-http.json).
+**Baseline before the status-query update: functional checks passed; the five-second assessment target was not met.** Ten authenticated HTTP sessions exercised the unchanged `bf51fec` / `4607dacd` release on a Windows 11 HP laptop. Live queried a frozen 90-day partition of **98,576 live passes**, with **two million retained records and 20 quarter databases** present. These are HTTP-session measurements, not ten physical desks or a production SLA. [Full request metrics and method](benchmarks/2026-12-18-live-90-day-http.json).
 
 | Workload and row request | n | p50 (s) | p95 (s) | max (s) | Busy ticks skipped |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -72,7 +72,11 @@ A simulated camera added **278 passes, 556 New/Update packets and 278 photos**, 
 
 **Method and limits:** the shared HP ProBook 450 G6 had an Intel Core i5-8265U (4 cores/8 logical processors), about 24 GB RAM and a Samsung 850 EVO SSD. This was loopback HTTPS with a fresh TLS connection per request, not LAN/browser connection pooling, rendering or autoplay. The live partition was frozen at **17 December 2026 00:00 UTC**, not moving now-minus-90-days. The physical clone contained all 98,576 hot photos plus 86 archived sample photos; all retained metadata remained present. The process ran BelowNormal with lifespan/scheduled workers disabled. Background jobs, real alert destinations, physical sound, full-history contention and target Windows Server acceptance remain unmeasured. Full-history results in the preceding section remain applicable to their separate Store/API test.
 
-The original source database, all 20 original quarter files and all 137 application files were preserved; owned listeners/processes stopped normally. No running VM or Tester was changed. This task measured the existing release and made no product optimisation. Source inspection identifies the latest-read query over hot and archived packet metadata as a profiling candidate; the root cause and a remedy are not established by these timings.
+The original source database, all 20 original quarter files and all 137 application files were preserved; owned listeners/processes stopped normally. No running VM or Tester was changed. This baseline measured the existing release and made no product optimisation. At that point, the latest-read query over hot and archived packet metadata was a profiling candidate; these baseline timings did not establish its execution plan or a remedy.
+
+### Status-query update
+
+Subsequent profiling on SQLite 3.53.4 confirmed that the original compound query scans both retained packet tables before sorting for the latest arrival. The updated query selects one newest record from each source using the existing hot rowid and archived arrival index, then compares those two candidates in one read snapshot. It preserves arrival order rather than choosing the largest receipt timestamp, and needs no schema change or cache. The matching release validation supplied with the offline ZIP records its functional and load-test results; the table above remains the original baseline.
 
 ## Scope of the existing measurements
 
