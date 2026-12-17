@@ -1,6 +1,6 @@
 # PlateLog production readiness review
 
-**15 December 2026 release review; configuration addendum 16 December 2026** · Supported deployment: offline Windows Server, direct trusted HTTPS and authenticated camera intake.
+**15 December 2026 release review; functional addenda 16 and 17 December 2026** · Supported deployment: offline Windows Server, direct trusted HTTPS and authenticated camera intake.
 
 This review covers application code, startup defaults, deployment/recovery scripts and package contents. It is an engineering review, not an independent SOC 2 attestation. The same release is intended for acceptance and production; site configuration and commissioning determine its operational use.
 
@@ -11,6 +11,7 @@ This review covers application code, startup defaults, deployment/recovery scrip
 | Runtime libraries | Approved **CPython 3.15.3 x64**, with **SQLite 3.53.4** and **OpenSSL 3.5.10**. Official installer hash/signature and portable runtime provenance checked; approved runtime verified before startup. |
 | Administrator access | Setup requires a unique **14+ character** password. No default or one-time Admin password in the supported deployment. Existing approved recovery media retain compatibility. |
 | Operator access | Fresh deployments require staff sign-in. Admin can explicitly make it optional, including when named User accounts exist; the saved choice survives restart without changing accounts or passwords. Admin authority remains separate and authenticated. |
+| Team authorisation | Admin-managed Team assignments grant Site Registered even for imported No or missing records, independently of CSV replacement. Imported cardholders and previous status-at-read history remain. Blacklist priority suppresses ordinary site-status rule actions. |
 | REGSTAT kiosks | Separate opt-in screen and access policy for each configured camera. Disabled by default; sign-in is optional by default when enabled. Public screens expose latest registration, Name and PSF; protected screens require a valid user/Admin session independently of main Plate log policy. |
 | Activity views | Paginated latest 100 matches, relative-time search and bounded CSV export. Routine delivery nonmatches are hidden without changing stored decisions or rule execution. These local records do not establish individual Windows identity or immutable audit custody. |
 | Commissioning | Admin-only Tester gate defaults **Off**. Disabling rejects new/replayed writes, holds pending Tester actions and preserves the pairing. Explicitly authorised actions already dispatched cannot be undone. |
@@ -27,6 +28,8 @@ This review covers application code, startup defaults, deployment/recovery scrip
 Request limits bound application work; they do not replace source firewall restrictions or protect against every pre-HTTP/TLS network attack. A successful database health probe does not prove camera freshness, disk capacity, job success or alert delivery.
 
 ## Release validation
+
+The [17 December Team registration validation](validation/windows-server-production-team-registration-2026-12-17.json) records the current tested software: commit **6fcce172cc418787de4cf44202a8a8465099ea06**, exact ZIP SHA-256 `248b7d08d3d3fd6cf37191b2ce8bb73dbcc4e7641fdf9112582e50d213c05909`, **798 tests / 0 failures / 0 errors / 0 skips**. Its existing-server update preserved all 31 existing tables at the held boundary and passed normal startup, trusted UI, fresh Team-registered reads and HTTPS postflight. Team authorisation and report overrides are functional changes; this addendum is not a new SOC 2 assessment, advisory-feed review, physical-device acceptance or full-current-data restore. The documentation-only follow-up does not rebuild or retest the unchanged software ZIP; the published documentation commit can differ from the tested software commit. Target-site acceptance remains required.
 
 The 16 December configuration addendum documents optional main-page access, camera-specific REGSTAT screens and activity/discovery controls. It is not a new SOC 2 assessment, dependency-advisory review or physical-device acceptance. The dated native results below apply to their named package; use a validation receipt matching the exact package containing the newer interfaces.
 

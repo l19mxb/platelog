@@ -62,7 +62,7 @@ Open **Admin → Registered vehicles**:
 - **Import list:** upload CSV/XLSX or paste CSV with headers, preview changes, then confirm.
 - **Scheduled refresh:** replace the directory daily from a CSV file.
 
-Headers: `Cardholder Name,PSF #,Vehicle,Cardholder Authorised`. **Yes** means **Site Registered**, **No** means **Offboarded User**, and an absent plate means **Site Unregistered**. Name and PSF come from this directory. Keep PSF as text. Commas separate multiple plates; spaces within plates are removed.
+Headers: `Cardholder Name,PSF #,Vehicle,Cardholder Authorised`. For vehicles without a Team assignment, **Yes** means **Site Registered**, **No** means **Offboarded User**, and an absent plate means **Site Unregistered**. Name and PSF come from this directory. Keep PSF as text. Commas separate multiple plates; spaces within plates are removed.
 
 **Replace entire list** is the default. A successful Replace removes absent vehicles, including manual additions; a failed refresh preserves the current directory. In **Add** mode, cardholder imports update a matching plate's entire linked-person list: include every person who should remain linked.
 
@@ -70,11 +70,11 @@ Headers: `Cardholder Name,PSF #,Vehicle,Cardholder Authorised`. **Yes** means **
 
 ## Team vehicles
 
-Open **Admin → Team vehicles**. Add a **Team Name** and registrations, separated by commas or new lines. Edit the team to rename it or change its registrations. A registration can belong to only one team; remove it from its previous team before assigning it elsewhere. Removing a team keeps all imported owners, authorisation and passage history.
+Open **Admin → Team vehicles**. Add a **Team Name** and registrations, separated by commas or new lines. Edit the team to rename it or change its registrations. A registration can belong to only one team; remove it from its previous team before assigning it elsewhere. Removing a team keeps all imported cardholders, source authorisation values and passage history.
 
-Teams are managed manually. CSV imports, including **Replace entire list**, do not change team assignments. PlateLog Live, Historic Search, REGSTAT, Excel exports and scheduled CSV reports show **Team vehicle: Operations** instead of individual names or Shared vehicle, with a blank PSF. Vehicle details retain the imported owners and PSFs.
+Teams are managed manually. CSV imports, including **Replace entire list**, do not change team assignments. PlateLog Live, Historic Search, REGSTAT, Excel exports and scheduled CSV reports show **Team vehicle: Operations** instead of individual names or Shared vehicle, with a blank PSF. Vehicle details retain the imported cardholders and PSFs.
 
-**Team vehicles are Site Registered, even when the CSV says Authorised = No.** Blacklisting still takes priority for sounds, kiosk status and alarm rules. A blacklisted vehicle matches only a Blacklisted rule trigger, not a Site Registered success action. Removing an assignment returns current status to the imported authorisation records. Existing status-at-read history is preserved; new reads use the current policy. The plate does not identify which team member is driving. Team assignments are included in full backups.
+**Team vehicles are Site Registered, even when the CSV says Authorised = No or has no record for that registration.** Blacklisting still takes priority for sounds, kiosk status and alarm rules. A blacklisted vehicle matches only a Blacklisted rule trigger, not an ordinary site-status action. Removing an assignment returns current status to the imported authorisation records, or Site Unregistered when no record exists. Existing status-at-read history is preserved; new reads use the current policy. The plate does not identify which team member is driving. Team assignments are included in full backups.
 
 ## Blacklisted vehicles
 
@@ -121,7 +121,9 @@ Tester events enter normal logs, reports and retention. Alert rules exclude them
 
 Download **Admin → Diagnostics** for 24 hours, 2 days, 3 days or all retained diagnostic history. It excludes raw payloads, plates, photos, credentials and file paths. Nothing uploads automatically. If the app cannot start, use the [offline diagnostics command](IT-COMMANDS.md#download-diagnostics).
 
-The **16 December REGSTAT release** passed **703 tests / 0 failures / 0 errors / 0 skips** on offline Windows Server 2025 with **CPython 3.15.3 x64, SQLite 3.53.4 and OpenSSL 3.5.10**. The unchanged native-tested package—commit **90b12f4dc6a1832fae7cc2b7a28f376014276de5**, ZIP SHA-256 `f51a80858d9c189ebbadb16e98e2bcdbd82d6c6d5435497623526c7c9a9cbc23`—was deployed to the existing server. Data/configuration preservation, normal startup, the resumed mixed Tester stream, saved kiosk settings and trusted HTTPS postflight passed. [Validation record and limits](docs/validation/windows-server-regstat-dark-2026-12-16.json). REGSTAT fills wide and square displays, stays blank and black between reads, and uses PlateLog's configured tones. Browser sound permission may require an initial click. Target-site acceptance remains required.
+The **17 December Team registration release** passed **798 tests / 0 failures / 0 errors / 0 skips** on offline Windows Server 2025 with **CPython 3.15.3 x64, SQLite 3.53.4 and OpenSSL 3.5.10**. The exact tested software is commit **6fcce172cc418787de4cf44202a8a8465099ea06**, ZIP SHA-256 `248b7d08d3d3fd6cf37191b2ce8bb73dbcc4e7641fdf9112582e50d213c05909`. Its existing-server update passed preservation of all 31 existing tables at the held boundary, normal startup, trusted UI, fresh Team-registered reads and HTTPS postflight. [Validation record and limits](docs/validation/windows-server-production-team-registration-2026-12-17.json).
+
+This documentation-only follow-up does not rebuild or retest that ZIP. The published documentation commit can differ from the tested software commit. The [16 December REGSTAT validation](docs/validation/windows-server-regstat-dark-2026-12-16.json) retains its original 703-test package and scope. Target-site acceptance remains required.
 
 Use the [production readiness review](docs/PRODUCTION-READINESS.md), [hardening guide](docs/HARDENING.md) and [performance measurements](docs/PERFORMANCE.md) for the deployment record. Measurements and earlier validation retain their stated versions and scopes. Site acceptance covers the actual server, camera, network, identity, restore, startup and alert destinations. The readiness review is not an independent SOC 2 attestation.
 

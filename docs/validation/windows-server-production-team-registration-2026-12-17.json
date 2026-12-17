@@ -1,0 +1,128 @@
+{
+  "result": "Exact-package native Windows validation and existing-server deployment checks passed within the stated scopes",
+  "date_sydney": "2026-12-17",
+  "tested_software_commit": "6fcce172cc418787de4cf44202a8a8465099ea06",
+  "candidate_zip_name": "PlateLog-Windows-Offline.zip",
+  "candidate_zip_sha256": "248b7d08d3d3fd6cf37191b2ce8bb73dbcc4e7641fdf9112582e50d213c05909",
+  "candidate_zip_bytes": 18122310,
+  "manifest_entries": 229,
+  "application_members": 132,
+  "runtime": {
+    "python": "3.15.3",
+    "sqlite": "3.53.4",
+    "openssl": "3.5.10",
+    "architecture": "x64"
+  },
+  "changes": [
+    "Admin vehicle directory supports current-record search, new-vehicle preview, uploaded or pasted imports and scheduled replacement.",
+    "Manual Team assignments are independent of registration imports and grant Site Registered even when imported authorisation is No or no imported record exists.",
+    "Current displays, filters, new status-at-read snapshots and registration rule matching apply Team authorisation while preserving imported cardholders and previous recorded status history.",
+    "Main displays, Excel exports and scheduled CSV reports use the Team vehicle label with blank PSF; underlying cardholders remain available in vehicle details.",
+    "Enabled blacklist entries retain alert priority and suppress ordinary Registered, Offboarded and Unregistered rule actions.",
+    "A lazy forward authorisation-history boundary is established by actual ingest or directory mutation, without changing the database during startup or read-only requests."
+  ],
+  "native_windows_validation": {
+    "result": "Passed",
+    "environment": "Offline Windows Server 2025; isolated exact-package synthetic suite",
+    "tests": 798,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "wrapper_seconds": 402.413,
+    "unittest_seconds": 402.398,
+    "receipt_sha256": "dee05cd0ac065476de12cd8d1964084b0ba919b2e119e33e7553460ddf960283",
+    "unit_receipt_sha256": "68989c9df063ae2e5a3ac7430792ae2cbbfb5dd0acfb74f4400aa6b19f99e233",
+    "test_log_sha256": "c49010ce734010fc2da1d5844b15fe099d0603b9f45e97cba6d378286c60b9e4",
+    "deployment_extracted_separately_from_test_cache": true,
+    "deployment_manifest_verified": true
+  },
+  "existing_server_deployment": {
+    "result": "Passed within the stated preservation, activation, UI and postflight scopes",
+    "exact_native_tested_software_unchanged": true,
+    "preservation": {
+      "result": "Passed",
+      "original_tables": 31,
+      "schema_delta": 0,
+      "all_original_rows_rowids_schema_indexes_views_and_triggers_preserved_at_held_boundary": true,
+      "existing_team_assignments_preserved": true,
+      "configuration_runtime_photos_archives_and_pairing_preserved": true,
+      "scope": "Exact preservation at the held boundary. Normal ingest and lazy forward policy initialisation may write after normal activation; previous recorded status history remains preserved.",
+      "receipt_sha256": "3fbdac225c6f27479abc2eccc1fa4a2bb2beb66f220189ad69df42c79c4af79c"
+    },
+    "normal_activation": {
+      "result": "Passed",
+      "health_ready": true,
+      "mode": "production",
+      "recovery_hold": false,
+      "normal_startup_restored": true,
+      "trusted_https_verified": true,
+      "receipt_sha256": "127d2476edde060a59e99e91ef0410964006dd6df9dfac1a3d90d73b5743f3c3"
+    },
+    "sender_resume": {
+      "result": "Passed",
+      "one_unchanged_paired_sender": true,
+      "normal_pause_and_resume_without_force_kill": true,
+      "mixed_scenario_selection_and_random_jpg_configuration_preserved": true,
+      "configured_interval_seconds": 5,
+      "configuration_is_not_a_measured_cadence_guarantee": true,
+      "receipt_sha256": "0ef498c2f2c79b356fec862647410cdaaf75034cb88d21a2e4134f4a299b7f0b"
+    },
+    "fresh_event_observation": {
+      "result": "Passed",
+      "selection": "Exact first three complete new passages after one fresh marker; no reselection",
+      "passages": 3,
+      "packets": 6,
+      "photos": 3,
+      "observed_site_states": ["registered", "registered", "registered"],
+      "effective_team_policy_verified": true,
+      "expected_log_only_decisions_and_no_delivery_actions": true,
+      "no_distinct_state_or_measured_cadence_claim": true,
+      "receipt_sha256": "ee1a1ea2c3513fbbbb55193096bdfc1a3a8428947b04225281ededa45eeb035c",
+      "raw_receipt_sha256": "b9b45e9c296977f29b3794ef5da8577af3935b92acaf4a993f18197934569200"
+    },
+    "trusted_browser_qa": {
+      "result": "Passed",
+      "current_team_site_registered_label_and_blank_psf": true,
+      "previous_unregistered_status_history_retained": true,
+      "no_live_team_edits_imports_settings_submissions_or_extra_payloads": true,
+      "administrator_session_signed_out_and_temporary_tab_closed": true,
+      "console_errors": 0,
+      "private_screenshot_not_published": true,
+      "receipt_sha256": "7884ca41f09ec8e95ddc1f4ec650f3fdf945918a3eea22a305a64eb90522de81"
+    },
+    "final_postflight": {
+      "result": "Passed",
+      "source_launch_controls_runtime_and_normal_health_verified": true,
+      "existing_team_assignments_preserved": true,
+      "accounts_schedules_and_network_preserved": true,
+      "trusted_https_and_unchanged_sender_verified": true,
+      "receipt_sha256": "10f881e7d145f36673770b7c389c082db871e13ba84b6cd933193713edff8d0b"
+    }
+  },
+  "prior_native_attempt": {
+    "software_commit": "d748d874cf4f4785215c2906a999183ccd4fc861",
+    "zip_sha256": "36abf9d63b6b2eef68411c7732a65c7033fb5bc99b766cf837dc8e8a83f7faa7",
+    "result": "Held",
+    "tests": 798,
+    "failures": 3,
+    "errors": 0,
+    "skipped": 0,
+    "receipt_sha256": "c4150992ab1ef527fa85f85bfb434de84d8e078bfb5256fd8f3acceb5be743d3",
+    "classification": "Three obsolete assertions in two test modules after the requested Team authorisation and blacklist-priority changes. The accepted revision corrects only those tests; application code is unchanged from that candidate. The original failed evidence and package are retained and are not handover media.",
+    "operational_deployment_performed": false
+  },
+  "publication_and_acceptance": {
+    "documentation_only_followup": true,
+    "exact_tested_zip_not_rebuilt_modified_or_retested_for_this_followup": true,
+    "published_documentation_commit_may_differ_from_tested_software_commit": true,
+    "target_site_acceptance_required": true,
+    "excluded_claims": [
+      "New independent SOC 2 attestation or dependency-advisory review",
+      "New backup job, whole-backup validation or full-current-data restore",
+      "Physical relay operation or email delivery",
+      "Speaker recording",
+      "NTP accuracy",
+      "Continuous sender cadence, soak or capacity acceptance"
+    ]
+  }
+}
