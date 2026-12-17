@@ -2,7 +2,7 @@
 
 **Planning target:** approximately **2 million vehicle passes, five years of photos and 10 concurrent desks**. This is a capacity estimate, not a tested two-million-pass rating.
 
-**Current restriction:** the existing full-backup format cannot accommodate two million retained JPEGs. Backup scalability and concurrent archive access require engineering and acceptance testing before committing to this retention target. Adding storage or CPU does not resolve these limits.
+**Acceptance required:** the packed-photo backup format removes the earlier per-photo ZIP/JSON limits. That does not establish multi-terabyte backup duration or concurrent archive-search performance. Review the matching recovery validation record and complete the site checks below before approving this retention target.
 
 ## Proposed IT allocation
 
@@ -63,7 +63,9 @@ Measure actual saved JPEG sizes, photos and packets per pass during camera commi
 
 ## Acceptance before five-year retention
 
-The current backup implementation (`platelog/backups.py`) limits recovery ZIPs to **1,000,000 members** and manifests to **256 MiB**. The manifest can reach its limit before the member ceiling. It builds photo inventories in memory and fully revalidates every retained ZIP during cleanup. Multi-terabyte nightly full backups need a revised, validated strategy. Scheduled staging copies databases, archives and assets; photos stream directly into the destination ZIP. Verification also extracts the main database into TEMP.
+New recovery ZIPs use **format 2**: bounded photo packs and a streamed database index replace the per-JPEG ZIP members and in-memory JSON inventory. Packs hold at most **4,096 photos / 256 MiB**; the outer inventory remains bounded to **100,000 members / 16 MiB JSON**. The legacy format 1 reader keeps its original **1,000,000-member / 256 MiB** limits for existing backups. Neither limit is a photo-count ceiling for the new packed format.
+
+New backups still read every retained photo, verify the completed set and hash the complete ZIP. Cleanup no longer rereads every retained full copy nightly; it uses protected local receipts and hashes an older recognised copy before removal. Unknown older copies are preserved and require extra capacity. See [verification and retained copies](BACKUP-RESTORE.md#verification-and-retained-copies). Scheduled staging copies databases, archives and assets; photos stream directly into the destination ZIP. Verification also extracts the main database into TEMP. A count-scale test using small JPEGs does not qualify multi-terabyte transfer times or the nightly backup window.
 
 The archive implementation (`platelog/archives.py`) serialises archive-inclusive reads with a process-wide lock and a **one-second acquisition timeout**. Concurrent long historic searches can therefore fail rather than queue successfully. The main database keeps searchable metadata for all retained quarters, even after passages leave the live window.
 

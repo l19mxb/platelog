@@ -4,7 +4,7 @@ Tested on **Windows Server 2025** with **CPython 3.15.3 x64** and **SQLite 3.53.
 
 **Release evidence:** use the exact package SHA-256, runtime versions and [production readiness record](docs/PRODUCTION-READINESS.md). Earlier validation results retain their original versions and scopes.
 
-**Deployment:** [Deployment overview](docs/DEPLOYMENT.md) · [System architecture](docs/ARCHITECTURE.md). **Five-year planning allocation:** 8 vCPUs, 32 GB RAM, 120 GB OS, 6 TB usable expandable local SSD data and 24 TB usable separate backup storage. Assumes two million passes, one 1 MB JPEG each and seven retained full backups. **Backup scaling and full-history load acceptance are required before approving this target.** [Server specification and limits](docs/SERVER-SIZING.md) · [Measured performance](docs/PERFORMANCE.md).
+**Deployment:** [Deployment overview](docs/DEPLOYMENT.md) · [System architecture](docs/ARCHITECTURE.md). **Five-year planning allocation:** 8 vCPUs, 32 GB RAM, 120 GB OS, 6 TB usable expandable local SSD data and 24 TB usable separate backup storage. Assumes two million passes, one 1 MB JPEG each and seven retained full backups. **Multi-terabyte recovery and full-history load acceptance are required before approving this target.** [Server specification and limits](docs/SERVER-SIZING.md) · [Measured performance](docs/PERFORMANCE.md).
 
 **Before operational use:** complete the [hardening and site acceptance checks](docs/HARDENING.md). The supported runtime is Python **3.15.3**, SQLite **3.53.4** and OpenSSL **3.5.10**.
 

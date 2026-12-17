@@ -38,7 +38,7 @@ Archives have **no automatic expiry**. Agree their retention and disposal with I
 
 If photos are kept longer than the live-passage period, their retained references remain available to archived details and photo exports. The image files remain in the normal protected data folder. Include that folder in backups.
 
-Keeping five years of photos for two million passes requires a different storage allocation and backup scalability work. The 90-day live window does not cap total metadata: the main database also maintains the searchable archive catalogue. See the [five-year server specification and acceptance requirements](SERVER-SIZING.md).
+Keeping five years of photos for two million passes requires the larger storage allocation and recovery acceptance in the [five-year server specification](SERVER-SIZING.md). New backups stream bounded photo packs. The 90-day live window does not cap total metadata: the main database also maintains the searchable archive catalogue.
 
 **Admin → Data & retention → Photo storage** reports saved photo bytes in decimal GB: **1 GB = 1,000,000,000 bytes**. It does not represent the size of databases, archives, reports or full backups, or the disk's free space.
 

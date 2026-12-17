@@ -10,7 +10,7 @@ The current requirement is approximately **two million passes with five years of
 
 Two million passes over five years average about **1,100/day**. A 90-day live window would hold about **99,000 live passes**, with older passes in quarterly archives. The main database also retains searchable archive metadata, so its total size is not bounded by the live window. Several camera packets or images may belong to one pass.
 
-**Current software limits:** the backup format cannot contain two million retained JPEG files. Its member/manifest limits, in-memory processing and repeated verification of retained full backups need scaling work. Archive-inclusive reads also share a process-wide lock with a one-second acquisition timeout. Extra CPU or RAM does not remove that contention. Complete the [five-year acceptance checks](SERVER-SIZING.md#acceptance-before-five-year-retention) before relying on this target.
+**Recovery and search scope:** format 2 backups stream bounded photo packs rather than creating a ZIP/JSON entry for every photo. A test with millions of small JPEGs establishes count/integrity coverage, not multi-terabyte throughput. Archive-inclusive reads still share a process-wide lock with a one-second acquisition timeout. Extra CPU or RAM does not remove that contention. Complete the [five-year acceptance checks](SERVER-SIZING.md#acceptance-before-five-year-retention) before relying on this target.
 
 ## Scope of the existing measurements
 

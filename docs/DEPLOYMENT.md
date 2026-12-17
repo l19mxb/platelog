@@ -15,7 +15,7 @@ Use one reviewed release for acceptance testing and production. Installation is 
 
 The offline ZIP contains the app, setup/maintenance scripts, hash-locked wheels and guides. Python is supplied separately. GitHub's source download is not the deployment ZIP.
 
-The five-year target is **two million passes with photos**, not an established capacity rating. Current full-backup limits and archive-search concurrency require scaling work and target-server acceptance. See the [IT server specification](SERVER-SIZING.md) before approving storage or this retention target. Use a dedicated data volume; local SSD data and separate backup capacity are additional to the OS disk.
+The five-year target is **two million passes with photos**, not an established performance rating. Format 2 backups use bounded photo packs; multi-terabyte recovery windows and archive-search concurrency still require target-server acceptance. See the [IT server specification](SERVER-SIZING.md) before approving storage or this retention target. Use a dedicated data volume; local SSD data and separate backup capacity are additional to the OS disk.
 
 ## Connections
 

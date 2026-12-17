@@ -165,7 +165,10 @@ class BackupTests(unittest.TestCase):
         def concurrent(temporary, inventory, manifest, progress):
             self.event(0, plate='AFTERSNAPSHOT')
             self.assertEqual(self.store.apply_retention(NOW + 400 * DAY), (0, 3))
-            self.assertTrue(all(item[0].exists() for item in inventory if item[2] == 'photo'))
+            with closing(sqlite3.connect(inventory.database)) as frozen:
+                photo_ids = [row[0] for row in frozen.execute('SELECT id FROM images UNION SELECT id FROM archive_images')]
+            self.assertEqual(len(photo_ids), 2)
+            self.assertTrue(all((inventory.images / (identity + '.jpg')).exists() for identity in photo_ids))
             done, errors = threading.Event(), []
             def archive_new():
                 try:
@@ -298,7 +301,7 @@ class BackupTests(unittest.TestCase):
         manifest['backup_id'] = 'f' * 32
         manifest['created_utc'] = '2030-01-01T00:00:00+00:00'
         manifest['backup_name'] = 'platelog-full-20300101T000000Z-' + 'f' * 32 + '.zip'
-        photo = manifest['components']['images'][0]['member']
+        photo = manifest['components']['photo_packs'][0]['member']
         content[photo] = bytes([content[photo][0] ^ 1]) + content[photo][1:]
         content['manifest.json'] = json.dumps(manifest).encode()
         corrupt = source.parent / manifest['backup_name']
@@ -340,6 +343,19 @@ class BackupTests(unittest.TestCase):
                 archive.writestr(name, value)
         with self.assertRaisesRegex(backups.BackupUnavailable, 'required'):
             backups.validate_backup(bad)
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows DACL check')
+    def test_receipt_file_acl_is_private_and_widened_files_are_not_repaired(self):
+        import subprocess
+        path = self.root / 'private-receipt.json'
+        path.write_text('{}', encoding='utf-8')
+        backups._receipt_file_permissions(path, fresh=True)
+        backups._receipt_file_permissions(path, fresh=False)
+        result = subprocess.run([str(Path(os.environ['SystemRoot']) / 'System32/icacls.exe'),
+                                 str(path), '/grant', '*S-1-1-0:(RX)', '/Q'], capture_output=True)
+        self.assertEqual(result.returncode, 0)
+        with self.assertRaisesRegex(backups.BackupUnavailable, 'unexpected access'):
+            backups._receipt_file_permissions(path, fresh=False)
 
     @unittest.skipUnless(os.name == 'nt', 'Windows DACL check')
     def test_private_acl_rejects_existing_everyone_access_without_silently_resetting_it(self):

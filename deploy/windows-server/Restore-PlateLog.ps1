@@ -76,7 +76,8 @@ try {
     if (!$manifestEntry -or $manifestEntry.Length -gt 268435456) { throw 'The backup recovery manifest is missing or too large.' }
     $reader = [IO.StreamReader]::new($manifestEntry.Open(),[Text.Encoding]::UTF8)
     try { $manifest = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
-    if ($manifest.kind -ne 'platelog-full-recovery' -or $manifest.format -ne 1 -or $manifest.backup_id -notmatch '^[a-f0-9]{32}$') { throw 'Unsupported full recovery backup.' }
+    $backupFormat = $manifest.format
+    if ($manifest.kind -ne 'platelog-full-recovery' -or ($backupFormat -isnot [int] -and $backupFormat -isnot [long]) -or $backupFormat -notin @(1,2) -or $manifest.backup_id -notmatch '^[a-f0-9]{32}$') { throw 'Unsupported full recovery backup.' }
     foreach ($role in 'package_zip','python_installer') {
         $items = @($manifest.components.assets | Where-Object {$_.role -eq $role})
         if ($items.Count -ne 1) { throw 'The backup lacks a unique offline package or Python installer.' }

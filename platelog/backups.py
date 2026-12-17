@@ -28,15 +28,20 @@ from uuid import uuid4
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 from zoneinfo import ZoneInfo
 
-from . import archives
+from . import archives, backup_photos, backup_receipts
 from .diagnostics import record_event
 
 
 DEFAULT_SCHEDULE = {"enabled": False, "run_time": "03:00", "folder": "", "keep_count": 7}
 KIND = "platelog-full-recovery"
-FORMAT = 1
+FORMAT = 2
 MAX_MANIFEST_BYTES = 256 * 1024 * 1024
 MAX_MEMBERS = 1_000_000
+MAX_FORMAT2_MANIFEST_BYTES = 16 * 1024 * 1024
+MAX_FORMAT2_MEMBERS = 100_000
+PHOTO_PACK_MAGIC = backup_photos.MAGIC
+MAX_PHOTOS_PER_PACK = 4096
+MAX_PHOTO_PACK_BYTES = 256 * 1024 * 1024
 CHUNK = 1024 * 1024
 RETRY_MS = 300_000
 REQUIRED_ASSETS = {"package_zip", "python_installer", "installation", "certificate_config", "tls_certificate", "tls_private_key"}
@@ -47,6 +52,13 @@ _protected_sids: dict[str, str] = {}
 
 class BackupUnavailable(ValueError):
     """A complete backup cannot be safely created or restored."""
+
+
+class _RecoveryInventory(list):
+    """Small fixed-source list; photos stream from this frozen database."""
+    database: Path
+    images: Path
+    photo_bytes: int
 
 
 def _utc(now_ms=None):
@@ -94,16 +106,16 @@ def _current_sid():
     return sid
 
 
-def _validate_private_acl(control, entries, allowed):
+def _validate_private_acl(control, entries, allowed, *, directory=True):
     """Check binary ACL facts; Windows' SDDL display aliases are not identities."""
     if (not control & 0x1000 or len(entries) != len(allowed) or
-        any(kind != 0 or flags != 0x03 or mask != 0x1f01ff or sid not in allowed
+        any(kind != 0 or flags != (0x03 if directory else 0) or mask != 0x1f01ff or sid not in allowed
             for kind, flags, mask, sid in entries) or
         {entry[3] for entry in entries} != allowed):
         raise BackupUnavailable('The backup folder has unexpected access permissions. IT must secure it before use.')
 
 
-def _windows_private_acl(path: Path, sid: str, *, replace: bool):
+def _windows_private_acl(path: Path, sid: str, *, replace: bool, directory=True):
     """Touch/read DACL only, then compare full SIDs and exact binary ACEs.
 
     SDDL may display the current Administrator as LA, a domain identity as DA,
@@ -144,7 +156,8 @@ def _windows_private_acl(path: Path, sid: str, *, replace: bool):
     allowed = {'S-1-5-18', 'S-1-5-32-544', sid}
     if replace:
         descriptor = pointer()
-        encoded = 'D:P' + ''.join('(A;OICI;FA;;;' + value + ')' for value in sorted(allowed))
+        inheritance = 'OICI' if directory else ''
+        encoded = 'D:P' + ''.join('(A;' + inheritance + ';FA;;;' + value + ')' for value in sorted(allowed))
         if not api.ConvertStringSecurityDescriptorToSecurityDescriptorW(encoded, 1, ctypes.byref(descriptor), None):
             raise BackupUnavailable('Private Windows backup permissions could not be constructed.')
         try:
@@ -196,7 +209,7 @@ def _windows_private_acl(path: Path, sid: str, *, replace: bool):
                 entries.append((header.kind, header.flags, wintypes.DWORD.from_address(ace.value + 4).value, encoded_sid.value))
             finally:
                 kernel.LocalFree(ctypes.cast(encoded_sid, pointer))
-        _validate_private_acl(control.value, entries, allowed)
+        _validate_private_acl(control.value, entries, allowed, directory=directory)
     finally:
         kernel.LocalFree(descriptor)
 
@@ -456,10 +469,12 @@ def _secret_values(db):
 
 def _snapshot(store, profile, stage):
     """Capture one SQLite snapshot and exact raw quarters while archives pause."""
-    inventory = []
+    inventory = _RecoveryInventory()
     components = {'database': 'data/platelog.sqlite3', 'images': [], 'archives': [],
                   'profile': 'runtime/profile.json', 'secrets': 'runtime/secrets.json',
-                  'tester_credentials': None, 'assets': []}
+                  'tester_credentials': None, 'assets': [], 'photo_packs': []}
+    inventory.database = stage / 'database.sqlite3'
+    inventory.images = store.images
     if not archives._lock.acquire(timeout=1):
         raise BackupUnavailable('Archiving is in progress; the full backup will need to be retried.')
     try:
@@ -473,10 +488,10 @@ def _snapshot(store, profile, stage):
             source_id = source.execute("SELECT value FROM settings WHERE name='archive_source_id'").fetchone()[0]
             if not re.fullmatch(r'[a-f0-9]{32}', source_id):
                 raise BackupUnavailable('The recovery database identity is invalid.')
-            images = source.execute('SELECT id,sha256,byte_count FROM main.images UNION SELECT id,sha256,byte_count FROM archive_images').fetchall()
+            photo_count, inventory.photo_bytes = backup_photos.summary(source)
             counters = {'passages': source.execute('SELECT count(*) FROM passages').fetchone()[0] +
                         source.execute('SELECT count(*) FROM archive_passages').fetchone()[0],
-                        'photos': len(images), 'archives': len(catalogue)}
+                        'photos': photo_count, 'archives': len(catalogue)}
             secret_values, components['secret_references'] = _secret_values(source)
             target = stage / 'database.sqlite3'
             with closing(sqlite3.connect(target)) as saved:
@@ -491,13 +506,6 @@ def _snapshot(store, profile, stage):
                 components['archives'].append({'quarter': item['quarter'], 'member': member,
                                                'original_path': item['path'], 'sha256': digest})
                 inventory.append((copied, member, 'archive', digest, size))
-            for image in images:
-                identity, digest, size = image
-                if not re.fullmatch(r'[a-f0-9]{32}', identity) or not re.fullmatch(r'[a-f0-9]{64}', digest):
-                    raise BackupUnavailable('A retained photo reference is invalid.')
-                member = 'data/images/' + identity + '.jpg'
-                components['images'].append({'id': identity, 'member': member, 'sha256': digest, 'bytes': size})
-                inventory.append((store.images / (identity + '.jpg'), member, 'photo', digest, size))
     finally:
         archives._lock.release()
     return source_id, components, inventory, counters, secret_values
@@ -573,11 +581,13 @@ def _manifest(archive):
     if info.file_size > MAX_MANIFEST_BYTES:
         raise BackupUnavailable('The recovery manifest exceeds the supported size.')
     manifest = json.loads(archive.read(info))
-    if (manifest.get('kind') != KIND or type(manifest.get('format')) is not int or manifest.get('format') != FORMAT or
+    if (manifest.get('kind') != KIND or type(manifest.get('format')) is not int or manifest.get('format') not in (1, FORMAT) or
         not re.fullmatch(r'[a-f0-9]{32}', str(manifest.get('backup_id', ''))) or
         not re.fullmatch(r'[a-f0-9]{32}', str(manifest.get('source_id', ''))) or
         not re.fullmatch(r'[a-f0-9]{40}', str(manifest.get('source_commit', '')))):
         raise BackupUnavailable('The file is not a supported full PlateLog recovery backup.')
+    if manifest['format'] == 2 and (len(names) > MAX_FORMAT2_MEMBERS or info.file_size > MAX_FORMAT2_MANIFEST_BYTES):
+        raise BackupUnavailable('The packed recovery inventory exceeds its supported bounds.')
     created = datetime.fromisoformat(manifest['created_utc'])
     if (created.tzinfo is None or created.utcoffset().total_seconds() != 0 or
         manifest.get('backup_name') != 'platelog-full-' + created.strftime('%Y%m%dT%H%M%SZ') + '-' + manifest['backup_id'] + '.zip' or
@@ -599,6 +609,10 @@ def _check_components(manifest):
     components = manifest.get('components')
     if not isinstance(components, dict):
         raise BackupUnavailable('The recovery component inventory is missing.')
+    counts = manifest.get('counts')
+    if (not isinstance(counts, dict) or set(counts) != {'passages', 'photos', 'archives'} or
+            any(type(value) is not int or value < 0 for value in counts.values())):
+        raise BackupUnavailable('The recovery counts are invalid.')
     files = manifest['files']
     fixed = {'database': 'data/platelog.sqlite3', 'profile': 'runtime/profile.json',
              'secrets': 'runtime/secrets.json', 'tester_credentials': 'data/tester-credentials.json'}
@@ -624,13 +638,30 @@ def _check_components(manifest):
             item.get('member') != member or member not in files or files[member].get('role') != 'archive' or member in expected):
             raise BackupUnavailable('The recovery quarter inventory is invalid.')
         expected.add(member)
-    for item in components.get('images', []):
-        identity = item.get('id')
-        member = 'data/images/' + str(identity) + '.jpg'
-        if (not isinstance(identity, str) or not re.fullmatch(r'[a-f0-9]{32}', identity) or
-            item.get('member') != member or member not in files or files[member].get('role') != 'photo' or member in expected):
-            raise BackupUnavailable('The recovery photo inventory is invalid.')
-        expected.add(member)
+    if manifest['format'] == 1:
+        for item in components.get('images', []):
+            identity = item.get('id')
+            member = 'data/images/' + str(identity) + '.jpg'
+            if (not isinstance(identity, str) or not re.fullmatch(r'[a-f0-9]{32}', identity) or
+                item.get('member') != member or member not in files or files[member].get('role') != 'photo' or member in expected):
+                raise BackupUnavailable('The recovery photo inventory is invalid.')
+            expected.add(member)
+    else:
+        packs = components.get('photo_packs')
+        if components.get('images') != [] or not isinstance(packs, list):
+            raise BackupUnavailable('The packed recovery photo inventory is invalid.')
+        photo_count = 0
+        for number, item in enumerate(packs):
+            member = f'photos/{number:08d}.bin'
+            if (not isinstance(item, dict) or item.get('member') != member or member not in files or
+                    files[member].get('role') != 'photo_pack' or member in expected or
+                    type(item.get('photos')) is not int or not 0 < item['photos'] <= MAX_PHOTOS_PER_PACK or
+                    not len(PHOTO_PACK_MAGIC) < files[member]['bytes'] <= MAX_PHOTO_PACK_BYTES):
+                raise BackupUnavailable('A recovery photo pack has invalid identity, count or size.')
+            expected.add(member)
+            photo_count += item['photos']
+        if photo_count != manifest.get('counts', {}).get('photos'):
+            raise BackupUnavailable('The recovery photo pack count is inconsistent.')
     if expected != set(files):
         raise BackupUnavailable('The recovery inventory contains unreferenced or missing members.')
 
@@ -654,14 +685,20 @@ def _check_snapshot(database, manifest):
             if (row['original_path'] != expected['path'] or row['sha256'] != expected['sha256'] or
                 record['sha256'] != expected['sha256'] or record['bytes'] != expected['byte_count']):
                 raise BackupUnavailable('A recovery quarter does not match the main database catalogue.')
-        photos = {row[0]: (row[1], row[2]) for row in db.execute('SELECT id,sha256,byte_count FROM images UNION SELECT id,sha256,byte_count FROM archive_images')}
-        included_photos = {row['id']: (row['sha256'], row['bytes']) for row in components['images']}
-        if len(included_photos) != len(components['images']) or photos != included_photos:
-            raise BackupUnavailable('The recovery photo inventory is incomplete or inconsistent.')
-        for row in components['images']:
-            record = manifest['files'][row['member']]
-            if (record['sha256'], record['bytes']) != photos[row['id']]:
-                raise BackupUnavailable('A recovery photo does not match its retained database reference.')
+        if manifest['format'] == 1:
+            photos = {row[0]: (row[1], row[2]) for row in db.execute('SELECT id,sha256,byte_count FROM images UNION SELECT id,sha256,byte_count FROM archive_images')}
+            included_photos = {row['id']: (row['sha256'], row['bytes']) for row in components['images']}
+            if len(included_photos) != len(components['images']) or photos != included_photos:
+                raise BackupUnavailable('The recovery photo inventory is incomplete or inconsistent.')
+            for row in components['images']:
+                record = manifest['files'][row['member']]
+                if (record['sha256'], record['bytes']) != photos[row['id']]:
+                    raise BackupUnavailable('A recovery photo does not match its retained database reference.')
+        counts = {'passages': db.execute('SELECT count(*) FROM passages').fetchone()[0] +
+                             db.execute('SELECT count(*) FROM archive_passages').fetchone()[0],
+                  'photos': backup_photos.summary(db)[0], 'archives': len(included)}
+        if (manifest.get('counts') != counts or any(type(value) is not int for value in manifest['counts'].values())):
+            raise BackupUnavailable('The recovery counts differ from the database snapshot.')
         required = _secret_references(db)
         references = {item['name']: item for item in components.get('secret_references', [])}
         if len(references) != len(components.get('secret_references', [])) or set(required) != set(references):
@@ -690,6 +727,8 @@ def validate_backup(path):
                 _private_directory(scratch, fresh=True)
                 database = scratch / 'database.sqlite3'
                 for member, record in manifest['files'].items():
+                    if manifest['format'] == 2 and record['role'] == 'photo_pack':
+                        continue
                     digest, count = hashlib.sha256(), 0
                     output = database.open('xb') if member == manifest['components']['database'] else None
                     try:
@@ -712,6 +751,8 @@ def validate_backup(path):
                     raise BackupUnavailable('The protected recovery credentials do not match their references.')
                 _check_tester(_small_json(archive, manifest['components']['tester_credentials'], 4096), expected_tester)
                 _small_json(archive, manifest['components']['profile'], 65536)
+                if manifest['format'] == 2:
+                    backup_photos.read_packs(archive, database, manifest)
             return manifest
     except (OSError, KeyError, TypeError, ValueError, AttributeError, BadZipFile, sqlite3.Error) as error:
         if isinstance(error, BackupUnavailable):
@@ -730,6 +771,9 @@ def extract_backup(path, destination):
             if _manifest(archive) != manifest:
                 raise BackupUnavailable('The backup changed after validation.')
             for member in archive.namelist():
+                if (member != 'manifest.json' and manifest['format'] == 2 and
+                        manifest['files'][member]['role'] == 'photo_pack'):
+                    continue
                 target = destination.joinpath(*PurePosixPath(member).parts)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 digest, count = hashlib.sha256(), 0
@@ -742,6 +786,9 @@ def extract_backup(path, destination):
                     raise BackupUnavailable('A recovery member changed during extraction.')
                 if os.name != 'nt':
                     target.chmod(0o600)
+            if manifest['format'] == 2:
+                backup_photos.read_packs(archive, destination / manifest['components']['database'],
+                                         manifest, destination=destination)
         return manifest
     except Exception:
         # Retain the private partial extraction for operator review; never accept it.
@@ -765,29 +812,41 @@ def _write_zip(temporary, inventory, manifest, progress):
                 raise BackupUnavailable('A recovery source changed or a retained photo is missing or corrupt. No completed backup was published.')
             manifest['files'][member] = {'sha256': digest.hexdigest(), 'bytes': count, 'role': role}
             progress(0, True)
+        if manifest['format'] == 2:
+            try:
+                backup_photos.write_packs(archive, inventory.database, inventory.images, manifest, progress, _plain,
+                                          max_photos=MAX_PHOTOS_PER_PACK, max_bytes=MAX_PHOTO_PACK_BYTES)
+            except backup_photos.PhotoPackError as error:
+                raise BackupUnavailable(str(error)) from error
         encoded = json.dumps(manifest, ensure_ascii=False, separators=(',', ':')).encode()
-        if len(encoded) > MAX_MANIFEST_BYTES:
+        if (len(encoded) > MAX_MANIFEST_BYTES or manifest['format'] == 2 and
+                (len(encoded) > MAX_FORMAT2_MANIFEST_BYTES or len(manifest['files']) + 1 > MAX_FORMAT2_MEMBERS)):
             raise BackupUnavailable('The complete recovery manifest exceeds the supported size.')
         archive.writestr('manifest.json', encoded, compress_type=ZIP_DEFLATED)
     with temporary.open('r+b') as output:
         os.fsync(output.fileno())
 
 
-def _retention(folder, source_id, keep_count):
-    completed = []
-    for path in folder.glob('platelog-full-*.zip'):
-        try:
-            manifest = validate_backup(path)
-            if manifest['source_id'] == source_id and path.name == manifest.get('backup_name'):
-                completed.append((manifest['created_utc'], path))
-        except (OSError, ValueError, KeyError, BadZipFile):
-            continue
-    for _, path in sorted(completed, reverse=True)[keep_count:]:
-        try:
-            validate_backup(path)
-            path.unlink()
-        except (OSError, ValueError):
-            continue  # Never delete malformed, unrelated or unverifiable files.
+def _retention(folder, source_id, keep_count, *, receipt_root, completed_manifest, completed_sha256,
+               completed_fingerprint):
+    return backup_receipts.perform_retention(
+        folder, source_id, keep_count, receipt_root, completed_manifest, completed_sha256,
+        hash_file=_hash, ensure_private=_private_directory, plain_file=_plain,
+        completed_fingerprint=completed_fingerprint,
+        ensure_private_file=lambda path: _receipt_file_permissions(path, fresh=False),
+        secure_new_file=lambda path: _receipt_file_permissions(path, fresh=True))
+
+
+def _receipt_file_permissions(path, *, fresh):
+    _plain(path)
+    if os.name == 'nt':
+        _windows_private_acl(path, _current_sid(), replace=fresh, directory=False)
+    elif fresh:
+        path.chmod(0o600)
+
+
+def _file_identity(info):
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 def backup_now(store, recovery_config, *, now_ms=None):
@@ -836,8 +895,8 @@ def _perform_backup(store, recovery_config, *, now_ms=None):
             backup_name = f'platelog-full-{stamp}-{job}.zip'
             target = folder / backup_name
             temporary = folder / ('.partial-' + job + '.zip')
-            status.update(counters, backup_name=backup_name, total_files=len(inventory),
-                          total_bytes=sum(_plain(item[0]).st_size for item in inventory))
+            status.update(counters, backup_name=backup_name, total_files=len(inventory) + counters['photos'],
+                          total_bytes=sum(_plain(item[0]).st_size for item in inventory) + inventory.photo_bytes)
             manifest = {'kind': KIND, 'format': FORMAT, 'backup_id': job, 'source_id': source_id,
                         'source_commit': source_commit, 'created_utc': status['started_at'], 'backup_name': backup_name,
                         'plaintext_secrets': True, 'components': components, 'files': {},
@@ -855,24 +914,40 @@ def _perform_backup(store, recovery_config, *, now_ms=None):
         # Snapshot photos have been read; normal physical cleanup can now resume.
         status.update(result='verifying', message='Verifying every recovery file before publishing the backup.')
         _save(store, 'backup_status', status)
+        written_identity = _file_identity(_plain(temporary))
         checked = validate_backup(temporary)
-        if checked != manifest or target.exists():
+        if checked != manifest or target.exists() or _file_identity(_plain(temporary)) != written_identity:
             raise BackupUnavailable('The completed recovery verification or destination identity differs.')
         temporary.rename(target)
         temporary = None
-        completed = _utc()
+        hash_identity = _file_identity(_plain(target))
+        if hash_identity[:4] != written_identity[:4]:
+            raise BackupUnavailable('The completed recovery file changed before its checksum.')
         digest = _hash(target)
+        if _file_identity(_plain(target)) != hash_identity:
+            raise BackupUnavailable('The completed recovery file changed during its checksum.')
         backup_bytes = target.stat().st_size
-        status.update(result='written', message='Full recovery backup verified and saved.',
+        status.update(message='Saving verified backup record and applying retention.')
+        _save(store, 'backup_status', status)
+        completion_message = 'Full recovery backup verified and saved.'
+        try:
+            retention = _retention(folder, source_id, config['keep_count'],
+                                   receipt_root=store.database.parent / '.backup-receipts',
+                                   completed_manifest=manifest, completed_sha256=digest,
+                                   completed_fingerprint=dict(zip(('dev', 'ino', 'size', 'mtime_ns', 'ctime_ns'), hash_identity)))
+            status['retention'] = retention
+            if retention['invalid']:
+                completion_message = 'Full recovery backup verified and saved. Changed older copies were preserved; review backup storage.'
+        except Exception:
+            completion_message = 'Full recovery backup verified and saved. Older-backup cleanup needs review.'
+        if _file_identity(_plain(target)) != hash_identity:
+            raise BackupUnavailable('The completed recovery file changed before success could be recorded.')
+        completed = _utc()
+        status.update(result='written', message=completion_message,
                       completed_at=completed, backup_bytes=backup_bytes, sha256=digest,
                       last_success={'completed_at': completed, 'backup_name': backup_name, 'sha256': digest,
                                     'bytes': backup_bytes, 'backup_bytes': backup_bytes, **counters})
         _save(store, 'backup_status', status)
-        try:
-            _retention(folder, source_id, config['keep_count'])
-        except Exception:
-            status['message'] = 'Full recovery backup verified and saved. Older-backup cleanup needs review.'
-            _save(store, 'backup_status', status)
         record_event(store.database.parent, 'backup.completed', 'backup', outcome='written',
                      passages=counters['passages'], photos=counters['photos'], files=len(inventory))
         return status

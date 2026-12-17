@@ -12,11 +12,19 @@ Use **Admin → Backups** for a recoverable PlateLog installation. Quarterly arc
 
 Every backup is a full copy. Allow space for the retained copies plus the next backup and temporary snapshot files. Retained photos usually dominate size; changing photo retention does not remove photos from older backups. Set backup retention and disposal according to site policy.
 
-**Large-retention limit:** the current recovery format accepts at most **1,000,000 ZIP members** and a **256 MiB manifest**. Two million retained photo files exceed that format; the manifest can reach its limit sooner. Backup inventory/manifest processing is in memory, and each run fully verifies the retained backup sets again. Multi-terabyte nightly backups require a reviewed scalable recovery strategy and a full-scale restore test. Additional disk or a faster network does not remove these limits. See the [five-year server specification](SERVER-SIZING.md).
+**Large photo collections:** new backups use **format 2**, which streams photos into bounded packs and uses the frozen SQLite database as their index. It avoids one ZIP member and repeated JSON entries for every JPEG. Each pack is limited to **4,096 photos or 256 MiB**, whichever comes first. Every photo is still checked against its database identity, size and SHA-256. Existing **format 1** backups remain readable. Use the matching new restore script for format 2; an older script will reject it. See the [five-year server specification](SERVER-SIZING.md) for capacity assumptions and required acceptance.
 
 The backup ZIP is written directly to the chosen destination. Local staging copies the main database, quarterly files and recovery assets, not all JPEGs. Verification also needs temporary space for another main-database copy under the runtime account's TEMP location. Keep that space available separately from the retained backup copies.
 
 Files are written inside an installation-specific subfolder of the selected destination. Changing the destination does not move or delete earlier backups; the retained-copy limit applies to the current destination. Keep the old location and its separately retained checksums in the recovery record until IT disposes of those copies.
+
+## Verification and retained copies
+
+Every new backup is fully read and verified before success is reported, and its complete ZIP checksum is recorded. Restore independently checks that trusted checksum and every required component/photo before accepting the recovered data.
+
+Cleanup uses protected verification receipts in the data folder's `.backup-receipts` directory. Unchanged file identity allows a previously verified copy to count towards retention without rereading all retained copies nightly. This is a record of prior verification, not a fresh media-integrity check. Before removing an older recognised copy, PlateLog reads its complete ZIP and requires its SHA-256 to match the local receipt. Changed, unknown or unrelated files are preserved.
+
+**After an upgrade or server rebuild:** older ZIPs without a local receipt are not counted or automatically deleted. Receipts are local runtime state and are not copied into recovery backups. Allow extra destination capacity for those earlier copies; IT must retain, archive or dispose of them through its approved process. Do not delete them merely because a new schedule is enabled. Arrange periodic storage-integrity checks separately from automatic retention.
 
 ## Contents
 
