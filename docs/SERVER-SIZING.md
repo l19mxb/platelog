@@ -73,7 +73,7 @@ New backups still read every retained photo, verify the completed set and hash t
 
 The archive implementation (`platelog/archives.py`) serialises archive-inclusive reads with a process-wide lock and a **one-second acquisition timeout**. Concurrent long historic searches can therefore fail rather than queue successfully. The main database keeps searchable metadata for all retained quarters, even after passages leave the live window.
 
-Existing [performance results](PERFORMANCE.md) cover 360,000 passages and predate archive-inclusive queries. Before production acceptance, test the intended full dataset with:
+The [18 December Live HTTP benchmark](PERFORMANCE.md#main-live-http-load-18-december-2026) used ten authenticated sessions over 98,576 live passes within two million retained records. Functional checks passed, but status polling and full-plate search with ten searchers exceeded the five-second assessment target. It does not qualify concurrent full-history searches. The earlier 360,000-pass measurements retain their historical scope. Before production acceptance, test the intended full dataset with:
 
 1. Ten desks searching full history while camera ingestion and live monitoring continue.
 2. Scheduled imports, archiving, reports and backups overlapping normal traffic.

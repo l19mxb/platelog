@@ -1,6 +1,6 @@
 # PlateLog performance and server sizing
 
-**Historical search measurements, 1 December 2026.** The search timings below describe application revision [`d26d2c1612579ce0aa49e6a64efb51a1d190f119`](https://github.com/l19mxb/platelog/commit/d26d2c1612579ce0aa49e6a64efb51a1d190f119). [Deployment overview](DEPLOYMENT.md) · [Machine-readable results](benchmarks/2026-12-01.json)
+**Historical search measurements, 1 December 2026.** The December 1 sections below describe application revision [`d26d2c1612579ce0aa49e6a64efb51a1d190f119`](https://github.com/l19mxb/platelog/commit/d26d2c1612579ce0aa49e6a64efb51a1d190f119). [Deployment overview](DEPLOYMENT.md) · [Machine-readable results](benchmarks/2026-12-01.json)
 
 **Archive release scope — 10 December 2026:** [Functional acceptance](validation/windows-server-archives-2026-12-10.json) covers archive correctness, not an archive backfill or archive-inclusive search/export performance benchmark. The timings below predate archive-inclusive reads. Assess the actual production dataset, storage and concurrent workload before relying on them for archived searches.
 
@@ -32,6 +32,47 @@ The completed recovery ZIP uses 520 outer members and 489 photo packs for two mi
 **Product update:** full-count observation exposed slow serial per-file reads. Current code uses eight source-read workers and at most 16 pending reads while keeping SQLite, ordered ZIP writes and progress on the owning thread. File identity/length/hash checks and the photo-pack format remain intact. Both count datasets passed end-to-end recovery checks. Representative-image throughput still requires site acceptance.
 
 Tiny photos total 390 MB at two million files. They do not qualify representative 2 TB transfer or a nightly backup window. Direct Store/API timings are not HTTP/TLS or ten-user acceptance. The older search measurements below retain their original scope.
+
+## Main Live HTTP load, 18 December 2026
+
+**Functional checks passed; the five-second assessment target was not met.** Ten authenticated HTTP sessions exercised the unchanged `bf51fec` / `4607dacd` release on a Windows 11 HP laptop. Live queried a frozen 90-day partition of **98,576 live passes**, with **two million retained records and 20 quarter databases** present. These are HTTP-session measurements, not ten physical desks or a production SLA. [Full request metrics and method](benchmarks/2026-12-18-live-90-day-http.json).
+
+| Workload and row request | n | p50 (s) | p95 (s) | max (s) | Busy ticks skipped |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10 monitoring: latest rows | 240 | 0.809 | 1.382 | 1.782 | 0 |
+| 8 monitoring + 2 searching: full plate | 20 | 2.462 | 3.684 | 4.143 | 0 |
+| 10 searching: full plate | 48 | 3.169 | 5.226 | 5.495 | 0 |
+| 10 searching: partial plate | 45 | 2.943 | 3.833 | 4.295 | 3 |
+| 10 searching: no match | 48 | 3.323 | 4.794 | 5.232 | 0 |
+| 15-minute mixed soak: latest rows | 1504 | 1.205 | 1.889 | 2.516 | 8 |
+| 15-minute mixed soak: full plate | 71 | 3.136 | 4.721 | 5.157 | 1 |
+
+Rows return up to 50 matches. Each searching session rotated latest/full/partial/broad/no-match cases; “10 searching” does not mean ten synchronised full-plate requests. HTML timings exclude photo downloads. A row polling slot waits for the first ten original photos sequentially, so its skipped ticks also include that photo-loading time.
+
+**Clock/last-read bottleneck:** `/register/status` p95 exceeded five seconds in every load phase. Automatic polling skipped **1,208 status ticks** and **17 row ticks**, rather than stacking requests. No unexpected HTTP/transport errors or timeouts occurred in **35,850 requests**; all **11 bounded authentication/validation cases** returned their expected responses, including the operator Admin sign-in page without Admin access.
+
+| Status request workload | n | p50 (s) | p95 (s) | max (s) | Busy ticks skipped |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 10 monitoring | 200 | 4.366 | 6.529 | 6.809 | 40 |
+| 8 monitoring + 2 searching | 318 | 5.221 | 7.758 | 8.498 | 182 |
+| 10 searching | 121 | 8.005 | 9.464 | 9.905 | 119 |
+| 15-minute mixed soak | 933 | 6.937 | 8.770 | 9.524 | 867 |
+
+The first measured request and 20 warm requests per case ran before concurrent load. These are application-first observations, **not OS-cold tests**; no caches were flushed.
+
+| Row case | First, n=1 (s) | Warm n | Warm p50 (s) | Warm p95 (s) | Warm max (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Latest rows | 0.104 | 20 | 0.084 | 0.087 | 0.093 |
+| Full plate | 0.270 | 20 | 0.269 | 0.280 | 0.287 |
+| Partial plate | 0.212 | 20 | 0.210 | 0.224 | 0.230 |
+| Broad plate | 0.190 | 20 | 0.191 | 0.197 | 0.197 |
+| No match | 0.265 | 20 | 0.260 | 0.273 | 0.278 |
+
+A simulated camera added **278 passes, 556 New/Update packets and 278 photos**, with **278 duplicate replays** adding no records. Each uploaded JPEG was **906,348 bytes**. SQL counts/order/photo associations, camera-filter isolation and SQLite integrity checks passed. A concurrent Excel export returned **1,000 verified rows and 1,000 photos in 4.806 seconds**, including Vehicle Registration, Device capture time, Server received time, Direction and View. Those exported fixture JPEGs were only **195 bytes each**, so this is not a representative 1 MB/photo export result.
+
+**Method and limits:** the shared HP ProBook 450 G6 had an Intel Core i5-8265U (4 cores/8 logical processors), about 24 GB RAM and a Samsung 850 EVO SSD. This was loopback HTTPS with a fresh TLS connection per request, not LAN/browser connection pooling, rendering or autoplay. The live partition was frozen at **17 December 2026 00:00 UTC**, not moving now-minus-90-days. The physical clone contained all 98,576 hot photos plus 86 archived sample photos; all retained metadata remained present. The process ran BelowNormal with lifespan/scheduled workers disabled. Background jobs, real alert destinations, physical sound, full-history contention and target Windows Server acceptance remain unmeasured. Full-history results in the preceding section remain applicable to their separate Store/API test.
+
+The original source database, all 20 original quarter files and all 137 application files were preserved; owned listeners/processes stopped normally. No running VM or Tester was changed. This task measured the existing release and made no product optimisation. Source inspection identifies the latest-read query over hot and archived packet metadata as a profiling candidate; the root cause and a remedy are not established by these timings.
 
 ## Scope of the existing measurements
 

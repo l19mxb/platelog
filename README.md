@@ -35,6 +35,8 @@ Use **IT-managed certificates** where available. The generated fallback defaults
 
 ## Live and Historic Search
 
+[Main Live HTTP load results](docs/PERFORMANCE.md#main-live-http-load-18-december-2026): ten authenticated sessions passed functional checks, but clock/last-read polling and ten-searcher full-plate p95 exceeded the five-second assessment target. Target-server acceptance remains required.
+
 **Live** refreshes page one every five seconds. **Monitor cameras** selects the cameras for that browser's rows, counters, graph and sounds; all sources continue recording. **All cameras** includes newly configured sources. **Clear filters** also clears the monitoring selection. [Camera monitoring](docs/CAMERA-MONITORING.md).
 
 **Historic Search** supports relative periods or custom dates without interrupting Live. Search retained live and archived records by vehicle registration, camera, site registration and time. Click a registration or photo for the latest **100 passes**, **25 per page**, and **View all history** for the remaining retained matches.
