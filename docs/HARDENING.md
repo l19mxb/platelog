@@ -1,6 +1,6 @@
 # PlateLog Windows Server hardening guide
 
-**Configuration guidance updated 16 December 2026** · [Production readiness](PRODUCTION-READINESS.md) · [IT commands](../IT-COMMANDS.md) · [Deployment overview](DEPLOYMENT.md).
+**Configuration guidance updated 18 December 2026** · [SOC 2 assessment and production gates](SOC2-READINESS-2026-12-18.md) · [Production readiness](PRODUCTION-READINESS.md) · [IT commands](../IT-COMMANDS.md) · [Deployment overview](DEPLOYMENT.md).
 
 ## 1. Approve and identify the release
 
@@ -56,7 +56,7 @@ Keep rules **Off** or **Log only** until their destination is approved. Witness 
 
 **Tester only** excludes every real camera source. Use it for a commissioning rule. **All cameras** applies to current and future configured sources. A camera-specific rule overrides it, including Off and non-matching triggers; each passage selects one rule. Review this scope before adding cameras. Changing a saved rule's Camera selection cancels pending actions and retains activity under the same logical rule. **Include Tester** is off by default and available only on All cameras. When selected, qualifying built-in Tester events can run real outputs or email in Live mode. Enable it only for an approved test window, start in Log only and remove the opt-in afterwards. Restrict paired sender credentials and test-workstation intake access accordingly.
 
-Select one trigger: **Site Registered**, **Offboarded User**, **Site Unregistered** or **Blacklisted**. Blacklisted matches the enabled manual blacklist independently of the imported directory; a blacklisted vehicle can still have any of the three site statuses. Existing site-status triggers retain their matching, including for blacklisted vehicles. An empty directory holds those three triggers, while a Blacklisted rule can still match. **All vehicles** is a viewer filter and is not a broad alarm trigger.
+Select one trigger: **Site Registered**, **Offboarded User**, **Site Unregistered** or **Blacklisted**. Blacklisted matches the enabled manual blacklist independently of the imported directory; a blacklisted vehicle can still have any of the three site statuses. An enabled blacklist match suppresses ordinary site-status actions. Use the Blacklisted trigger for those passages. An empty directory holds those three triggers, while a Blacklisted rule can still match. **All vehicles** is a viewer filter and is not a broad alarm trigger.
 
 ### VAPIX
 
@@ -101,6 +101,8 @@ Admin, account and delivery activity offer relative-time search and CSV export. 
 ## 7. Prove recovery and sign off
 
 - Configure **Admin → Backups** with a tested protected destination after IT registers the matching offline installation assets. The full recovery set includes the main database, every catalogued archive, retained photos, paired Tester credential, TLS private key, referenced notification secrets and matching installation files. ZIPs are not encrypted by PlateLog: use approved encryption, access controls and disposal. Keep a trusted SHA-256 checksum separately. An online SQLite backup alone does not pin photos against cleanup. [Backup and rebuild procedure](BACKUP-RESTORE.md).
+- Schedule the archive for **02:00** and the backup for **03:00** unless IT approves other times. With archiving enabled, the scheduled backup waits for that night's verified archive. Monitor **Waiting for archive** and the age of the last verified backup against the agreed maximum tolerable data loss. On a staging system, verify the alert and escalation when the archive fails, then verify that the backup completes after archiving recovers. **Back up now** remains available with the normal snapshot and integrity checks.
+- Keep an independently protected encrypted backup copy off the server. Verify from the service account that it can publish a backup and from the storage side that it cannot delete the independently retained copy. Monitor free space for incoming work, staging and retained files.
 - Restore to an isolated location with intake, scheduled shares and Live actions disabled. Check database integrity/foreign keys, record and photo counts/hashes, sign-in and retained settings. Measure recovery time and recovered data age.
 - Retain the previous approved package and matching backup for rollback. Preserve current evidence before reverting and reconcile passages and report dates since the backup.
 - Prove startup after a reboot using the actual supervisor and identity. Record Network/PKI, data-owner, camera-owner and operations approvals. Assign incident escalation, ongoing ownership and data disposal procedures.

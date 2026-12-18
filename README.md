@@ -4,7 +4,7 @@ PlateLog receives Axis licence-plate events and provides a live vehicle log, pho
 
 ## Windows Server deployment
 
-**Start here:** [Deployment overview](docs/DEPLOYMENT.md) · [IT installation commands](IT-COMMANDS.md) · [System architecture](docs/ARCHITECTURE.md) · [Hardening guide](docs/HARDENING.md).
+**Start here:** [Deployment overview](docs/DEPLOYMENT.md) · [IT installation commands](IT-COMMANDS.md) · [System architecture](docs/ARCHITECTURE.md) · [Hardening guide](docs/HARDENING.md) · [SOC 2 readiness assessment](docs/SOC2-READINESS-2026-12-18.md).
 
 Use the same release in your acceptance environment and operational environment. Change the site configuration and commission the actual cameras before enabling operational alerts. A fresh installation starts with an empty vehicle log.
 

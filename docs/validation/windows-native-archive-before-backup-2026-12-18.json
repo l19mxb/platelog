@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "scope": "Exact offline Windows ZIP and isolated local native Windows 11 synthetic tests",
+  "source_commit": "26b3b8145ddb1af6259107e401116b207b433657",
+  "zip_sha256": "d5b57f9edb37270f75f14294685dfa5497e75e5c1fd4978b50aa2381caf94e36",
+  "source_reference_sha256": "61660304939ae574f97598e2ef19b2e1442facde5c04f411aa3b47fabbcb2ce8",
+  "runtime": {
+    "python": "3.15.3",
+    "sqlite": "3.53.4",
+    "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+    "bits": 64,
+    "platform": "Windows-11-10.0.26300-SP0"
+  },
+  "manifest_entries": 240,
+  "zip_members": 241,
+  "application_members": 137,
+  "locked_wheels_installed_offline": 16,
+  "exact_zip_unchanged": true,
+  "all_application_and_manifest_paths_unchanged": true,
+  "native_suite": {
+    "result": "passed",
+    "tests": 871,
+    "failures": 0,
+    "errors": 0,
+    "skips": 0,
+    "unraisable": 0,
+    "seconds": 492.3,
+    "stderr_asyncio_timing_messages": 139,
+    "stderr_expected_duplicate_zip_warning_lines": 2,
+    "stderr_unclassified_lines": 0
+  },
+  "isolated_restart": {
+    "result": "passed",
+    "first_start_site_time": "01:55",
+    "restarted_site_time": "03:07",
+    "timezone": "Australia/Sydney",
+    "backup_waited_before_archive": true,
+    "backup_waited_during_archive": true,
+    "backup_claimed_while_waiting": false,
+    "verified_backups": 1,
+    "passages": 2,
+    "photos": 2,
+    "archives": 1,
+    "system_clock_changed": false,
+    "listener_started": false
+  },
+  "live_vm_or_tester_actions": false
+}

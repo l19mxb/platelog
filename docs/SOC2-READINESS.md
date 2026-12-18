@@ -1,5 +1,7 @@
 # PlateLog SOC 2 readiness assessment
 
+The [18 December 2026 readiness assessment](SOC2-READINESS-2026-12-18.md) covers the latest tested offline ZIP. This page preserves the earlier findings and dated evidence.
+
 **Reviewed: 3 December 2026 · Australia/Sydney**
 
 **Reviewed application:** `bc08d015a32f9ff7887dd58975c4ffdcc2b12e94`

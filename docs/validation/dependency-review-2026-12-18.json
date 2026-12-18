@@ -1,0 +1,119 @@
+{
+  "checked_utc": "2026-12-18T04:27:50.7642234+00:00",
+  "zip_sha256": "d5b57f9edb37270f75f14294685dfa5497e75e5c1fd4978b50aa2381caf94e36",
+  "feed": "https://api.osv.dev/v1/querybatch",
+  "scope": "Exact PyPI wheel versions and observed installer pip version",
+  "packages": [
+    {
+      "package": "annotated-doc",
+      "version": "0.0.6",
+      "positive_control": false,
+      "ids": []
+    },
+    {
+      "package": "annotated-types",
+      "version": "0.8.0",
+      "positive_control": false,
+      "ids": []
+    },
+    {
+      "package": "anyio",
+      "version": "4.16.0",
+      "positive_control": false,
+      "ids": []
+    },
+    {
+      "package": "click",
+      "version": "8.5.1",
+      "positive_control": false,
+      "ids": []
+    },
+    {
+      "package": "fastapi",
+      "version": "0.162.5",
+      "positive_control": false,
+      "ids": []
+    },
+    {
+      "package": "h11",
+      "version": "0.16.0",
+      "positive_control": false,
+      "ids": []
+    },
+    {
+      "package": "idna",
+      "version": "3.20",
+      "positive_control": false,
+      "ids": []
+    },
+    {
+      "package": "opentelemetry-api",
+      "version": "1.45.2",
+      "positive_control": false,
+      "ids": []
+    },
+    {
+      "package": "pillow",
+      "version": "13.0.0",
+      "positive_control": false,
+      "ids": []
+    },
+    {
+      "package": "pydantic",
+      "version": "2.14.3",
+      "positive_control": false,
+      "ids": []
+    },
+    {
+      "package": "pydantic-core",
+      "version": "2.50.4",
+      "positive_control": false,
+      "ids": []
+    },
+    {
+      "package": "starlette",
+      "version": "1.10.0",
+      "positive_control": false,
+      "ids": []
+    },
+    {
+      "package": "typing-extensions",
+      "version": "4.16.0",
+      "positive_control": false,
+      "ids": []
+    },
+    {
+      "package": "typing-inspection",
+      "version": "0.4.5",
+      "positive_control": false,
+      "ids": []
+    },
+    {
+      "package": "tzdata",
+      "version": "2026.6",
+      "positive_control": false,
+      "ids": []
+    },
+    {
+      "package": "uvicorn",
+      "version": "0.54.0",
+      "positive_control": false,
+      "ids": []
+    },
+    {
+      "package": "pip",
+      "version": "26.3",
+      "positive_control": false,
+      "ids": []
+    },
+    {
+      "package": "h11",
+      "version": "0.14.0",
+      "positive_control": true,
+      "ids": [
+        "GHSA-vqfr-h8mv-ghfj",
+        "PYSEC-2026-348"
+      ]
+    }
+  ]
+}
