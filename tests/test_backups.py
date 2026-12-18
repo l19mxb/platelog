@@ -8,8 +8,9 @@ import sqlite3
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -277,6 +278,7 @@ class BackupTests(unittest.TestCase):
 
     def test_schedule_once_daily_retry_and_backward_clock_use_persistent_claim(self):
         self.event()
+        archives.save_archive_schedule(self.store, enabled=False, live_days=90, run_time='02:00', folder='')
         backups.save_backup_schedule(self.store, enabled=True, run_time='03:00', folder=str(self.destination), keep_count=7)
         zone = ZoneInfo('Australia/Sydney')
         due = datetime(2026, 12, 11, 3, 0, tzinfo=zone)
@@ -289,6 +291,132 @@ class BackupTests(unittest.TestCase):
             self.assertEqual(backups.backup_due(self.store, zone, self.profile, next_day)['result'], 'error')
         self.assertIsNone(backups.backup_due(self.store, zone, self.profile, next_day.replace(minute=4)))
         self.assertEqual(backups.backup_due(self.store, zone, self.profile, next_day.replace(minute=5))['result'], 'written')
+
+    def test_scheduled_backup_waits_for_tonights_archive_when_both_are_due_after_restart(self):
+        older = self.event(180)
+        zone = ZoneInfo('Australia/Sydney')
+        self.store.set_setting('display_timezone', zone.key, 'Test site timezone')
+        previous_night = datetime(2026, 12, 11, 2, 0, tzinfo=zone)
+        self.assertEqual(archives.archive_due(self.store, timezone.utc, previous_night)['result'], 'written')
+        backups.save_backup_schedule(self.store, enabled=True, run_time='03:00', folder=str(self.destination), keep_count=7)
+        previous = backups.backup_due(self.store, timezone.utc, self.profile, previous_night.replace(hour=3))
+        self.assertEqual(previous['result'], 'written')
+        previous_claim = self.store.setting('backup_last_attempt')
+        previous_file = self.artifact(previous)
+        tonight = self.event(120)
+        live = self.event()
+
+        self.store = Store(self.store.database.parent)
+        restarted_at = previous_night.replace(day=12, hour=3, minute=7)
+        self.assertIsNone(backups.backup_due(self.store, timezone.utc, self.profile, restarted_at))
+        status = backups.backup_status(self.store)
+        self.assertEqual(status['result'], 'waiting_for_archive')
+        self.assertEqual(status['last_success'], previous['last_success'])
+        self.assertEqual(self.store.setting('backup_last_attempt'), previous_claim)
+        self.assertEqual(list(self.destination.rglob('*.zip')), [previous_file])
+
+        with patch.object(archives, '_probe', side_effect=archives.ArchiveUnavailable('Synthetic unavailable archive folder')):
+            self.assertEqual(archives.archive_due(self.store, timezone.utc, restarted_at)['result'], 'error')
+        self.assertIsNone(backups.backup_due(self.store, timezone.utc, self.profile, restarted_at + timedelta(minutes=1)))
+        self.assertEqual(self.store.setting('backup_last_attempt'), previous_claim)
+        self.assertEqual(list(self.destination.rglob('*.zip')), [previous_file])
+
+        retry_at = restarted_at + timedelta(minutes=5)
+        started, release = threading.Event(), threading.Event()
+        probe = archives._probe
+
+        def hold_archive(folder):
+            started.set()
+            if not release.wait(10):
+                raise AssertionError('Test did not release the archive worker')
+            return probe(folder)
+
+        with patch.object(archives, '_probe', side_effect=hold_archive), ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(archives.archive_due, self.store, timezone.utc, retry_at)
+            try:
+                self.assertTrue(started.wait(10), "Tonight's archive retry did not start")
+                self.assertEqual(archives.archive_status(self.store)['result'], 'running')
+                self.assertIsNone(backups.backup_due(self.store, timezone.utc, self.profile, retry_at))
+                self.assertEqual(self.store.setting('backup_last_attempt'), previous_claim)
+                self.assertEqual(list(self.destination.rglob('*.zip')), [previous_file])
+            finally:
+                release.set()
+            archived = pending.result(timeout=15)
+        self.assertEqual((archived['result'], archived['passages']), ('written', 1))
+
+        result = backups.backup_due(self.store, timezone.utc, self.profile, retry_at + timedelta(seconds=30))
+        self.assertEqual(result['result'], 'written')
+        self.assertIs(json.loads(self.store.setting('backup_last_attempt'))['completed'], True)
+        restored = self.root / 'restored-nightly'
+        recovered = self.artifact(result)
+        manifest = backups.extract_backup(recovered, restored)
+        self.assertEqual(manifest['counts'], {'passages': 3, 'photos': 3, 'archives': 2})
+        with closing(sqlite3.connect(restored / 'data/platelog.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT id FROM passages').fetchall(), [(live['passage_id'],)])
+            self.assertEqual({row[0] for row in db.execute('SELECT id FROM archive_passages')},
+                             {older['passage_id'], tonight['passage_id']})
+        self.assertIsNone(backups.backup_due(self.store, timezone.utc, self.profile, retry_at + timedelta(minutes=1)))
+        self.assertEqual(set(self.destination.rglob('*.zip')), {previous_file, recovered})
+
+    def test_interrupted_backup_claim_cannot_reuse_previous_nights_success(self):
+        zone = ZoneInfo('Australia/Sydney')
+        due = datetime(2026, 12, 11, 3, 0, tzinfo=zone)
+        self.assertEqual(archives.archive_due(self.store, zone, due.replace(hour=2))['result'], 'written')
+        schedule = backups.save_backup_schedule(self.store, enabled=True, run_time='03:00',
+                                                folder=str(self.destination), keep_count=7)
+        previous = backups.backup_due(self.store, zone, self.profile, due)
+        self.assertEqual(previous['result'], 'written')
+
+        tonight = due.replace(day=12)
+        claim = {'date': tonight.date().isoformat(), 'at_ms': int(tonight.timestamp() * 1_000),
+                 'revision': schedule['revision']}
+        backups._save(self.store, 'backup_last_attempt', claim)
+        interrupted_claim = self.store.setting('backup_last_attempt')
+        self.store = Store(self.store.database.parent)
+        self.assertIsNone(backups.backup_due(self.store, zone, self.profile, tonight + timedelta(minutes=4)))
+        self.assertIsNone(backups.backup_due(self.store, zone, self.profile, tonight + timedelta(minutes=5)))
+        self.assertEqual(self.store.setting('backup_last_attempt'), interrupted_claim)
+        self.assertEqual(list(self.destination.rglob('*.zip')), [self.artifact(previous)])
+
+        archive = archives.archive_due(self.store, zone, tonight + timedelta(minutes=5))
+        self.assertEqual((archive['result'], archive['passages']), ('written', 0))
+        backup = backups.backup_due(self.store, zone, self.profile, tonight + timedelta(minutes=5, seconds=30))
+        self.assertEqual(backup['result'], 'written')
+        self.assertEqual(len(list(self.destination.rglob('*.zip'))), 2)
+
+    def test_queued_manual_backup_can_run_while_scheduled_backup_waits_for_archive(self):
+        self.event(120)
+        zone = ZoneInfo('Australia/Sydney')
+        due = datetime(2026, 12, 12, 3, 0, tzinfo=zone)
+        backups.save_backup_schedule(self.store, enabled=True, run_time='03:00', folder=str(self.destination), keep_count=7)
+        self.assertIsNone(backups.backup_due(self.store, zone, self.profile, due))
+        self.assertEqual(backups.backup_status(self.store)['result'], 'waiting_for_archive')
+        self.assertEqual(backups.request_backup(self.store, self.profile)['result'], 'queued')
+        result = backups.backup_due(self.store, zone, self.profile, due)
+        self.assertEqual(result['result'], 'written')
+        self.assertIsNone(self.store.setting('backup_last_attempt'))
+        self.assertEqual(backups.validate_backup(self.artifact(result))['counts'],
+                         {'passages': 1, 'photos': 1, 'archives': 0})
+
+    def test_manual_backup_cannot_complete_a_pending_scheduled_claim(self):
+        zone = ZoneInfo('Australia/Sydney')
+        due = datetime(2026, 12, 12, 3, 0, tzinfo=zone)
+        schedule = backups.save_backup_schedule(self.store, enabled=True, run_time='03:00',
+                                                folder=str(self.destination), keep_count=7)
+        claim = {'date': due.date().isoformat(), 'at_ms': int(due.timestamp() * 1_000),
+                 'revision': schedule['revision'], 'completed': False}
+        backups._save(self.store, 'backup_last_attempt', claim)
+
+        backups.request_backup(self.store, self.profile)
+        self.assertEqual(backups.backup_due(self.store, zone, self.profile, due)['result'], 'written')
+        self.assertEqual(json.loads(self.store.setting('backup_last_attempt')), claim)
+
+        retry = due + timedelta(minutes=5)
+        self.assertIsNone(backups.backup_due(self.store, zone, self.profile, retry))
+        self.assertEqual(backups.backup_status(self.store)['result'], 'waiting_for_archive')
+        self.assertEqual(archives.archive_due(self.store, zone, retry)['result'], 'written')
+        self.assertEqual(backups.backup_due(self.store, zone, self.profile, retry)['result'], 'written')
+        self.assertIs(json.loads(self.store.setting('backup_last_attempt'))['completed'], True)
 
     def test_retention_counts_only_fully_verified_backups_and_keeps_unrelated_files(self):
         self.event()

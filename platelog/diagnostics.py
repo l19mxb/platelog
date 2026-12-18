@@ -427,7 +427,7 @@ def _snapshot(directory: Path, days: str, now_ms: int) -> tuple[dict, dict, dict
             backup_state = saved.get("backup_status", {})
             if isinstance(backup_state, dict):
                 result = backup_state.get("result")
-                config["latest_backup_result"] = result if isinstance(result, str) and result in {"never", "queued", "running", "verifying", "written", "error"} else None
+                config["latest_backup_result"] = result if isinstance(result, str) and result in {"never", "waiting_for_archive", "queued", "running", "verifying", "written", "error"} else None
                 config["latest_backup_counts"] = {key: backup_state[key] for key in ("backup_bytes", "completed_bytes", "total_bytes", "files_completed", "total_files", "passages", "photos", "archives")
                                                  if type(backup_state.get(key)) is int and backup_state[key] >= 0}
             zone = saved.get("display_timezone", "UTC")

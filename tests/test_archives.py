@@ -459,6 +459,55 @@ class ArchiveTests(unittest.TestCase):
         self.assertIsNone(archives.archive_due(self.store, zone, next_day.replace(minute=4)))
         self.assertEqual(archives.archive_due(self.store, zone, next_day.replace(minute=5))['result'], 'written')
 
+    def test_scheduled_completion_survives_a_later_manual_failure_and_tracks_revision(self):
+        zone = ZoneInfo('Australia/Sydney')
+        due = datetime(2026, 12, 10, 2, 0, tzinfo=zone)
+        self.assertFalse(archives.scheduled_archive_complete(self.store, due))
+        result = archives.archive_due(self.store, zone, due)
+        self.assertEqual((result['result'], result['passages']), ('written', 0))
+        self.assertIs(json.loads(self.store.setting('archive_last_attempt'))['completed'], True)
+
+        with patch.object(archives, '_probe', side_effect=archives.ArchiveUnavailable('Synthetic folder failure')):
+            self.assertEqual(archives.archive_now(self.store, now_ms=int(due.timestamp() * 1000))['result'], 'error')
+        self.assertTrue(archives.scheduled_archive_complete(Store(self.root), due.replace(hour=3)))
+        self.assertIsNone(archives.archive_due(self.store, zone, due.replace(hour=3)))
+
+        archives.save_archive_schedule(self.store, enabled=True, live_days=90, run_time='02:00', folder='')
+        self.assertFalse(archives.scheduled_archive_complete(self.store, due.replace(hour=3)))
+        self.assertEqual(archives.archive_due(self.store, zone, due.replace(hour=3))['result'], 'written')
+        self.assertTrue(archives.scheduled_archive_complete(self.store, due.replace(hour=3)))
+
+    def test_legacy_claim_requires_a_matching_successful_archive_status(self):
+        zone = ZoneInfo('Australia/Sydney')
+        due = datetime(2026, 12, 10, 2, 0, tzinfo=zone)
+        at_ms = int(due.timestamp() * 1000)
+        archives.archive_now(self.store, now_ms=at_ms)
+        claim = {'date': due.date().isoformat(), 'revision': '', 'at_ms': at_ms}
+        self.store.set_setting('archive_last_attempt', json.dumps(claim), 'Synthetic legacy archive claim')
+        self.assertTrue(archives.scheduled_archive_complete(self.store, due))
+        self.assertIsNone(archives.archive_due(self.store, zone, due.replace(hour=3)))
+
+        next_day = due.replace(day=11)
+        claim.update(date=next_day.date().isoformat(), at_ms=int(next_day.timestamp() * 1000))
+        self.store.set_setting('archive_last_attempt', json.dumps(claim), 'Synthetic interrupted claim')
+        self.assertFalse(archives.scheduled_archive_complete(self.store, next_day.replace(hour=3)))
+        self.assertEqual(archives.archive_due(self.store, zone, next_day.replace(hour=3))['result'], 'written')
+
+    def test_a_manual_success_cannot_complete_an_interrupted_scheduled_claim(self):
+        zone = ZoneInfo('Australia/Sydney')
+        due = datetime(2026, 12, 10, 2, 0, tzinfo=zone)
+        self.assertEqual(archives.archive_due(self.store, zone, due)['result'], 'written')
+        next_day = due.replace(day=11)
+        with patch.object(archives, 'archive_now', side_effect=RuntimeError('Interrupted before archive started')):
+            with self.assertRaises(RuntimeError):
+                archives.archive_due(self.store, zone, next_day)
+        self.assertEqual(archives.archive_status(self.store)['result'], 'written')
+        self.assertFalse(archives.scheduled_archive_complete(self.store, next_day))
+        self.assertEqual(archives.archive_now(self.store, now_ms=int(next_day.timestamp() * 1000))['result'], 'written')
+        self.assertFalse(archives.scheduled_archive_complete(self.store, next_day))
+        self.assertEqual(archives.archive_due(self.store, zone, next_day.replace(minute=5))['result'], 'written')
+        self.assertTrue(archives.scheduled_archive_complete(self.store, next_day))
+
 
 if __name__ == '__main__':
     unittest.main()

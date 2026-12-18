@@ -128,8 +128,7 @@ def referenced_images(db: sqlite3.Connection) -> set[str]:
     return {row[0] for row in db.execute("SELECT id FROM main.images UNION SELECT id FROM archive_images")}
 
 
-def archive_schedule(store) -> dict:
-    saved = store.setting("archive_schedule")
+def _archive_schedule(saved: str | None) -> dict:
     try:
         result = {**DEFAULT_SCHEDULE, **(json.loads(saved) if saved else {})}
     except (TypeError, ValueError) as error:
@@ -140,6 +139,38 @@ def archive_schedule(store) -> dict:
         not isinstance(result["folder"], str)):
         raise ArchiveUnavailable("The archive settings are invalid. Review them in Admin.")
     return result
+
+
+def archive_schedule(store) -> dict:
+    return _archive_schedule(store.setting("archive_schedule"))
+
+
+def _scheduled_attempt_succeeded(attempt: dict, saved_status: str | None) -> bool:
+    if "completed" in attempt:
+        return attempt["completed"] is True
+    # Older versions recorded only the claim and a general archive status.
+    # Match the exact attempt time so yesterday's status cannot satisfy today.
+    at_ms = attempt.get("at_ms")
+    if not saved_status or type(at_ms) is not int or at_ms < 0:
+        return False
+    status = json.loads(saved_status)
+    attempted_at = datetime.fromtimestamp(at_ms / 1000, timezone.utc).isoformat(timespec="seconds")
+    return (status.get("result") == "written" and
+            status.get("attempted_at") == status.get("last_success") == attempted_at)
+
+
+def scheduled_archive_complete(store, current: datetime) -> bool:
+    """Check the scheduled archive's completion for the given site-local day."""
+    with closing(store.connect()) as db:
+        settings = dict(db.execute("SELECT name,value FROM settings WHERE name IN "
+                                   "('archive_schedule','archive_last_attempt','archive_status')"))
+    config = _archive_schedule(settings.get("archive_schedule"))
+    if not config["enabled"]:
+        return True
+    attempt = json.loads(settings.get("archive_last_attempt") or "{}")
+    return (attempt.get("date") == current.date().isoformat() and
+            attempt.get("revision", "") == config.get("revision", "") and
+            _scheduled_attempt_succeeded(attempt, settings.get("archive_status")))
 
 
 def _plain(path: Path, *, directory: bool) -> os.stat_result:
@@ -231,8 +262,9 @@ def archive_status(store) -> dict:
 class _ArchiveProgress:
     """Publish actual work without adding an audit row for every hash chunk."""
 
-    def __init__(self, store, status):
+    def __init__(self, store, status, scheduled_claim=None):
         self.store, self.status = store, status
+        self.scheduled_claim = scheduled_claim
         self.last_written = time.monotonic()
 
     def report(self, phase, label, completed, total, unit, *, force=False, failed_phase=None):
@@ -249,6 +281,10 @@ class _ArchiveProgress:
         with closing(self.store.connect()) as db, db:
             db.execute("INSERT INTO settings VALUES ('archive_status',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
                        (json.dumps(self.status, separators=(",", ":")),))
+            if self.scheduled_claim is not None and self.status["result"] == "written":
+                completed = {**json.loads(self.scheduled_claim), "completed": True}
+                db.execute("UPDATE settings SET value=? WHERE name='archive_last_attempt' AND value=?",
+                           (json.dumps(completed), self.scheduled_claim))
         self.last_written = now
 
 
@@ -692,7 +728,7 @@ def _move_batch(store, destination, ids, quarter, now_ms, *, verification_progre
     return len(ids), len(snapshot["packets"]["rows"]), len(snapshot["images"]["rows"]), quarter
 
 
-def archive_now(store, *, now_ms=None) -> dict:
+def archive_now(store, *, now_ms=None, scheduled_claim=None) -> dict:
     now_ms = time.time_ns() // 1_000_000 if now_ms is None else now_ms
     if type(now_ms) is not int or now_ms < 0:
         raise ValueError("Use a valid archive time.")
@@ -708,7 +744,7 @@ def archive_now(store, *, now_ms=None) -> dict:
                           progress=dict(phase="preparing", label="Preparing archive verification.",
                                         completed=0, total=None, unit="steps"))
             store.set_setting("archive_status", json.dumps(status), "Quarterly archive started.")
-            progress = _ArchiveProgress(store, status)
+            progress = _ArchiveProgress(store, status, scheduled_claim)
             config = archive_schedule(store)
             destination = archive_folder(config["folder"], store.database.parent / "archives")
             if not config["folder"]:
@@ -795,9 +831,10 @@ def archive_due(store, display_zone, now=None) -> dict | None:
         if (previous.get("date") == current.date().isoformat() and
             previous.get("revision", "") == config.get("revision", "")):
             saved_status = db.execute("SELECT value FROM settings WHERE name='archive_status'").fetchone()
-            last_status = json.loads(saved_status[0]) if saved_status else {}
-            if last_status.get("result") == "written" or now_ms - previous.get("at_ms", now_ms) < RETRY_MS:
+            if (_scheduled_attempt_succeeded(previous, saved_status[0] if saved_status else None)
+                    or now_ms - previous.get("at_ms", now_ms) < RETRY_MS):
                 return None
-        claim = json.dumps({"date": current.date().isoformat(), "revision": config.get("revision", ""), "at_ms": now_ms})
+        claim = json.dumps({"date": current.date().isoformat(), "revision": config.get("revision", ""),
+                            "at_ms": now_ms, "completed": False})
         db.execute("INSERT INTO settings VALUES ('archive_last_attempt',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", (claim,))
-    return archive_now(store, now_ms=now_ms)
+    return archive_now(store, now_ms=now_ms, scheduled_claim=claim)

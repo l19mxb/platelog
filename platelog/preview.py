@@ -1486,7 +1486,7 @@ def archive_schedule_form(store: Store, csrf: str, zone: str, *, draft: dict | N
 def backup_status_view(status: dict) -> dict:
     """A small status allowlist: no backup contents, source paths or secrets."""
     result = status.get("result")
-    result = result if isinstance(result, str) and result in {"never", "queued", "running", "verifying", "written", "success", "error", "failed", "skipped"} else "unknown"
+    result = result if isinstance(result, str) and result in {"never", "waiting_for_archive", "queued", "running", "verifying", "written", "success", "error", "failed", "skipped"} else "unknown"
     last_success = status.get("last_success")
     if isinstance(last_success, dict):
         last_success = last_success.get("completed_at") or last_success.get("attempted_at")
@@ -1530,7 +1530,7 @@ def backup_schedule_form(store: Store, csrf: str, zone: str, recovery_config: Re
         available = {"available": False, "message": recovery_error}
     run_time = field("backup-run", "Nightly run time",
         f'<input type="time" name="run_time" value="{escape(str(schedule["run_time"]))}" required>',
-        f"Default: 03:00 in {zone}. PlateLog checks the schedule every 30 seconds while running. A full backup is separate from daily CSV reports and quarterly archives.")
+        f"Default: 03:00 in {zone}. If nightly archiving is enabled, a scheduled backup waits for a successful archive that night. PlateLog checks every 30 seconds.")
     keep = field("backup-keep", "Keep successful backups",
         f'<input type="number" name="keep_count" min="1" max="365" value="{escape(str(schedule["keep_count"]))}" required>',
         "Default: 7. Keep 1–365 successful full backups. Older backups created by this installation are removed only after a new backup is verified; unrelated files and failed attempts are retained.")

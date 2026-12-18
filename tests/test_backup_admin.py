@@ -214,11 +214,15 @@ class BackupAdminTests(unittest.IsolatedAsyncioTestCase):
         digest = 'b' * 64
         success = {'completed_at': '2026-12-11T03:01:00+11:00', 'backup_name': name, 'sha256': digest}
         for state in ({'result': 'written', **success, 'last_success': success},
-                      {'result': 'running', 'message': 'Preparing the next backup.', 'last_success': success}):
+                      {'result': 'running', 'message': 'Preparing the next backup.', 'last_success': success},
+                      {'result': 'waiting_for_archive', 'message': "Waiting for tonight's archive.", 'last_success': success}):
             self.store.set_setting('backup_status', json.dumps(state), 'Full backup status fixture')
             status, _, data = await request(self.app, 'GET', '/admin/backups/status', cookie=self.cookie)
             self.assertEqual(status, 200)
             result = json.loads(data)['status']
+            self.assertEqual(result['result'], state['result'])
+            if 'message' in state:
+                self.assertEqual(result['message'], state['message'])
             self.assertEqual((result['backup_name'], result['sha256']), (name, digest))
             _, _, page = await request(self.app, 'GET', ADMIN, cookie=self.cookie)
             self.assertIn(name.encode(), page)

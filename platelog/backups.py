@@ -284,6 +284,17 @@ def _save(store, name, value):
                    (name, json.dumps(value, separators=(',', ':'))))
 
 
+def _record_completed_backup(store, status, scheduled_attempt):
+    with closing(store.connect()) as db, db:
+        db.execute("INSERT INTO settings VALUES ('backup_status',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+                   (json.dumps(status, separators=(',', ':')),))
+        if scheduled_attempt is not None:
+            completed = {**scheduled_attempt, 'completed': True}
+            db.execute("UPDATE settings SET value=? WHERE name='backup_last_attempt' AND value=?",
+                       (json.dumps(completed, separators=(',', ':')),
+                        json.dumps(scheduled_attempt, separators=(',', ':'))))
+
+
 def backup_schedule(store):
     saved = store.setting('backup_schedule')
     return {**DEFAULT_SCHEDULE, **json.loads(saved)} if saved else DEFAULT_SCHEDULE.copy()
@@ -856,7 +867,7 @@ def backup_now(store, recovery_config, *, now_ms=None):
         return _perform_backup(store, recovery_config, now_ms=now_ms)
 
 
-def _perform_backup(store, recovery_config, *, now_ms=None):
+def _perform_backup(store, recovery_config, *, now_ms=None, scheduled_attempt=None):
     available = recovery_available(store, recovery_config)
     if not available['available']:
         raise BackupUnavailable(available['message'])
@@ -947,7 +958,7 @@ def _perform_backup(store, recovery_config, *, now_ms=None):
                       completed_at=completed, backup_bytes=backup_bytes, sha256=digest,
                       last_success={'completed_at': completed, 'backup_name': backup_name, 'sha256': digest,
                                     'bytes': backup_bytes, 'backup_bytes': backup_bytes, **counters})
-        _save(store, 'backup_status', status)
+        _record_completed_backup(store, status, scheduled_attempt)
         record_event(store.database.parent, 'backup.completed', 'backup', outcome='written',
                      passages=counters['passages'], photos=counters['photos'], files=len(inventory))
         return status
@@ -1003,18 +1014,35 @@ def _backup_due_locked(store, display_zone, recovery_config, now):
         saved = store.setting('backup_request')
         request = json.loads(saved) if saved else {}
         queued = request.get('state') == 'queued'
+        scheduled_attempt = None
         if not queued:
             if not config['enabled'] or current.time() < clock_time.fromisoformat(config['run_time']):
                 return None
+            day = current.date().isoformat()
             last = store.setting('backup_last_attempt')
             last = json.loads(last) if last else {}
-            if last.get('date', '') > current.date().isoformat():
+            if last.get('date', '') > day:
                 return None
-            if last.get('date') == current.date().isoformat() and last.get('revision', '') == config.get('revision', ''):
-                if backup_status(store).get('result') == 'written' or now_ms - last.get('at_ms', now_ms) < RETRY_MS:
+            previous = backup_status(store)
+            revision = config.get('revision', '')
+            if last.get('date') == day and last.get('revision', '') == revision:
+                if last.get('completed') is True:
                     return None
-            _save(store, 'backup_last_attempt', {'date': current.date().isoformat(), 'at_ms': now_ms,
-                                                'revision': config.get('revision', '')})
+                last_ms = last.get('at_ms')
+                if type(last_ms) is int:
+                    if ('completed' not in last and previous.get('result') == 'written'
+                            and previous.get('started_at') == _utc(last_ms)):
+                        return None
+                    if now_ms - last_ms < RETRY_MS:
+                        return None
+            if not archives.scheduled_archive_complete(store, current):
+                if previous.get('result') != 'waiting_for_archive':
+                    _save(store, 'backup_status', {'result': 'waiting_for_archive',
+                          'message': 'Scheduled backup is waiting for a successful archive. Check the Archives status.',
+                          'last_success': previous.get('last_success')})
+                return None
+            scheduled_attempt = {'date': day, 'at_ms': now_ms, 'revision': revision, 'completed': False}
+            _save(store, 'backup_last_attempt', scheduled_attempt)
         elif request.get('revision', '') != config.get('revision', ''):
             request['state'] = 'cancelled'
             _save(store, 'backup_request', request)
@@ -1024,7 +1052,7 @@ def _backup_due_locked(store, display_zone, recovery_config, now):
             request['state'] = 'running'
             _save(store, 'backup_request', request)
         try:
-            return _perform_backup(store, recovery_config, now_ms=now_ms)
+            return _perform_backup(store, recovery_config, now_ms=now_ms, scheduled_attempt=scheduled_attempt)
         except BackupUnavailable as error:
             status = {'result': 'error', 'message': str(error), 'last_success': backup_status(store).get('last_success')}
             _save(store, 'backup_status', status)
