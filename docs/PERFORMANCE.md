@@ -14,12 +14,12 @@ Two million passes over five years average about **1,100/day**. A 90-day live wi
 
 ## Backup count validation, 17 December 2026
 
-The [native Windows record](validation/windows-native-backup-scale-2026-12-17.json) identifies current `bf51fec` / `4607dacd` and its **859 passed tests**. **The 100,000 and two-million-pass/photo backup/restore checks passed**, including independent physical/data/archive comparison and recovered-function checks. A complete two-million-pass fixture contains 98,576 live passes, 1,901,424 archived passes and 20 quarterly files, with one New packet and one valid 195 byte JPEG per pass. Real camera updates or multiple images can retain more photos per pass. It uses actual SQL schemas rather than camera requests and does not modify the running Server VM.
+The [native Windows record](validation/windows-native-backup-scale-2026-12-17.json) identifies `bf51fec` / `4607dacd` and its **859 passed tests**. **The 100,000 and two-million-pass/photo backup/restore checks passed**, including independent physical/data/archive comparison and recovered-function checks. A complete two-million-pass fixture contains 98,576 live passes, 1,901,424 archived passes and 20 quarterly files, with one New packet and one valid 195 byte JPEG per pass. Real camera updates or multiple images can retain more photos per pass. It uses actual SQL schemas rather than camera requests and does not modify the running Server VM.
 
 | Software and dataset | Backup bytes | Create/verify (min) | Native restore (min) | Independent checks |
 | --- | ---: | ---: | ---: | --- |
-| Current `bf51fec`, 100,000 passes/photos | 264,255,029 | 5.2 | 3.0 | Passed |
-| Current `bf51fec`, 2,000,000 passes/photos | 4,260,803,159 | 88.0 | 44.1 | Passed |
+| `bf51fec`, 100,000 passes/photos | 264,255,029 | 5.2 | 3.0 | Passed |
+| `bf51fec`, 2,000,000 passes/photos | 4,260,803,159 | 88.0 | 44.1 | Passed |
 
 Source index/filename qualification took 12.1 seconds for the pilot and 4.4 minutes for the full source, without reopening source photo content. The full backup passed in about 88.0 minutes and shipped native restore passed in about 44.1 minutes; independent physical verification passed in 87.0 minutes and recovered-function checks passed. These count-test observations do not establish representative-image throughput.
 

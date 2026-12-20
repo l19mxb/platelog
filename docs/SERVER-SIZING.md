@@ -63,7 +63,7 @@ Measure actual saved JPEG sizes, photos and packets per pass during camera commi
 
 ## Acceptance before five-year retention
 
-The [dated native backup record](validation/windows-native-backup-scale-2026-12-17.json) identifies current `bf51fec` / `4607dacd` and its 859 tests. The 100,000 and two-million-pass/photo recovery checks passed backup, shipped native restore, independent comparisons and recovered-function checks. These count/integrity checks use 195 byte JPEGs on Windows 11, so representative photo-volume transfer and Windows Server acceptance remain required.
+The [dated native backup record](validation/windows-native-backup-scale-2026-12-17.json) identifies `bf51fec` / `4607dacd` and its 859 tests. The 100,000 and two-million-pass/photo recovery checks passed backup, shipped native restore, independent comparisons and recovered-function checks. These count/integrity checks use 195 byte JPEGs on Windows 11, so representative photo-volume transfer and Windows Server acceptance remain required.
 
 **Historic-search acceptance remains open:** on this two-million-pass fixture, an exact-registration query returning only ten rows took **62.4 seconds**; the ten-row page query took **17.5 seconds** with **40 total matches**. These were sequential Store/API calls, not HTTP or concurrent staff sessions. Agree acceptable latency and test the target server under the intended ten-desk load before approving five-year operation.
 

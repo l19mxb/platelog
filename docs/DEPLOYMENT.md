@@ -8,12 +8,12 @@ Use one reviewed release for acceptance testing and production. Installation is 
 | --- | --- |
 | Windows | Supported/licensed Windows Server 2025 x64 |
 | Python | Approved **CPython 3.15.3 x64**; reference libraries **SQLite 3.53.4 / OpenSSL 3.5.10** |
-| Package | **PlateLog-Windows-Offline.zip**, trusted SHA-256 and matching official Python installer |
+| Package | [Windows Setup](../README.md#windows-server-deployment) and its trusted SHA-256 checksum |
 | Five-year resources | Plan **8 vCPUs, 32 GB RAM, 120 GB OS + 6 TB usable local SSD data**; **24 TB usable separate backups** under the [one-photo sizing assumptions](SERVER-SIZING.md) |
 | Identity | **Local Service** by default; approved non-admin service identity for alternate supervision |
 | Name/certificate | Internal DNS name and trusted Server Authentication certificate; generated fallback available |
 
-The offline ZIP contains the app, setup/maintenance scripts, hash-locked wheels and guides. Python is supplied separately. GitHub's source download is not the deployment ZIP.
+The wizard bundle includes the approved Python installer, guides and the offline application ZIP with its hash-locked wheels. For a manual installation, use the application ZIP and its matching approved Python installer. [Manual installation commands](../IT-COMMANDS.md#1-install-and-start-on-the-server)
 
 The five-year target is **two million passes with photos**, not an established performance rating. Format 2 backups use bounded photo packs; multi-terabyte recovery windows and archive-search concurrency still require target-server acceptance. See the [IT server specification](SERVER-SIZING.md) before approving storage or this retention target. Use a dedicated data volume; local SSD data and separate backup capacity are additional to the OS disk.
 
@@ -31,9 +31,9 @@ See the [architecture diagram](ARCHITECTURE.md) and [IT commands](../IT-COMMANDS
 
 ## Deployment sequence
 
-1. Verify the ZIP and approved Python installer. Install to separate application, configuration and local data paths; the fresh data path must not exist.
-2. Run **Setup.ps1**, choose certificate management and set a unique **14+ character** Admin password. A fresh install contains no example reads.
-3. Register the built-in **PlateLog** startup task, or use IT's approved supervisor. Run under the configured non-admin identity and verify trusted HTTPS from a staff PC.
+1. Verify the wizard bundle's SHA-256 checksum. Transfer the ZIP to the server and extract it.
+2. Open **Start-PlateLog-Setup.cmd**, choose certificate management and set a unique **14+ character** Admin password. Use separate application, configuration and local data paths. Setup creates the fresh data folder.
+3. Check the **PlateLog** startup task under the approved non-admin service identity and verify trusted HTTPS from a staff PC.
 4. Sign in as **admin** and create **User accounts**. Staff sign-in starts required; Admin can explicitly make it optional under **Access & security**, preserving accounts and passwords. Approve the listener's network audience before allowing public viewing. Import the complete vehicle directory and review skips, duplicates and authorisation conflicts.
 5. Configure a camera and its HTTPS trust/credential. Re-register matching recovery media after launch/certificate changes. Verify a controlled crossing, time, photo, direction and replay.
 6. Test report destinations under the runtime identity, enable daily CSV, configure full backups and prove a restore. Verify startup and share access after reboot.
