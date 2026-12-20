@@ -59,6 +59,8 @@ For cameras, re-register the recovery media with camera transport `https`, stop 
 
 ## Recovery and maintenance
 
+For an existing installation, use [Offline Windows updates](../../docs/OFFLINE-UPDATES.md). The release ZIP defines supported direct upgrades and any required intermediate release. Use the elevated updater during a maintenance window.
+
 Full backups require the exact installed ZIP and approved Python installer registered during setup. Use Admin's **Test folder** under the real service identity before saving an export or backup destination. A mapped drive in an interactive session does not establish service access.
 
 `Restore-PlateLog.ps1` restores into a fresh local folder in recovery hold. It does not start listeners or enable background jobs. By default it runs the approved offline Python installer. To use an already approved runtime without changing Windows installer registration, supply `-PythonPath` for the exact version recorded by the backup package; a missing or mismatched runtime is rejected before publishing data. Older approved recovery archives remain supported. Register the restored task using its new `-SettingsPath`, start it in hold, and validate certificates, external paths and saved rules. After acceptance, stop it, run `Install-PlateLogTask.ps1 -UpdateExisting -ResumeAfterRecovery` with the same settings path, then start it. Repeat `-EnableCamera` where required. [Backup and restore](../../docs/BACKUP-RESTORE.md).

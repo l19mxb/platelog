@@ -17,6 +17,7 @@ SECTIONS = {
     "access": ("Access & security", "Control sign-in requirements and the administrator password."),
     "post-accounts": ("User accounts", "Manage operator usernames, passwords and account access for teams such as Main Gate and Reception."),
     "system": ("System", "Manage display time, Site Unregistered history, listener ports and service operation."),
+    "updates": ("Updates", "Check compatibility, stage a verified offline update and review update history."),
     "diagnostics": ("Diagnostics", "Download a support bundle for offline troubleshooting."),
 }
 
@@ -37,6 +38,7 @@ SEARCH_TERMS = {
     "access": "login sign in security authentication administrator admin password change required",
     "post-accounts": "user users account accounts post operator team username password reset enable disable active sessions revoke audit activity login sign in main gate reception",
     "system": "system display time date timezone time zone clock ntp ports staff camera listener restart service site unregistered history days repeat vehicle previous visits",
+    "updates": "offline update upgrade patch version release compatible compatibility jump bridge zip sha256 checksum rollback history stage",
     "diagnostics": "debug logs errors fault support download bundle troubleshooting one two three days all",
 }
 
@@ -95,13 +97,16 @@ def field(key: str, label: str, control: str, help_text: str = "", *, wide: bool
 
 
 def admin_shell(section: str, content: str, csrf: str, *, message: str = "", error: bool = False,
-                actions: str = "", heading: str = "", description: str | None = None) -> str:
+                actions: str = "", heading: str = "", description: str | None = None,
+                show_updates: bool = False) -> str:
     section = section if section in SECTIONS else "axis-cameras"
     title, intro = SECTIONS[section]
     title = heading or title
     intro = description if description is not None else intro
     links, options = [], []
     for key, (label, description_text) in SECTIONS.items():
+        if key == "updates" and not show_updates:
+            continue
         current = ' aria-current="page"' if key == section else ""
         links.append(f'<a href="{section_url(key)}" data-admin-search-link '
                      f'data-search="{escape(setting_search_text(key))}"{current}>'
@@ -181,6 +186,8 @@ CSS = """
 .admin-page button:hover, .admin-content .camera-add:hover { filter:brightness(.95); }
 .admin-content .form-actions { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
 .admin-content .form-note { color:#4b5d70; font-size:14px; margin:0; }
+.admin-content .update-command { background:#f4f7fa; border:1px solid #d3dce5; border-radius:5px;
+    max-width:100%; padding:12px; white-space:pre-wrap; overflow-wrap:anywhere; user-select:all; }
 .admin-content .notice { background:#edf4fa; padding:12px 14px; border-left:3px solid #194b79; margin:0 0 20px; }
 .admin-content .notice.error { border-color:#a32c2c; color:#7c2323; background:#fff2f2; }
 .admin-content .notice:empty { display:none; }
@@ -272,6 +279,34 @@ JS = r"""
 (() => {
     const nav = document.querySelector('[data-admin-nav]');
     nav?.addEventListener('change', () => { location.href = nav.value; });
+    const updateForm = document.querySelector('[data-update-stage]');
+    updateForm?.addEventListener('submit', async event => {
+        event.preventDefault();
+        const result = updateForm.querySelector('[data-update-result]');
+        const button = updateForm.querySelector('button[type="submit"]');
+        const file = updateForm.elements.package.files[0];
+        if (!file || !file.size || file.size > Number(updateForm.dataset.maxBytes)) {
+            result.textContent = 'Choose a non-empty ZIP up to 128 MiB.';
+            return;
+        }
+        button.disabled = true;
+        result.textContent = 'Uploading and checking the offline ZIP…';
+        try {
+            const response = await fetch(updateForm.action, {method: 'POST', redirect: 'error',
+                headers: {'Content-Type': 'application/zip', 'X-PlateLog-CSRF': updateForm.elements.csrf.value,
+                          'X-PlateLog-SHA256': updateForm.elements.sha256.value.trim()}, body: file});
+            const data = await response.json();
+            if (response.ok && data.status === 'ready') {
+                location.href = '/admin?section=updates';
+                return;
+            }
+            result.textContent = data.message || data.detail || 'The update could not be staged.';
+        } catch {
+            result.textContent = 'The update could not be staged. Check your connection and try again.';
+        } finally {
+            button.disabled = false;
+        }
+    });
     const search = document.querySelector('[data-admin-search]');
     if (search) {
         const sidebar = search.closest('.admin-sidebar');

@@ -17,6 +17,7 @@ from html import escape
 from io import BytesIO
 from pathlib import Path
 from sqlite3 import Row
+from tempfile import NamedTemporaryFile
 from threading import Event, Lock
 from typing import Annotated, Callable
 from urllib.parse import parse_qs, urlencode, urlsplit
@@ -59,7 +60,8 @@ from .receiver import CAMERA_ID_PATTERN, CAMERAS, ID_PATTERN
 from .tester import TESTER_CAMERA, TESTER_NAME, build_tester_bundle, tester_uri
 from .register_stats import render_stats
 from .registered_refresh import refresh_due_registrations, refresh_schedule, refresh_status, save_refresh_schedule
-from .recovery import RecoveryProfile
+from .recovery import RecoveryError, RecoveryProfile
+from . import update_admin
 from .store import CameraChangedError, RegistrationChanged, Store
 from .vapix_credentials import validate_vapix_password
 from .time_ranges import form_controls as time_range_controls, resolve_window, time_bound
@@ -1701,6 +1703,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
     password_check = asyncio.Lock()
     import_secret = secrets.token_bytes(32)
     restarting = False
+    update_release = update_admin.release_for(recovery_config, store.database.parent) if production else None
+    update_upload = asyncio.Lock()
 
     def transport_ok(request: Request) -> bool:
         return allow_http_admin or request.url.scheme == "https"
@@ -1975,6 +1979,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         elif camera_selection is not None or camera_error or camera_saved:
             section = "axis-cameras"
         section = section if section in SECTIONS and section != "alarms" else "axis-cameras"
+        if section == "updates" and update_release is None:
+            section = "axis-cameras"
         zone = store.setting("display_timezone") or str(display_zone)
         try:
             activity_zone = ZoneInfo(zone)
@@ -2085,6 +2091,12 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             content = backup_schedule_form(store, csrf, zone, recovery_config, draft=backup_draft,
                                            folder_result=backup_folder_result, recovery_hold=recovery_hold,
                                            recovery_error=recovery_error)
+        elif section == "updates":
+            backup = backup_status_view(backup_status(store))
+            latest = (format_timestamp(backup["last_success"], zone, fallback="None yet")
+                      if backup["sha256"] != "None yet" else "None yet")
+            content = update_admin.updates_panel(store, csrf, recovery_config, update_release, latest,
+                                                 recovery_hold=recovery_hold)
         elif section == "retention":
             retention = store.retention()
             counts, _ = store.admin_overview()
@@ -2156,7 +2168,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                 + admin_activity.activity_controls(activity_data, activity_url, query=activity_query)
                 + admin_activity.admin_activity_list(activity_data.rows, activity_zone)
                 + admin_activity.activity_pagination(activity_data, activity_url, query=activity_query) + '</section>')
-        shell = admin_shell(section, content, csrf, message=message, error=status >= 400, actions=actions)
+        shell = admin_shell(section, content, csrf, message=message, error=status >= 400, actions=actions,
+                            show_updates=update_release is not None)
         return HTMLResponse(page("Admin", shell, recovery_hold=recovery_hold), status_code=status)
 
     @app.get("/admin", response_class=HTMLResponse)
@@ -2227,6 +2240,63 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         if not hmac.compare_digest(csrf.encode(), fields.get("csrf", "").encode()):
             raise HTTPException(403, "Reload the Admin page before submitting.")
         return csrf, fields
+
+    @app.post("/admin/updates/stage")
+    async def stage_update(request: Request):
+        csrf = admin_csrf(request)
+        if not csrf:
+            raise HTTPException(403, "Sign in as administrator.")
+        if not hmac.compare_digest(csrf.encode(), request.headers.get("x-platelog-csrf", "").encode()):
+            raise HTTPException(403, "Reload the Admin page before submitting.")
+        if update_release is None:
+            raise HTTPException(404, "Offline updates are unavailable on this installation.")
+        if recovery_hold:
+            raise HTTPException(409, "Finish recovery hold before staging an update.")
+        if request.headers.get("content-type") != "application/zip":
+            raise HTTPException(415, "Upload the approved Windows Server update ZIP.")
+        digest = request.headers.get("x-platelog-sha256", "").lower()
+        if not re.fullmatch(update_admin.HEX, digest):
+            raise HTTPException(400, "Enter the approved 64-character SHA-256 checksum.")
+        length = request.headers.get("content-length")
+        maximum = update_admin.MAX_UPDATE_ZIP_BYTES
+        if length is not None:
+            if not length.isascii() or not length.isdecimal():
+                raise HTTPException(400, "Invalid Content-Length.")
+            if len(length) > 10 or int(length) > maximum:
+                raise HTTPException(413, "The update ZIP exceeds 128 MiB.")
+        if update_upload.locked():
+            raise HTTPException(409, "Another update ZIP is being checked.")
+        async with update_upload:
+            uploaded = None
+            try:
+                folder = await run_in_threadpool(update_admin.staging_directory, store.database.parent, create=True)
+                size = 0
+                with NamedTemporaryFile(dir=folder, prefix=".upload-", delete=False) as output:
+                    uploaded = Path(output.name)
+                    async with asyncio.timeout(120):
+                        async for block in request.stream():
+                            size += len(block)
+                            if size > maximum:
+                                raise HTTPException(413, "The update ZIP exceeds 128 MiB.")
+                            await run_in_threadpool(output.write, block)
+                if not size:
+                    raise HTTPException(400, "Choose a non-empty update ZIP.")
+                if admin_csrf(request) != csrf:
+                    raise HTTPException(403, "Reload the Admin page before submitting.")
+                result = await run_in_threadpool(update_admin.stage_package, uploaded, digest, update_release, folder)
+            except TimeoutError as error:
+                raise HTTPException(408, "The update ZIP did not arrive within two minutes.") from error
+            except (OSError, RecoveryError) as error:
+                raise HTTPException(409, "PlateLog could not write to the update staging folder.") from error
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from error
+            finally:
+                if uploaded:
+                    uploaded.unlink(missing_ok=True)
+        if result["status"] == "ready":
+            await run_in_threadpool(store.record_admin_activity, "Offline update staged for " + result["target_commit"][:12])
+        return JSONResponse(result, status_code=200 if result["status"] == "ready" else 409,
+                            headers={"Cache-Control": "no-store"})
 
     @app.post("/admin/diagnostics/download")
     async def download_diagnostics(request: Request):
@@ -2347,7 +2417,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                 + admin_activity.activity_controls(recent, "/admin/alarms", query=activity_query)
                 + alarm_activity(recent.rows, zone,
                     pagination=admin_activity.activity_pagination(recent, "/admin/alarms", query=activity_query)) + '</section>')
-        shell = admin_shell("alarms", content, csrf, message=message, error=status >= 400, actions=add)
+        shell = admin_shell("alarms", content, csrf, message=message, error=status >= 400, actions=add,
+                            show_updates=update_release is not None)
         return HTMLResponse(page("Alarm rules", shell), status_code=status)
 
     @app.get("/admin/alarms", response_class=HTMLResponse)
@@ -2421,7 +2492,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         description = "Review repeated registrations and their linked cardholders." if view == "duplicates" else "Review entries that could not be added to the registered list."
         shell = admin_shell("registered-vehicles", content, csrf, heading=title,
                             description=description,
-                            actions='<a href="/admin?section=registered-vehicles">Back to list</a>')
+                            actions='<a href="/admin?section=registered-vehicles">Back to list</a>',
+                            show_updates=update_release is not None)
         return HTMLResponse(page(title, shell))
 
     @app.get("/admin/import-review/{run_id}/skipped.csv")
@@ -2786,7 +2858,7 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             <div class="form-actions"><button class="danger" type="submit">Remove camera</button>
             <a href="/admin?section=axis-cameras">Cancel</a></div></form></section>'''
         return HTMLResponse(page("Remove camera", admin_shell("axis-cameras", content, csrf, message=message,
-                            error=status >= 400)), status_code=status)
+                            error=status >= 400, show_updates=update_release is not None)), status_code=status)
 
     @app.get("/admin/cameras/remove", response_class=HTMLResponse)
     def confirm_camera_removal(request: Request, camera: str = ""):

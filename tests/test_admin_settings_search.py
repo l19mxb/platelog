@@ -30,7 +30,7 @@ class Controls(HTMLParser):
 
 class AdminSettingsSearchTests(unittest.TestCase):
     def test_search_discovers_all_sections_without_changing_current_route(self):
-        html = admin_shell('archives', '<section>Existing settings</section>', 'csrf-example')
+        html = admin_shell('archives', '<section>Existing settings</section>', 'csrf-example', show_updates=True)
         controls = Controls(html)
         self.assertEqual({link['href'] for link in controls.search_links},
                          {section_url(key) for key in SECTIONS})
@@ -41,8 +41,12 @@ class AdminSettingsSearchTests(unittest.TestCase):
         self.assertIn('>User accounts<', html)
         self.assertNotIn('>Post accounts<', html)
 
+    def test_updates_section_is_hidden_on_other_installations(self):
+        html = admin_shell('archives', '', 'csrf-example')
+        self.assertNotIn('/admin?section=updates', html)
+
     def test_setting_search_index_covers_common_admin_tasks_and_legacy_account_name(self):
-        controls = Controls(admin_shell('system', '', 'csrf-example'))
+        controls = Controls(admin_shell('system', '', 'csrf-example', show_updates=True))
         index = {link['href']: link['data-search'] for link in controls.search_links}
         examples = {
             '/admin/alarms': ('smtp', 'vapix', 'relay'),
@@ -53,6 +57,7 @@ class AdminSettingsSearchTests(unittest.TestCase):
             '/admin?section=system': ('history', 'site', 'unregistered', 'days', 'previous', 'visits'),
             '/admin?section=axis-cameras': ('regstat', 'kiosk', 'endpoint', 'name', 'psf'),
             '/admin?section=registered-vehicles': ('replace', 'paste', 'manual', 'current', 'name', 'psf'),
+            '/admin?section=updates': ('version', 'patch', 'rollback', 'checksum'),
         }
         for target, words in examples.items():
             for word in words:

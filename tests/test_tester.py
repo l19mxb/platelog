@@ -157,13 +157,15 @@ class TesterCameraTests(unittest.TestCase):
         self.assertEqual(len(digests), 10)
 
 
-async def request(app, method, path, *, fields=None, cookie='', scheme='https'):
-    body = urlencode(fields or {}).encode() if fields is not None else b''
+async def request(app, method, path, *, fields=None, cookie='', scheme='https', raw=None, extra_headers=()):
+    body = raw if raw is not None else b''
     headers = [(b'host', b'platelog.example.internal'), (b'origin', f'{scheme}://platelog.example.internal'.encode())]
     if fields is not None:
+        body = urlencode(fields).encode()
         headers += [(b'content-type', b'application/x-www-form-urlencoded'), (b'content-length', str(len(body)).encode())]
     if cookie:
         headers.append((b'cookie', cookie.encode()))
+    headers.extend(extra_headers)
     path, _, query = path.partition('?')
     scope = {'type': 'http', 'asgi': {'version': '3.0', 'spec_version': '2.3'}, 'http_version': '1.1', 'method': method,
              'scheme': scheme, 'path': path, 'raw_path': path.encode(), 'query_string': query.encode(), 'root_path': '',

@@ -17,7 +17,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 SOURCE = Path(__file__).resolve().parents[2]
 PRODUCTION_DOCS = frozenset({"docs/DEPLOYMENT.md", "docs/PRODUCTION-READINESS.md", "docs/HARDENING.md",
     "docs/ARCHITECTURE.md", "docs/CERTIFICATES.md", "docs/BACKUP-RESTORE.md", "docs/ARCHIVING.md",
-    "docs/CAMERA-MONITORING.md", "docs/PERFORMANCE.md", "docs/SERVER-SIZING.md", "docs/REGSTAT.md", "docs/ADMIN-ACTIVITY.md",
+    "docs/CAMERA-MONITORING.md", "docs/PERFORMANCE.md", "docs/SERVER-SIZING.md", "docs/REGSTAT.md", "docs/ADMIN-ACTIVITY.md", "docs/OFFLINE-UPDATES.md",
     "docs/validation/windows-native-backup-scale-2026-12-17.json",
     "docs/validation/windows-native-status-polling-2026-12-18.json",
     "docs/validation/windows-server-export-2026-12-07.json",
@@ -25,6 +25,7 @@ PRODUCTION_DOCS = frozenset({"docs/DEPLOYMENT.md", "docs/PRODUCTION-READINESS.md
     "docs/validation/windows-server-regstat-dark-2026-12-16.json"})
 SETUP_FILES = {"Setup.ps1": "Setup.ps1", "Start-PlateLog.ps1": "Start-PlateLog.ps1",
                "Restore-PlateLog.ps1": "Restore-PlateLog.ps1", "Install-PlateLogTask.ps1": "Install-PlateLogTask.ps1",
+               "Update-PlateLog.ps1": "Update-PlateLog.ps1",
                "Set-PlateLogCertificate.ps1": "Set-PlateLogCertificate.ps1",
                "CertificateSetup.ps1": "setup/CertificateSetup.ps1",
                "check_certificate.py": "setup/check_certificate.py", "bootstrap_admin.py": "setup/bootstrap_admin.py"}
@@ -38,7 +39,27 @@ def git(*args) -> bytes:
     return subprocess.check_output(["git", "-C", str(SOURCE), *args])
 
 
-def build(wheels: Path, output: Path, *, commit="HEAD") -> dict:
+def update_policy(revision: str, upgrade_from, upgrade_via) -> dict:
+    """Bind a tested compatibility decision to exact installed release IDs."""
+    def release_id(value):
+        if not re.fullmatch(r"[0-9a-f]{40}", value) or value == revision:
+            raise ValueError("Use the exact 40-character commit of an earlier Windows release.")
+        return value
+
+    sources = {release_id(value) for value in upgrade_from}
+    bridges = {}
+    for value in upgrade_via:
+        source, separator, bridge = value.partition(":")
+        if not separator:
+            raise ValueError("Use SOURCE_COMMIT:INTERMEDIATE_COMMIT for an upgrade bridge.")
+        source, bridge = release_id(source), release_id(bridge)
+        if source in sources or source in bridges or bridge not in sources or source == bridge:
+            raise ValueError("An intermediate release must be allowed to upgrade directly to this package.")
+        bridges[source] = bridge
+    return {"schema_version": 1, "data_policy": "cold-copy", "from_commits": sorted(sources), "bridge_commits": bridges}
+
+
+def build(wheels: Path, output: Path, *, commit="HEAD", release_version=None, upgrade_from=(), upgrade_via=()) -> dict:
     if output.exists() or output.with_suffix(output.suffix + ".sha256").exists() or output.parent.joinpath("Build-Receipt.json").exists():
         raise FileExistsError("Choose a new output filename; release archives are not overwritten.")
     revision = git("rev-parse", "--verify", commit + "^{commit}").decode().strip()
@@ -65,7 +86,12 @@ def build(wheels: Path, output: Path, *, commit="HEAD") -> dict:
                 or name.startswith("examples/VehicleImages/") and name.endswith(".jpg")):
             files[name] = data
     for original, target in SETUP_FILES.items():
-        files[target] = source["deploy/windows-server/" + original]
+        name = "deploy/windows-server/" + original
+        if original == "Update-PlateLog.ps1" and name not in source:
+            if upgrade_from or upgrade_via:
+                raise ValueError("This revision cannot be packaged as an update.")
+            continue
+        files[target] = source[name]
     start = source["deploy/windows-server/README.md"].decode("utf-8")
     start = start.replace("../../IT-COMMANDS.md", "IT-COMMANDS.md").replace("../../docs/", "docs/").replace("../../examples/", "examples/")
     files["START-HERE.md"] = (start + f"\nPackaged Git revision: `{revision}`.\n").encode()
@@ -107,10 +133,17 @@ def build(wheels: Path, output: Path, *, commit="HEAD") -> dict:
     tests = sum(sum(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_")
                     for node in ast.walk(ast.parse(data)))
                 for name, data in files.items() if name.startswith("app/tests/test_") and name.endswith(".py"))
-    files["SOURCE-REVISION.json"] = json.dumps({"commit": revision, "tree": tree,
+    release = {"commit": revision, "tree": tree,
         "distribution": "windows-server", "launch_command": "run",
         "python_reference": "3.15.3", "sqlite_reference": "3.53.4", "openssl_reference": "3.5.10", "inventory_sha256": sha(inventory_bytes),
-        "tests_expected": tests, "application_files_sha256": app_paths}, sort_keys=True, indent=2).encode()
+        "tests_expected": tests, "application_files_sha256": app_paths}
+    if release_version is not None:
+        if not re.fullmatch(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}", release_version):
+            raise ValueError("Use a release version such as 1.2.0.")
+        release["release_version"] = release_version
+    if upgrade_from or upgrade_via:
+        release["update"] = update_policy(revision, upgrade_from, upgrade_via)
+    files["SOURCE-REVISION.json"] = json.dumps(release, sort_keys=True, indent=2).encode()
     files["SHA256SUMS.txt"] = "".join(f"{sha(data)}  {name}\n" for name, data in sorted(files.items())).encode("ascii")
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("xb") as stream, ZipFile(stream, "w", ZIP_DEFLATED) as archive:
@@ -123,7 +156,9 @@ def build(wheels: Path, output: Path, *, commit="HEAD") -> dict:
     receipt = {"source_commit": revision, "source_tree": tree, "archive": str(output.resolve()),
                "archive_sha256": digest, "archive_bytes": output.stat().st_size, "locked_wheels": len(versions),
                "manifest_entries": len(files) - 1, "tests_expected": tests, "app_paths_matched_exactly": len(app_paths),
-               "setup_files_sha256": {name: sha(files[name]) for name in SETUP_FILES.values()}}
+               "setup_files_sha256": {name: sha(files[name]) for name in SETUP_FILES.values() if name in files}}
+    if "update" in release:
+        receipt["update"] = release["update"]
     output.parent.joinpath("Build-Receipt.json").write_bytes((json.dumps(receipt, indent=2) + "\n").encode())
     return receipt
 
@@ -133,5 +168,11 @@ if __name__ == "__main__":
     cli.add_argument("--wheels", type=Path, required=True)
     cli.add_argument("--output", type=Path, default=Path("PlateLog-Windows-Offline.zip"))
     cli.add_argument("--commit", default="HEAD")
+    cli.add_argument("--release-version", help="Optional three-part display version")
+    cli.add_argument("--upgrade-from", action="append", default=[], metavar="COMMIT",
+                     help="Exact Windows release ID with a verified direct upgrade to this build. Repeat as needed.")
+    cli.add_argument("--upgrade-via", action="append", default=[], metavar="SOURCE:INTERMEDIATE",
+                     help="Require a supported intermediate Windows release for the given source release.")
     args = cli.parse_args()
-    print(json.dumps(build(args.wheels, args.output, commit=args.commit)))
+    print(json.dumps(build(args.wheels, args.output, commit=args.commit, release_version=args.release_version,
+                           upgrade_from=args.upgrade_from, upgrade_via=args.upgrade_via)))
