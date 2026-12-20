@@ -112,11 +112,11 @@ def _status_time(value) -> str:
     return "—"
 
 
-def _windows_command(profile, digest: str) -> str:
+def _windows_command(profile) -> str:
     script = str(profile.package_dir / "Update-PlateLog.ps1").replace("'", "''")
     settings = str(profile.configuration_dir / "installation.json").replace("'", "''")
     return (f"& '{script}' -SettingsPath '{settings}' "
-            f"-UseStaged -ExpectedSha256 '{digest}'")
+            "-UseStaged -ExpectedSha256 '<SHA-256 from the approved release channel>'")
 
 
 def updates_panel(store, csrf: str, profile, release: dict, latest_backup: str, *, recovery_hold=False) -> str:
@@ -154,8 +154,8 @@ def updates_panel(store, csrf: str, profile, release: dict, latest_backup: str, 
             <p>Direct update from <code>{current_version}</code> to <code>{target_version}</code> is supported.</p>
             <p>Target revision <code>{escape(staged["target_commit"])}</code></p>
             <p>SHA-256 <code>{digest}</code></p>
-            <p>Run this command on the PlateLog host in Windows PowerShell as Administrator during a maintenance window.</p>
-            <pre class="update-command" tabindex="0">{escape(_windows_command(profile, digest))}</pre></section>'''
+            <p>Enter the independently approved SHA-256 in the command. Run it on the PlateLog host in Windows PowerShell as Administrator during a maintenance window.</p>
+            <pre class="update-command" tabindex="0">{escape(_windows_command(profile))}</pre></section>'''
     history_table = f'''<table><thead><tr><th scope="col">Date</th><th scope="col">Result</th>
             <th scope="col">From</th><th scope="col">To</th></tr></thead><tbody>{''.join(rows)}</tbody></table>''' if rows else ''
     last_checked = _status_time(status.get("at_utc"))

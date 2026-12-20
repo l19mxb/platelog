@@ -56,6 +56,8 @@ def update_policy(revision: str, upgrade_from, upgrade_via) -> dict:
         if source in sources or source in bridges or bridge not in sources or source == bridge:
             raise ValueError("An intermediate release must be allowed to upgrade directly to this package.")
         bridges[source] = bridge
+    if len(sources) + len(bridges) > 256:
+        raise ValueError("The compatibility declaration can contain at most 256 source releases.")
     return {"schema_version": 1, "data_policy": "cold-copy", "from_commits": sorted(sources), "bridge_commits": bridges}
 
 
@@ -138,7 +140,7 @@ def build(wheels: Path, output: Path, *, commit="HEAD", release_version=None, up
         "python_reference": "3.15.3", "sqlite_reference": "3.53.4", "openssl_reference": "3.5.10", "inventory_sha256": sha(inventory_bytes),
         "tests_expected": tests, "application_files_sha256": app_paths}
     if release_version is not None:
-        if not re.fullmatch(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}", release_version):
+        if not re.fullmatch(r"(?:0|[1-9][0-9]{0,5})(?:\.(?:0|[1-9][0-9]{0,5})){2}", release_version):
             raise ValueError("Use a release version such as 1.2.0.")
         release["release_version"] = release_version
     if upgrade_from or upgrade_via:

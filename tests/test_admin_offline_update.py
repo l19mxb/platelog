@@ -89,6 +89,7 @@ class AdminOfflineUpdateTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b'1.5.0', page)
         self.assertIn(b'PlateLog&#x27;&#x27;s release', page)
         self.assertIn(b'-UseStaged -ExpectedSha256', page)
+        self.assertIn(b'&lt;SHA-256 from the approved release channel&gt;', page)
         self.assertIn(b'Windows PowerShell as Administrator', page)
 
     async def test_chunks_over_limit_and_missing_data_are_rejected(self):

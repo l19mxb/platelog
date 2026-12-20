@@ -87,6 +87,14 @@ function Write-UpdateStatus([string]$State, [string]$Message) {
     Write-Host $Message
 }
 
+function Write-UpdateJournal([string]$Phase) {
+    $record = [ordered]@{ schema_version=1; id=$id; phase=$Phase; at_utc=[DateTimeOffset]::UtcNow.ToString('o')
+        from_commit=$fromCommit; to_commit=$toCommit; package=$package; data=$data; configuration=$config
+        workspace=$workspace; retained_package=$retainedPackage; retained_data=$retainedData; saved_configuration=$savedConfig
+        trial_task=$trialTaskName; originally_running=$originalRunning }
+    Write-UpdateJson $journalPath $record
+}
+
 function Test-UpdateHealth([string]$Python, [string]$Address, [bool]$Hold) {
     $code = @'
 import http.client, json, socket, ssl, sys, time
@@ -133,7 +141,7 @@ with sqlite3.connect((root / "platelog.sqlite3").as_uri() + "?mode=ro", uri=True
     settings = dict(db.execute("SELECT name, value FROM settings WHERE name IN ("
         "'archive_status', 'backup_status', 'daily_csv_status', 'registered_refresh_status', 'archive_schedule')"))
     for name in ("archive_status", "backup_status", "daily_csv_status", "registered_refresh_status"):
-        if json.loads(settings.get(name, "{}")).get("result") in {"running", "queued", "waiting_for_archive"}:
+        if json.loads(settings.get(name, "{}")).get("result") in {"running", "queued", "waiting_for_archive", "verifying"}:
             raise SystemExit("Wait for the current PlateLog maintenance job to finish before updating.")
     folder = json.loads(settings.get("archive_schedule", "{}")).get("folder")
     if folder and not local(folder):
@@ -244,10 +252,12 @@ $rollbackRoot = Join-Path (Split-Path -Parent $data) ('.platelog-rollback-' + $i
 $retainedData = Join-Path $rollbackRoot 'previous-data'
 $trialSettingsPath = Join-Path $config ('update-trial-' + $id + '.json')
 $trialTaskName = 'PlateLog update trial ' + $id
+$journalDirectory = Get-LocalUpdatePath (Join-Path $config 'update-recovery')
+$journalPath = Join-Path $journalDirectory ($id + '.json')
 $history = @(); $fromCommit = ''; $toCommit = ''
 $statusStarted = $false; $normalDisabled = $false; $configChanged = $false; $trialRegistered = $false; $normalActivationAttempted = $false
 $previousDirectory = [Environment]::CurrentDirectory
-$locationSet = $false
+$locationSet = $false; $workspaceCreated = $false; $transcriptStarted = $false
 try {
     if (Test-Path -LiteralPath $statusPath -PathType Leaf) {
         if ((Get-Item -LiteralPath $statusPath).Length -gt 65536) { throw 'The previous update status requires local review.' }
@@ -256,6 +266,7 @@ try {
         $history = @($previous.history | Where-Object { $_ } | Select-Object -First 10)
     }
     New-PrivateUpdateDirectory $workspace
+    $workspaceCreated = $true
     [IO.File]::Copy($PackageZip,$retainedZip,$false)
     if ((Get-FileHash -LiteralPath $retainedZip -Algorithm SHA256).Hash -ine $ExpectedSha256) {
         throw 'The ZIP does not match the independently approved SHA-256.'
@@ -282,6 +293,11 @@ try {
     $locationSet = $true
     [Environment]::CurrentDirectory = $workspace
     Assert-IdleDatabase $basePython
+    if (!(Test-Path -LiteralPath $journalDirectory -PathType Container)) { New-PrivateUpdateDirectory $journalDirectory }
+    if (!(Get-Acl -LiteralPath $journalDirectory).AreAccessRulesProtected) { throw 'The update recovery journal directory must have private permissions.' }
+    $null = Start-Transcript -LiteralPath (Join-Path $workspace 'Update.log')
+    $transcriptStarted = $true
+    Write-UpdateJournal 'preparing'
     $statusStarted = $true
     Write-UpdateStatus 'preparing' 'Preparing the offline update and cold rollback storage.'
     [long]$systemReserve = (Get-SnapshotSize $config) + 1GB
@@ -300,8 +316,10 @@ try {
     if ($dataDrive.AvailableFreeSpace -lt ($dataBytes + 1GB)) { throw 'There is too little data disk space for a complete cold rollback copy.' }
     Write-UpdateStatus 'applying' 'PlateLog is offline while Windows prepares the candidate and the rollback copy.'
     Copy-ColdTree $config $savedConfig 'update.lock'
+    Write-UpdateJournal 'replacing-data'
     [IO.Directory]::Move($data,$retainedData)
     Copy-ColdTree $retainedData $data
+    Write-UpdateJournal 'replacing-package'
     [IO.Directory]::Move($package,$retainedPackage)
     [IO.Directory]::Move($unpacked,$package)
     # The reviewed helper is loaded only after the independently verified ZIP is installed.
@@ -334,6 +352,7 @@ try {
     $trialAction = New-ScheduledTaskAction -Execute $powershell -Argument $trialArgs -WorkingDirectory $package
     $trialPrincipal = New-ScheduledTaskPrincipal -UserId 'S-1-5-19' -LogonType ServiceAccount -RunLevel Limited
     $trialOptions = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 6)
+    Write-UpdateJournal 'isolated-trial'
     Register-ScheduledTask -TaskName $trialTaskName -TaskPath '\' -Action $trialAction -Principal $trialPrincipal -Settings $trialOptions | Out-Null
     $trialRegistered = $true
     Start-ScheduledTask -TaskName $trialTaskName -TaskPath '\'
@@ -345,10 +364,13 @@ try {
 
     $register = @('-E','-s','-B','-m','platelog','recovery-register','--settings',$SettingsPath,'--package-zip',$newZip,
         '--python-installer',$installerPath,'--timezone',$settings.Timezone,'--camera-transport',$cameraTransport,'--replace')
-    foreach ($aliasName in @($settings.StaffAliases)) { $register += @('--staff-alias',$aliasName) }
+        foreach ($aliasName in @($settings.StaffAliases)) {
+            if ($aliasName) { $register += @('--staff-alias',$aliasName) }
+        }
     if ($profile.PSObject.Properties['backup_storage']) {
         $register += @('--backup-storage-root',$profile.backup_storage.root,'--backup-storage-sid',$profile.backup_storage.sid)
     }
+    Write-UpdateJournal 'registering-recovery'
     $configChanged = $true
     Push-Location -LiteralPath (Join-Path $package 'app')
     try {
@@ -359,6 +381,7 @@ try {
     [IO.File]::Delete($trialSettingsPath)
 
     # From here, a normal start can accept new writes. Preserve it on an ambiguous failure.
+    Write-UpdateJournal 'activating'
     $normalActivationAttempted = $true
     Enable-ScheduledTask -TaskName 'PlateLog' -TaskPath '\' | Out-Null
     $normalDisabled = $false
@@ -367,16 +390,19 @@ try {
         $address = if ($settings.ListenAddress -eq '0.0.0.0') { '127.0.0.1' } else { $settings.ListenAddress }
         Test-UpdateHealth $candidatePython $address $false
     }
+    Write-UpdateJournal 'succeeded'
     Write-UpdateStatus 'succeeded' 'The offline update passed verification. The previous release and cold rollback copy are retained.'
     Write-Host ('Rollback locations on this server: ' + $workspace + ' and ' + $rollbackRoot)
 } catch {
     $failure = $_
     if (!$statusStarted) { throw }
     if ($normalActivationAttempted) {
+        Write-UpdateJournal 'attention'
         Write-UpdateStatus 'attention' 'The candidate passed in isolation, but activation needs local review. Current data and rollback copies are retained.'
         throw $failure
     }
     try {
+        try { Write-UpdateJournal 'restoring-previous' } catch { Write-Warning 'The private journal could not be updated before rollback.' }
         if ($trialRegistered) {
             Stop-ScheduledTask -TaskName $trialTaskName -TaskPath '\'
             Wait-PlateLogPorts $false
@@ -407,16 +433,27 @@ try {
                 Test-UpdateHealth $currentPython $address $false
             }
         }
+        Write-UpdateJournal 'rolled-back'
         Write-UpdateStatus 'rolled_back' 'The update failed before activation. The previous application and data were restored.'
     } catch {
+        Write-UpdateJournal 'attention'
         Write-UpdateStatus 'attention' 'The update stopped before rollback could be confirmed. Review the retained rollback files from Windows.'
         throw
     }
     throw $failure
 } finally {
+    if ($transcriptStarted) { $null = Stop-Transcript -ErrorAction SilentlyContinue }
     if ($locationSet) {
         if ([IO.Directory]::Exists($previousDirectory)) { [Environment]::CurrentDirectory = $previousDirectory }
         Pop-Location -ErrorAction SilentlyContinue
+    }
+    if ($workspaceCreated -and !$statusStarted -and (Test-Path -LiteralPath $workspace -PathType Container)) {
+        try {
+            $resolvedWorkspace = Get-LocalUpdatePath $workspace
+            if ($resolvedWorkspace -cne (Join-Path (Split-Path -Parent $package) ('.update-' + $id))) { throw 'Unexpected update workspace.' }
+            $null = Get-SnapshotSize $resolvedWorkspace
+            [IO.Directory]::Delete($resolvedWorkspace,$true)
+        } catch { Write-Warning 'Windows could not safely remove the private verification workspace.' }
     }
     $lock.Dispose()
 }
