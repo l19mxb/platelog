@@ -205,7 +205,7 @@ $currentPython = Get-LocalUpdatePath (Join-Path $package '.venv\Scripts\python.e
 $baseExecutable = & $currentPython -I -S -B -c 'import sys; print(sys._base_executable)'
 if ($LASTEXITCODE -ne 0) { throw 'The installed Python runtime could not be verified.' }
 $basePython = Get-LocalUpdatePath $baseExecutable
-& $basePython -I -B (Join-Path $package 'setup\bootstrap_admin.py') --check-runtime --timezone $settings.Timezone --data-dir $data | Out-Host
+& $currentPython -I -B (Join-Path $package 'setup\bootstrap_admin.py') --check-runtime --timezone $settings.Timezone --data-dir $data | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'The existing Windows runtime is unsupported.' }
 $powershell = Join-Path $PSHOME 'powershell.exe'
 $launcher = Join-Path $package 'Start-PlateLog.ps1'
