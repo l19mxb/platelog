@@ -1,0 +1,371 @@
+#Requires -Version 5.1
+[CmdletBinding()]
+param([switch]$Preview)
+
+$ErrorActionPreference = 'Stop'
+$env:PSModulePath = Join-Path $PSHOME 'Modules'
+Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+[Windows.Forms.Application]::EnableVisualStyles()
+
+$powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = [Security.Principal.WindowsPrincipal]::new($identity)
+if (!$Preview -and !$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    try {
+        $args = '-NoProfile -STA -ExecutionPolicy RemoteSigned -File "{0}"' -f $PSCommandPath
+        Start-Process -FilePath $powershell -ArgumentList $args -Verb RunAs -WindowStyle Normal
+    } catch {
+        [void][Windows.Forms.MessageBox]::Show('Open setup again and approve Windows administrator access.','PlateLog Setup')
+    }
+    return
+}
+
+$worker = Join-Path $PSScriptRoot 'Install-PlateLogOffline.ps1'
+if (!(Test-Path -LiteralPath $worker -PathType Leaf)) {
+    [void][Windows.Forms.MessageBox]::Show('Keep Install-PlateLogOffline.ps1 beside the wizard.','PlateLog Setup')
+    return
+}
+
+$form = [Windows.Forms.Form]::new()
+$form.Text = if ($Preview) { 'PlateLog Setup - Preview' } else { 'PlateLog Setup' }
+$form.StartPosition = 'CenterScreen'
+$form.ClientSize = [Drawing.Size]::new(752,528)
+$form.FormBorderStyle = 'FixedDialog'
+$form.MaximizeBox = $false
+$form.AutoScaleMode = 'Dpi'
+$form.Font = [Drawing.Font]::new('Segoe UI',10)
+$form.BackColor = [Drawing.Color]::White
+
+$help = [Windows.Forms.ToolTip]::new()
+$help.InitialDelay = 350
+$help.ReshowDelay = 100
+$help.AutoPopDelay = 16000
+$help.ShowAlways = $true
+
+function Set-WizardHelp([Windows.Forms.Control[]]$Controls, [string[]]$Lines) {
+    foreach ($control in $Controls) {
+        $help.SetToolTip($control, ($Lines -join [Environment]::NewLine))
+        $control.AccessibleDescription = $Lines -join ' '
+    }
+}
+
+function Add-Label([string]$Text, [int]$X, [int]$Y, [int]$Size = 10, [switch]$Bold) {
+    $control = [Windows.Forms.Label]::new()
+    $control.Text = $Text
+    $control.Location = [Drawing.Point]::new($X,$Y)
+    $control.AutoSize = $true
+    if ($Size -ne 10 -or $Bold) {
+        $style = if ($Bold) { [Drawing.FontStyle]::Bold } else { [Drawing.FontStyle]::Regular }
+        $control.Font = [Drawing.Font]::new('Segoe UI',$Size,$style)
+    }
+    $form.Controls.Add($control)
+    return $control
+}
+
+function Add-TextBox([string]$Text, [int]$X, [int]$Y, [int]$Width, [string]$Name) {
+    $control = [Windows.Forms.TextBox]::new()
+    $control.Text = $Text
+    $control.AccessibleName = $Name
+    $control.Location = [Drawing.Point]::new($X,$Y)
+    $control.Size = [Drawing.Size]::new($Width,27)
+    $form.Controls.Add($control)
+    return $control
+}
+
+function Add-Button([string]$Text, [int]$X, [int]$Y, [int]$Width) {
+    $control = [Windows.Forms.Button]::new()
+    $control.Text = $Text
+    $control.Location = [Drawing.Point]::new($X,$Y)
+    $control.Size = [Drawing.Size]::new($Width,31)
+    $form.Controls.Add($control)
+    return $control
+}
+
+function Add-CertificateInput([string]$Label, [int]$Y) {
+    $description = Add-Label $Label 23 ($Y+4)
+    $box = Add-TextBox '' 210 $Y 420 $Label
+    $browse = Add-Button 'Browse...' 640 ($Y-2) 89
+    $browse.AccessibleName = "Browse for $Label"
+    $browse.Tag = $box
+    $browse.Add_Click({
+        param($sender)
+        $picker = [Windows.Forms.OpenFileDialog]::new()
+        try {
+            $picker.Filter = 'PEM files (*.pem)|*.pem|All files (*.*)|*.*'
+            $picker.CheckFileExists = $true
+            if ($picker.ShowDialog($form) -eq [Windows.Forms.DialogResult]::OK) {
+                $sender.Tag.Text = $picker.FileName
+            }
+        } finally { $picker.Dispose() }
+    })
+    [pscustomobject]@{ Box=$box; Controls=@($description,$box,$browse) }
+}
+
+$heading = Add-Label 'Install PlateLog' 22 18 23 -Bold
+$intro = if ($Preview) { 'Preview only. Hover over a setting or press F1 for help.' } else { 'PowerShell shows live output. Hover over a setting or press F1 for help.' }
+$introLabel = Add-Label $intro 23 60
+Set-WizardHelp @($heading,$introLabel) @(
+    'Fresh Windows Server installation from the approved offline handover.',
+    'Keep the installer ZIP, checksum file and Python installer beside the wizard.'
+)
+
+$networkName = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties()
+$siteName = $networkName.HostName.ToLowerInvariant()
+if ($networkName.DomainName) { $siteName += '.' + $networkName.DomainName.ToLowerInvariant() }
+if ($siteName -notmatch '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$') { $siteName = '' }
+$siteLabel = Add-Label 'Server address' 23 105
+$site = Add-TextBox $siteName 210 101 519 'Server address'
+Set-WizardHelp @($siteLabel,$site) @(
+    'Enter the full DNS name or IPv4 address staff will use for HTTPS.',
+    'The TLS certificate must match it in the Subject Alternative Name (SAN).',
+    'Enter the name or address by itself.'
+)
+$dataDefault = Join-Path $env:ProgramData 'PlateLog\data'
+$dDrive = [IO.DriveInfo]::new('D:\')
+if ($dDrive.IsReady -and $dDrive.DriveType -eq [IO.DriveType]::Fixed -and $dDrive.DriveFormat -eq 'NTFS') {
+    $dataDefault = 'D:\PlateLog\data'
+}
+$dataLabel = Add-Label 'Data directory' 23 145
+$dataPath = Add-TextBox $dataDefault 210 141 519 'Data directory'
+Set-WizardHelp @($dataLabel,$dataPath) @(
+    'Choose a new directory on a fixed local NTFS drive.',
+    'Setup creates it for the PlateLog database, vehicle photos and application data.'
+)
+
+$modeLabel = Add-Label 'TLS certificate' 23 185
+$managedOption = [Windows.Forms.RadioButton]::new()
+$managedOption.Text = 'IT-managed certificate'
+$managedOption.Location = [Drawing.Point]::new(210,182)
+$managedOption.AutoSize = $true
+$managedOption.Checked = $true
+$selfSignedOption = [Windows.Forms.RadioButton]::new()
+$selfSignedOption.Text = 'PlateLog-generated self-signed certificate'
+$selfSignedOption.Location = [Drawing.Point]::new(420,182)
+$selfSignedOption.AutoSize = $true
+$form.Controls.AddRange(@($managedOption,$selfSignedOption))
+Set-WizardHelp @($modeLabel) @(
+    'Choose the server certificate used to establish its identity over HTTPS.'
+)
+Set-WizardHelp @($managedOption) @(
+    'Preferred for work deployments. Use the certificate chain and key supplied by IT.',
+    'Workstations can use the organisation''s approved CA trust.'
+)
+Set-WizardHelp @($selfSignedOption) @(
+    'PlateLog issues its own server certificate for an isolated trial or IT-approved use.',
+    'Workstations must explicitly trust the public certificate before using HTTPS.'
+)
+
+$chain = Add-CertificateInput 'Certificate chain (PEM)' 220
+$key = Add-CertificateInput 'Private key (PEM)' 256
+$trust = Add-CertificateInput 'CA trust bundle (optional)' 292
+Set-WizardHelp $chain.Controls @(
+    'Select the PEM file containing the server certificate first,',
+    'followed by any intermediate CA certificates.'
+)
+Set-WizardHelp $key.Controls @(
+    'Select the matching unencrypted PEM private key in its permanent, protected location.',
+    'Grant read access to the Windows Local Service account for PlateLog startup.'
+)
+Set-WizardHelp $trust.Controls @(
+    'Optional PEM file containing the CA certificates trusted for this server check.',
+    'Leave blank to use Windows trust. Workstations manage their own certificate trust.'
+)
+$daysLabel = Add-Label 'Certificate validity (days)' 23 224
+$days = [Windows.Forms.NumericUpDown]::new()
+$days.AccessibleName = 'Certificate validity in days'
+$days.Location = [Drawing.Point]::new(210,220)
+$days.Size = [Drawing.Size]::new(112,27)
+$days.Minimum = 1; $days.Maximum = 730; $days.Value = 365
+$form.Controls.Add($days)
+$certHint = Add-Label 'The wizard will show the public certificate path after setup.' 210 260
+Set-WizardHelp @($daysLabel,$days) @(
+    'Lifetime of the self-signed certificate, from 1 to 730 days. The default is 365.',
+    'Plan renewal and redistribution of the replacement public certificate.'
+)
+Set-WizardHelp @($certHint) @(
+    'Setup provides a public certificate (.cer) and a SHA-256 checksum for workstation trust.'
+)
+
+$passLabel = Add-Label 'Admin passphrase' 23 337
+$pass = Add-TextBox '' 210 333 519 'PlateLog administrator passphrase'
+$pass.UseSystemPasswordChar = $true
+$confirmLabel = Add-Label 'Confirm passphrase' 23 375
+$confirm = Add-TextBox '' 210 371 519 'Confirm Admin passphrase'
+$confirm.UseSystemPasswordChar = $true
+Set-WizardHelp @($passLabel,$pass) @(
+    'Set a unique PlateLog admin passphrase of 15 or more characters.',
+    'This installer accepts 14 or more characters.'
+)
+Set-WizardHelp @($confirmLabel,$confirm) @(
+    'Re-enter the same PlateLog admin passphrase to check for typing errors.'
+)
+
+function Update-CertificateFields {
+    $managed = $managedOption.Checked
+    foreach ($inputControl in @($chain.Controls + $key.Controls + $trust.Controls)) { $inputControl.Visible = $managed }
+    $daysLabel.Visible = !$managed; $days.Visible = !$managed; $certHint.Visible = !$managed
+}
+$managedOption.Add_CheckedChanged({ Update-CertificateFields })
+Update-CertificateFields
+
+$bar = [Windows.Forms.ProgressBar]::new()
+$bar.AccessibleName = 'Installation progress'
+$bar.Location = [Drawing.Point]::new(22,419)
+$bar.Size = [Drawing.Size]::new(707,15)
+$bar.Maximum = 6
+$form.Controls.Add($bar)
+$status = Add-Label 'Choose settings, then select Install.' 22 443 9
+$status.AutoSize = $false
+$status.Size = [Drawing.Size]::new(708,34)
+$install = Add-Button 'Install' 620 480 109
+$logButton = Add-Button 'Open setup log' 22 480 132
+$certButton = Add-Button 'Certificate folder' 164 480 146
+$logButton.Enabled = $false
+$certButton.Visible = $false
+$form.AcceptButton = $install
+$install.Enabled = !$Preview
+Set-WizardHelp @($bar,$status) @(
+    'Shows the current phase and counts the completed steps.',
+    'The PowerShell window shows the detailed output for each step.'
+)
+Set-WizardHelp @($install) @(
+    'Check the media hashes, install Python if needed and install PlateLog.',
+    'Setup registers a Windows scheduled task under Local Service and checks local HTTPS.'
+)
+Set-WizardHelp @($logButton) @(
+    'Open the saved PowerShell setup transcript to review the checks or troubleshoot an error.'
+)
+Set-WizardHelp @($certButton) @(
+    'Open the folder with the public .cer certificate and its SHA-256 checksum.',
+    'Use these files for approved workstation trust. Keep the private key on the server.'
+)
+$form.Add_HelpRequested({
+    param($sender,$eventArgs)
+    $focused = $form.ActiveControl
+    if ($focused) {
+        $message = $help.GetToolTip($focused)
+        if ($message) {
+            $help.Show($message,$focused,0,$focused.Height+3,10000)
+            $eventArgs.Handled = $true
+        }
+    }
+})
+
+$state = @{ Process=$null; Directory=$null; Log=$null; Status=$null; Request=$null; Certificate=$null }
+$timer = [Windows.Forms.Timer]::new()
+$timer.Interval = 400
+$inputs = @($site,$dataPath,$managedOption,$selfSignedOption,$days,$pass,$confirm) + $chain.Controls + $key.Controls + $trust.Controls
+function Get-SetupStatus {
+    if (Test-Path -LiteralPath $state.Status -PathType Leaf) {
+        try { return (Get-Content -LiteralPath $state.Status -Raw -ErrorAction Stop | ConvertFrom-Json) } catch {}
+    }
+}
+$timer.Add_Tick({
+    if (!$state.Process) { return }
+    $result = Get-SetupStatus
+    if ($state.Process.HasExited) { $result = Get-SetupStatus }
+    if ($result) {
+        $bar.Value = if ($result.Result -eq 'Complete') { $bar.Maximum } else { [Math]::Max(0,[int]$result.Step-1) }
+        $status.Text = $result.Message
+        if ($result.Result -eq 'Complete') {
+            $status.Text = "Local HTTPS verified. PlateLog URL $($result.Details.Url)"
+            $status.ForeColor = [Drawing.Color]::DarkGreen
+            if ($result.Details.PublicCertificate) {
+                $state.Certificate = Split-Path -Parent $result.Details.PublicCertificate
+                $certButton.Visible = $true
+            }
+        }
+        if ($result.Result -eq 'Failed') { $status.ForeColor = [Drawing.Color]::Firebrick }
+    }
+    $logButton.Enabled = Test-Path -LiteralPath $state.Log -PathType Leaf
+    if ($state.Process.HasExited) {
+        $timer.Stop()
+        if (!$result -or $result.Result -eq 'Running') {
+            $status.Text = 'Setup stopped before it reported a result. Check the PowerShell window or setup log.'
+            $status.ForeColor = [Drawing.Color]::Firebrick
+        }
+        if (Test-Path -LiteralPath $state.Request -PathType Leaf) {
+            Remove-Item -LiteralPath $state.Request -Force -ErrorAction SilentlyContinue
+        }
+        $state.Process.Dispose()
+        $state.Process = $null
+        if ($result -and $result.Result -eq 'Failed' -and [int]$result.Step -le 1) {
+            foreach ($control in $inputs) { $control.Enabled = $true }
+            $install.Text = 'Install'
+            $install.Tag = $null
+        } else {
+            $install.Text = 'Close'
+            $install.Tag = 'Close'
+            Set-WizardHelp @($install) @('Close the wizard after reviewing the final setup result.')
+        }
+        $install.Enabled = $true
+    }
+})
+$logButton.Add_Click({
+    if ($state.Log) {
+        Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\notepad.exe') -ArgumentList ('"' + $state.Log + '"') -WindowStyle Normal
+    }
+})
+$certButton.Add_Click({
+    if ($state.Certificate) {
+        Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('"' + $state.Certificate + '"') -WindowStyle Normal
+    }
+})
+$install.Add_Click({
+    if ($Preview) { return }
+    if ($install.Tag -eq 'Close') { $form.Close(); return }
+
+    $secured = $null
+    try {
+        if (!$site.Text.Trim() -or !$dataPath.Text.Trim()) { throw 'Enter the server DNS name and a new data folder.' }
+        if ($pass.Text.Length -lt 14 -or [Text.Encoding]::UTF8.GetByteCount($pass.Text) -gt 1024) {
+            throw 'Use an Admin passphrase of 14 or more characters and at most 1,024 UTF-8 bytes.'
+        }
+        if ($pass.Text -cne $confirm.Text) { throw 'The Admin passphrases do not match.' }
+        if ($managedOption.Checked -and (!$chain.Box.Text.Trim() -or !$key.Box.Text.Trim())) {
+            throw 'Choose the IT certificate chain and matching private key files.'
+        }
+        # The request is created inside the current Windows user's profile. The
+        # passphrase is exported as a DPAPI-protected SecureString and removed
+        # by the same Windows user in the worker process.
+        $secured = ConvertTo-SecureString $pass.Text -AsPlainText -Force
+        $inputValues = @{
+            SiteName=$site.Text.Trim().TrimEnd('.').ToLowerInvariant()
+            DataDirectory=$dataPath.Text.Trim()
+            CertificateMode=$(if ($managedOption.Checked) { 'ITManaged' } else { 'PlateLogGenerated' })
+            CertificateDays=[int]$days.Value
+            CertificatePath=$chain.Box.Text.Trim(); PrivateKeyPath=$key.Box.Text.Trim()
+            TrustBundlePath=$trust.Box.Text.Trim(); AdminPassword=$secured
+        }
+        $localApp = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+        $state.Directory = Join-Path $localApp ('PlateLog Setup\' + [guid]::NewGuid().ToString('n'))
+        $null = New-Item -ItemType Directory -Path $state.Directory -Force
+        $state.Request = Join-Path $state.Directory 'request.clixml'
+        $state.Status = Join-Path $state.Directory 'status.json'
+        $state.Log = Join-Path $state.Directory 'Setup.log'
+        $inputValues | Export-Clixml -LiteralPath $state.Request
+        $inputValues.AdminPassword = $null
+        $args = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "{0}" -RequestPath "{1}"' -f $worker,$state.Request
+        $state.Process = Start-Process -FilePath $powershell -ArgumentList $args -WindowStyle Normal -PassThru
+        $pass.Clear(); $confirm.Clear()
+        foreach ($control in $inputs) { $control.Enabled = $false }
+        $install.Enabled = $false
+        $status.ForeColor = [Drawing.Color]::Black
+        $status.Text = 'Starting the installation console...'
+        $timer.Start()
+    } catch {
+        if (!$state.Process -and $state.Request -and (Test-Path -LiteralPath $state.Request)) {
+            Remove-Item -LiteralPath $state.Request -Force -ErrorAction SilentlyContinue
+        }
+        $status.ForeColor = [Drawing.Color]::Firebrick
+        $status.Text = $_.Exception.Message
+    } finally { if ($secured) { $secured.Dispose() } }
+})
+$form.Add_FormClosing({
+    param($sender,$eventArgs)
+    if ($state.Process -and !$state.Process.HasExited) {
+        $eventArgs.Cancel = $true
+        $status.Text = 'Setup is still running. Follow the progress in the PowerShell window.'
+    }
+})
+try { [void]$form.ShowDialog() } finally { $timer.Dispose(); $help.Dispose(); $form.Dispose() }

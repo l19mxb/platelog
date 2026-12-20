@@ -4,6 +4,8 @@ PlateLog receives Axis licence-plate events and provides a live vehicle log, pho
 
 ## Windows Server deployment
 
+**Fresh Windows Server install trial:** download the [offline setup wizard](https://github.com/l19mxb/platelog/releases/tag/wizard-preview-v2) and the [IT install guide](https://github.com/l19mxb/platelog/releases/download/wizard-preview-v2/PlateLog-IT-Install-Guide.pdf). Verify the SHA-256 from the approved handover, extract all files on the server, then double-click **Start-PlateLog-Setup.cmd**. The preview includes the tested offline package and the official Python installer.
+
 **Start here:** [Deployment overview](docs/DEPLOYMENT.md) · [IT installation commands](IT-COMMANDS.md) · [System architecture](docs/ARCHITECTURE.md) · [Hardening guide](docs/HARDENING.md) · [SOC 2 readiness assessment](docs/SOC2-READINESS-2026-12-18.md).
 
 Use the same release in your acceptance environment and operational environment. Change the site configuration and commission the actual cameras before enabling operational alerts. A fresh installation starts with an empty vehicle log.

@@ -1,0 +1,298 @@
+#Requires -Version 5.1
+[CmdletBinding(DefaultParameterSetName = 'Install')]
+param(
+    [Parameter(Mandatory, ParameterSetName = 'Install')]
+    [string]$RequestPath,
+    [Parameter(Mandatory, ParameterSetName = 'Verify')]
+    [switch]$VerifyMedia
+)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$env:PSModulePath = Join-Path $PSHOME 'Modules'
+
+# This sidecar is bound to the tested 26b3b81 release and approved PSF installer.
+$packageName = 'PlateLog-Windows-Offline.zip'
+$packageSha = 'd5b57f9edb37270f75f14294685dfa5497e75e5c1fd4978b50aa2381caf94e36'
+$installerName = 'python-3.15.3-amd64.exe'
+$installerSha = 'fe13ff24929b14629d05df373260205465162c847e940ecd00afe7a30b182403'
+$platformPython = Join-Path $env:ProgramFiles 'Python315\python.exe'
+$enrollment = Join-Path $env:ProgramFiles 'PlateLog'
+$package = Join-Path $enrollment 'server'
+$media = Join-Path $enrollment 'media'
+$configuration = Join-Path $env:ProgramData 'PlateLog\config'
+
+function Assert-FileHash([string]$Path, [string]$Hash) {
+    if (!(Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "Missing $(Split-Path -Leaf $Path). Keep it beside the setup wizard."
+    }
+    if ((Get-Item -LiteralPath $Path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "The file must be a regular file: $Path"
+    }
+    if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $Hash) {
+        throw "SHA-256 mismatch for $(Split-Path -Leaf $Path). Use the approved handover files."
+    }
+}
+
+function Test-WizardMedia {
+    $source = Join-Path $PSScriptRoot $packageName
+    $installer = Join-Path $PSScriptRoot $installerName
+    $checksum = Join-Path $PSScriptRoot "$packageName.sha256"
+    if (!(Test-Path -LiteralPath $checksum -PathType Leaf)) {
+        throw "Missing $packageName.sha256. Copy all the files from the approved handover together."
+    }
+    $expectedLine = "$packageSha  $packageName"
+    if ((Get-Content -LiteralPath $checksum -Raw).Trim() -ne $expectedLine) {
+        throw 'The supplied ZIP checksum is for a different release. Use the approved wizard handover.'
+    }
+    Assert-FileHash $source $packageSha
+    Assert-FileHash $installer $installerSha
+    [pscustomobject]@{ Package=$source; PythonInstaller=$installer }
+}
+
+function Assert-LocalPath([string]$Path) {
+    if ($Path -notmatch '^[A-Za-z]:\\[^\\]') { throw "Choose a folder on a local drive: $Path" }
+    $full = [IO.Path]::GetFullPath($Path).TrimEnd('\')
+    $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($full))
+    if ($drive.DriveType -ne [IO.DriveType]::Fixed -or !$drive.IsReady -or $drive.DriveFormat -ne 'NTFS') {
+        throw "Choose a fixed local NTFS drive: $full"
+    }
+    for ($parent = $full; $parent; $parent = [IO.Path]::GetDirectoryName($parent)) {
+        $item = Get-Item -LiteralPath $parent -Force -ErrorAction SilentlyContinue
+        if ($item -and (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or !$item.PSIsContainer)) {
+            throw "Choose a folder without links or files in its path: $parent"
+        }
+    }
+    return $full
+}
+
+function Assert-FreshTargets([string]$DataDirectory) {
+    $data = Assert-LocalPath $DataDirectory
+    $null = Assert-LocalPath $enrollment
+    $null = Assert-LocalPath $configuration
+    foreach ($root in @($enrollment, $configuration)) {
+        if ($data -eq $root -or $data.StartsWith($root+'\',[StringComparison]::OrdinalIgnoreCase) -or
+            $root.StartsWith($data+'\',[StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Choose a data folder separate from the app and configuration folders.'
+        }
+    }
+    if (Test-Path -LiteralPath $data) {
+        throw "The data folder already exists: $data. Choose a new folder for a fresh installation."
+    }
+    if ((Test-Path -LiteralPath $enrollment) -or (Test-Path -LiteralPath $configuration) -or
+        (Get-ScheduledTask -TaskName 'PlateLog' -TaskPath '\' -ErrorAction SilentlyContinue) -or
+        (Get-Service -Name 'PlateLog' -ErrorAction SilentlyContinue)) {
+        throw 'PlateLog files, a task, or a service already exist. Use the IT upgrade or recovery procedure.'
+    }
+    $systemDisk = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($enrollment))
+    $dataDisk = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($data))
+    if ($systemDisk.AvailableFreeSpace -lt 512MB -or $dataDisk.AvailableFreeSpace -lt 256MB) {
+        throw 'There is too little space to install. Free space on the app or data drive and try again.'
+    }
+    $activeListener = @(Get-NetTCPConnection -LocalPort 443 -State Listen -ErrorAction SilentlyContinue)
+    if ($activeListener.Count) { throw 'TCP 443 is already in use. IT needs to free the HTTPS port before setup.' }
+    return $data
+}
+
+function Write-Stage([int]$Step, [string]$Message, [string]$Result = 'Running', [hashtable]$Details = @{}) {
+    $state = @{ Step=$Step; Message=$Message; Result=$Result; Details=$Details }
+    $state | ConvertTo-Json -Depth 4 -Compress | Set-Content -LiteralPath $statusFile -Encoding UTF8
+    if ($Result -eq 'Failed') {
+        Write-Host "$Message" -ForegroundColor Red
+    } else {
+        Write-Host ""
+        Write-Host "[$Step/6] $Message" -ForegroundColor Cyan
+    }
+}
+
+function Test-ApprovedPython([string]$Path) {
+    if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $Path -I -B (Join-Path $package 'setup\bootstrap_admin.py') --check-runtime 2>&1 | Out-Host
+        return ($LASTEXITCODE -eq 0)
+    } finally {
+        $ErrorActionPreference = $old
+    }
+}
+
+function Get-WizardRuntime([string]$Installer, [string]$LogDirectory) {
+    $pythonRegistry = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Python\PythonCore\3.15\InstallPath' -ErrorAction SilentlyContinue
+    $candidates = @($platformPython, $pythonRegistry.ExecutablePath) | Where-Object { $_ } | Select-Object -Unique
+    $programPrefix = $env:ProgramFiles.TrimEnd('\') + '\'
+    foreach ($candidate in $candidates) {
+        if (![IO.Path]::IsPathRooted($candidate)) { continue }
+        $candidate = [IO.Path]::GetFullPath($candidate)
+        if (!$candidate.StartsWith($programPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+            !(Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+        $null = Assert-LocalPath (Split-Path -Parent $candidate)
+        if ((Get-Item -LiteralPath $candidate -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        if (Test-ApprovedPython $candidate) {
+            Write-Host "Using approved Python at $candidate."
+            return $candidate
+        }
+        Write-Host 'The installed Python did not pass the PlateLog runtime check.'
+    }
+    $runtime = Join-Path $enrollment 'python'
+    $pythonLog = Join-Path $LogDirectory 'python-install.log'
+    $arguments = '/quiet /norestart InstallAllUsers=1 Include_launcher=0 PrependPath=0 Include_test=0 Include_pip=1 TargetDir="{0}" /log "{1}"' -f $runtime, $pythonLog
+    Write-Host "Installing the approved offline CPython 3.15.3 runtime into $runtime..."
+    Write-Host "Python installer details: $pythonLog"
+    $setup = Start-Process -FilePath $Installer -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
+    if ($setup.ExitCode -eq 3010) { throw "Python requested a restart. Restart the server and review $pythonLog with the IT recovery instructions." }
+    if ($setup.ExitCode -ne 0) { throw "Python installation failed with exit code $($setup.ExitCode). See $pythonLog." }
+    $python = Join-Path $runtime 'python.exe'
+    if (!(Test-ApprovedPython $python)) { throw 'The installed Python did not pass the PlateLog runtime check.' }
+    return $python
+}
+
+function Test-LocalPlateLog([string]$Python, [string]$Site, [string]$CertificateState) {
+    # Use normal certificate verification with the saved trust bundle. Connect
+    # over loopback so a fresh offline server does not need DNS ready yet.
+    $cert = Get-Content -LiteralPath $CertificateState -Raw | ConvertFrom-Json
+    $bundle = [string]$cert.TrustBundlePath
+    $code = @'
+import http.client, json, socket, ssl, sys, time
+
+site, ca = sys.argv[1:]
+context = ssl.create_default_context(cafile=None if ca == "-" else ca)
+deadline = time.monotonic() + 45
+while True:
+    try:
+        with socket.create_connection(("127.0.0.1", 443), timeout=3) as raw:
+            with context.wrap_socket(raw, server_hostname=site) as channel:
+                channel.sendall(f"GET /healthz HTTP/1.1\r\nHost: {site}\r\nConnection: close\r\n\r\n".encode("ascii"))
+                with http.client.HTTPResponse(channel) as response:
+                    response.begin()
+                    health = json.loads(response.read(16384))
+                    if response.status == 200 and health.get("status") == "ready" and health.get("mode") == "production" and health.get("recovery_hold") is False:
+                        print("Local HTTPS check passed (ready, production).")
+                        break
+                    raise ValueError("The server did not report ready in production mode.")
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        if time.monotonic() >= deadline:
+            print(f"Local HTTPS check failed: {error}", file=sys.stderr)
+            sys.exit(1)
+        time.sleep(2)
+'@
+    # Pass the optional argument unambiguously through Windows PowerShell 5.1.
+    $caArgument = if ($bundle) { $bundle } else { '-' }
+    $code | & $Python -I -B - $Site $caArgument | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'PlateLog was set up but did not pass its local HTTPS health check. See the setup log.' }
+}
+
+if ($VerifyMedia) {
+    $null = Test-WizardMedia
+    Write-Output 'Verified the exact offline package and approved Python installer.'
+    exit 0
+}
+
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+if (!([Security.Principal.WindowsPrincipal]::new($identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))) {
+    throw 'Open the setup wizard as administrator.'
+}
+
+$runDirectory = Split-Path -Parent $RequestPath
+$statusFile = Join-Path $runDirectory 'status.json'
+$log = Join-Path $runDirectory 'Setup.log'
+$step = 0
+$started = $false
+$success = $false
+$options = $null
+try {
+    $Host.UI.RawUI.WindowTitle = 'PlateLog Setup - PowerShell log'
+    $options = Import-Clixml -LiteralPath $RequestPath
+    Remove-Item -LiteralPath $RequestPath -ErrorAction Stop
+    $null = Start-Transcript -LiteralPath $log
+    $started = $true
+
+    $step = 1
+    Write-Stage $step 'Checking handover files and installation paths'
+    $inputMedia = Test-WizardMedia
+    $data = Assert-FreshTargets $options.DataDirectory
+    $address = $null
+    $isAddress = [Net.IPAddress]::TryParse($options.SiteName, [ref]$address)
+    if (($isAddress -and $address.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) -or
+        $options.SiteName.Length -gt 253 -or
+        $options.SiteName -notmatch '^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$') {
+        throw 'Enter a local DNS name or IPv4 address without https:// or a port.'
+    }
+    if ($options.CertificateMode -eq 'ITManaged') {
+        foreach ($file in @($options.CertificatePath, $options.PrivateKeyPath) + @($options.TrustBundlePath | Where-Object { $_ })) {
+            if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Certificate file is missing: $file" }
+        }
+    } elseif ($options.CertificateMode -ne 'PlateLogGenerated') {
+        throw 'Choose an approved certificate option in the wizard.'
+    }
+    if ($options.AdminPassword -isnot [SecureString] -or $options.AdminPassword.Length -lt 14) {
+        throw 'Use an Admin passphrase of at least 14 characters.'
+    }
+
+    $step = 2
+    Write-Stage $step 'Preparing folders and verifying the application'
+    # Create the installation root exclusively. Program Files keeps the media
+    # available to Local Service and keeps it separate from the writable data.
+    $null = New-Item -ItemType Directory -Path $enrollment
+    $null = New-Item -ItemType Directory -Path $media
+    $savedZip = Join-Path $media $packageName
+    $savedInstaller = Join-Path $media $installerName
+    [IO.File]::Copy($inputMedia.Package, $savedZip, $false)
+    [IO.File]::Copy($inputMedia.PythonInstaller, $savedInstaller, $false)
+    Assert-FileHash $savedZip $packageSha
+    Assert-FileHash $savedInstaller $installerSha
+    Expand-Archive -LiteralPath $savedZip -DestinationPath $package
+    $setup = Join-Path $package 'Setup.ps1'
+    & $setup -VerifyOnly | Out-Host
+
+    $step = 3
+    Write-Stage $step 'Checking Python and installing it if needed'
+    $python = Get-WizardRuntime $savedInstaller $runDirectory
+
+    $step = 4
+    Write-Stage $step 'Installing PlateLog and configuring its certificate'
+    $parameters = @{
+        NonInteractive=$true; AdminPassword=$options.AdminPassword; PythonPath=$python
+        SiteName=$options.SiteName; DataDirectory=$data; ConfigurationDirectory=$configuration
+        CertificateMode=$options.CertificateMode; OfflinePackagePath=$savedZip; PythonInstallerPath=$savedInstaller
+    }
+    if ($options.CertificateMode -eq 'ITManaged') {
+        $parameters.CertificatePath = $options.CertificatePath
+        $parameters.PrivateKeyPath = $options.PrivateKeyPath
+        if ($options.TrustBundlePath) { $parameters.TrustBundlePath = $options.TrustBundlePath }
+    } else {
+        $parameters.CertificateDays = [int]$options.CertificateDays
+    }
+    $installed = @(& $setup @parameters | Where-Object { $_.Result -eq 'Ready' })
+    if ($installed.Count -ne 1) { throw 'The native PlateLog installer did not report a ready configuration.' }
+    $options.AdminPassword.Dispose()
+    $options.AdminPassword = $null
+    $parameters.AdminPassword = $null
+
+    $step = 5
+    Write-Stage $step 'Registering the Windows startup task'
+    & (Join-Path $package 'Install-PlateLogTask.ps1') -SettingsPath $installed[0].SettingsPath | Out-Host
+    Start-ScheduledTask -TaskName 'PlateLog' -TaskPath '\'
+
+    $step = 6
+    Write-Stage $step 'Verifying local PlateLog HTTPS'
+    $certificateState = Join-Path $configuration 'certificate.json'
+    $venvPython = Join-Path $package '.venv\Scripts\python.exe'
+    $settings = Get-Content -LiteralPath $installed[0].SettingsPath -Raw | ConvertFrom-Json
+    Test-LocalPlateLog $venvPython $settings.SiteName $certificateState
+    $cert = Get-Content -LiteralPath $certificateState -Raw | ConvertFrom-Json
+    $details = @{
+        Url="https://$($settings.SiteName)/"; CertificateMode=$options.CertificateMode
+        PublicCertificate=$cert.PublicCertificatePath; CertificateSHA256=$cert.PublicCertificateSHA256
+    }
+    if ($details.PublicCertificate) { Write-Host "Workstation certificate: $($details.PublicCertificate)" }
+    Write-Host "PlateLog URL: $($details.Url)"
+    Write-Stage $step 'PlateLog is ready' 'Complete' $details
+    $success = $true
+} catch {
+    if ($_.Exception.Message) { Write-Stage $step $_.Exception.Message 'Failed' }
+} finally {
+    if ($options -and $options.AdminPassword -is [SecureString]) { $options.AdminPassword.Dispose() }
+    if ($started) { $null = Stop-Transcript }
+}
+if (!$success) { exit 1 }

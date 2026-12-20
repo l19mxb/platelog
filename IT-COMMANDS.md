@@ -1,6 +1,8 @@
 # PlateLog IT deployment commands
 
-**Target:** Windows Server 2025 x64 with CPython **3.15.3**, SQLite **3.53.4** and OpenSSL **3.5.10**. Package `bf51fec` passed **859 tests on Windows 11 x64**; see the [current validation and exact ZIP checksum](docs/validation/windows-native-backup-scale-2026-12-17.json).
+For a fresh VM trial, use the [offline setup wizard](https://github.com/l19mxb/platelog/releases/tag/wizard-preview-v2) and the [IT install guide](https://github.com/l19mxb/platelog/releases/download/wizard-preview-v2/PlateLog-IT-Install-Guide.pdf). The wizard uses the included installer files and shows progress, tooltips and a live PowerShell log. The commands below cover manual installation and administration.
+
+**Target:** Windows Server 2025 x64 with CPython **3.15.3**, SQLite **3.53.4** and OpenSSL **3.5.10**. The wizard bundle contains the exact tested `26b3b81` package. See [Windows 11 validation](docs/validation/windows-native-archive-before-backup-2026-12-18.json) and [Windows Server 2025 validation](docs/validation/windows-server-archive-before-backup-2026-12-18.json).
 
 **Release evidence:** the [earlier Server 2025 record](docs/validation/windows-server-production-team-registration-2026-12-17.json) applies to `6fcce17`. Use the matching [readiness record](docs/PRODUCTION-READINESS.md) for site acceptance.
 
