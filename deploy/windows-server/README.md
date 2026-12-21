@@ -4,7 +4,7 @@ Supported deployment: **Windows Server 2025 x64**, **CPython 3.15.3**, **SQLite 
 
 Read the [deployment brief](../../docs/DEPLOYMENT.md), [production readiness checklist](../../docs/PRODUCTION-READINESS.md) and [IT commands](../../IT-COMMANDS.md). IT supplies the approved Python installer separately. Use an all-users Python installation that the runtime account can read and execute.
 
-For the guided fresh-VM trial, use the [offline setup wizard](https://github.com/l19mxb/platelog/releases/tag/wizard-preview-v2) and [IT install guide](https://github.com/l19mxb/platelog/releases/download/wizard-preview-v2/PlateLog-IT-Install-Guide.pdf). For script review, see the [readable wizard source](wizard/README.md).
+For the guided fresh-VM trial, use the [offline setup wizard](https://github.com/l19mxb/platelog/releases/tag/wizard-preview-v3) and [IT install guide](https://github.com/l19mxb/platelog/releases/download/wizard-preview-v3/PlateLog-IT-Install-Guide.pdf). For script review, see the [readable wizard source](wizard/README.md).
 
 ## 1. Install
 

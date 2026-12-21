@@ -21,18 +21,21 @@ if (!$Preview -and !$principal.IsInRole([Security.Principal.WindowsBuiltInRole]:
 }
 
 $worker = Join-Path $PSScriptRoot 'Install-PlateLogOffline.ps1'
-if (!(Test-Path -LiteralPath $worker -PathType Leaf)) {
-    [void][Windows.Forms.MessageBox]::Show('Keep Install-PlateLogOffline.ps1 beside the wizard.','PlateLog Setup')
+$firewallHelper = Join-Path $PSScriptRoot 'PlateLogFirewall.ps1'
+if (!(Test-Path -LiteralPath $worker -PathType Leaf) -or !(Test-Path -LiteralPath $firewallHelper -PathType Leaf)) {
+    [void][Windows.Forms.MessageBox]::Show('Extract the complete handover ZIP. Keep the setup scripts together.','PlateLog Setup')
     return
 }
+. $firewallHelper
 
 $form = [Windows.Forms.Form]::new()
 $form.Text = if ($Preview) { 'PlateLog Setup - Preview' } else { 'PlateLog Setup' }
 $form.StartPosition = 'CenterScreen'
-$form.ClientSize = [Drawing.Size]::new(752,528)
+$form.ClientSize = [Drawing.Size]::new(752,648)
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
 $form.AutoScaleMode = 'Dpi'
+$form.AutoScroll = $true
 $form.Font = [Drawing.Font]::new('Segoe UI',10)
 $form.BackColor = [Drawing.Color]::White
 
@@ -208,18 +211,48 @@ function Update-CertificateFields {
 $managedOption.Add_CheckedChanged({ Update-CertificateFields })
 Update-CertificateFields
 
+$firewallLabel = Add-Label 'Windows Firewall' 23 414 10 -Bold
+Set-WizardHelp @($firewallLabel) @('Optional inbound rules scoped to approved source addresses. Leave both options off if IT manages firewall policy.')
+$staffFirewall = [Windows.Forms.CheckBox]::new()
+$staffFirewall.Text = 'Allow staff HTTPS (443)'
+$staffFirewall.Location = [Drawing.Point]::new(23,445)
+$staffFirewall.AutoSize = $true
+$staffScope = Add-TextBox '' 300 442 429 'Approved staff IPv4 addresses or subnets'
+$cameraFirewall = [Windows.Forms.CheckBox]::new()
+$cameraFirewall.Text = 'Enable camera HTTPS (8766)'
+$cameraFirewall.Location = [Drawing.Point]::new(23,483)
+$cameraFirewall.AutoSize = $true
+$cameraScope = Add-TextBox '' 300 480 429 'Approved camera IPv4 addresses or subnets'
+$form.Controls.AddRange(@($staffFirewall,$cameraFirewall))
+Set-WizardHelp @($staffFirewall,$staffScope) @(
+    'Create an inbound rule for staff and Admin HTTPS on TCP 443.',
+    'Enter source IPs or subnets approved by IT, separated by commas. Example: 192.0.2.0/24.',
+    'The rule uses those source addresses on every firewall profile.'
+)
+Set-WizardHelp @($cameraFirewall,$cameraScope) @(
+    'Start the dedicated HTTPS camera listener and allow TCP 8766 from approved sources.',
+    'Enter camera IPs separated by commas. Example: 192.0.2.15, 192.0.2.16.'
+)
+function Update-FirewallFields {
+    $staffScope.Enabled = $staffFirewall.Checked
+    $cameraScope.Enabled = $cameraFirewall.Checked
+}
+$staffFirewall.Add_CheckedChanged({ Update-FirewallFields })
+$cameraFirewall.Add_CheckedChanged({ Update-FirewallFields })
+Update-FirewallFields
+
 $bar = [Windows.Forms.ProgressBar]::new()
 $bar.AccessibleName = 'Installation progress'
-$bar.Location = [Drawing.Point]::new(22,419)
+$bar.Location = [Drawing.Point]::new(22,532)
 $bar.Size = [Drawing.Size]::new(707,15)
 $bar.Maximum = 6
 $form.Controls.Add($bar)
-$status = Add-Label 'Choose settings, then select Install.' 22 443 9
+$status = Add-Label 'Choose settings, then select Install.' 22 556 9
 $status.AutoSize = $false
 $status.Size = [Drawing.Size]::new(708,34)
-$install = Add-Button 'Install' 620 480 109
-$logButton = Add-Button 'Open setup log' 22 480 132
-$certButton = Add-Button 'Certificate folder' 164 480 146
+$install = Add-Button 'Install' 620 601 109
+$logButton = Add-Button 'Open setup log' 22 601 132
+$certButton = Add-Button 'Certificate folder' 164 601 146
 $logButton.Enabled = $false
 $certButton.Visible = $false
 $form.AcceptButton = $install
@@ -254,7 +287,7 @@ $form.Add_HelpRequested({
 $state = @{ Process=$null; Directory=$null; Log=$null; Status=$null; Request=$null; Certificate=$null }
 $timer = [Windows.Forms.Timer]::new()
 $timer.Interval = 400
-$inputs = @($site,$dataPath,$managedOption,$selfSignedOption,$days,$pass,$confirm) + $chain.Controls + $key.Controls + $trust.Controls
+$inputs = @($site,$dataPath,$managedOption,$selfSignedOption,$days,$pass,$confirm,$staffFirewall,$staffScope,$cameraFirewall,$cameraScope) + $chain.Controls + $key.Controls + $trust.Controls
 function Get-SetupStatus {
     if (Test-Path -LiteralPath $state.Status -PathType Leaf) {
         try { return (Get-Content -LiteralPath $state.Status -Raw -ErrorAction Stop | ConvertFrom-Json) } catch {}
@@ -270,6 +303,10 @@ $timer.Add_Tick({
         if ($result.Result -eq 'Complete') {
             $status.Text = "Local HTTPS verified. PlateLog URL $($result.Details.Url)"
             $status.ForeColor = [Drawing.Color]::DarkGreen
+            if ($result.Details.NetworkWarnings.Count) {
+                $status.Text = "PlateLog is ready at $($result.Details.Url). Check the setup log for network warnings."
+                $status.ForeColor = [Drawing.Color]::DarkOrange
+            }
             if ($result.Details.PublicCertificate) {
                 $state.Certificate = Split-Path -Parent $result.Details.PublicCertificate
                 $certButton.Visible = $true
@@ -291,6 +328,7 @@ $timer.Add_Tick({
         $state.Process = $null
         if ($result -and $result.Result -eq 'Failed' -and [int]$result.Step -le 1) {
             foreach ($control in $inputs) { $control.Enabled = $true }
+            Update-FirewallFields
             $install.Text = 'Install'
             $install.Tag = $null
         } else {
@@ -325,6 +363,10 @@ $install.Add_Click({
         if ($managedOption.Checked -and (!$chain.Box.Text.Trim() -or !$key.Box.Text.Trim())) {
             throw 'Choose the IT certificate chain and matching private key files.'
         }
+        $staffAddresses = @()
+        $cameraAddresses = @()
+        if ($staffFirewall.Checked) { $staffAddresses = @(ConvertTo-PlateLogFirewallScope $staffScope.Text) }
+        if ($cameraFirewall.Checked) { $cameraAddresses = @(ConvertTo-PlateLogFirewallScope $cameraScope.Text) }
         # The request is created inside the current Windows user's profile. The
         # passphrase is exported as a DPAPI-protected SecureString and removed
         # by the same Windows user in the worker process.
@@ -336,6 +378,7 @@ $install.Add_Click({
             CertificateDays=[int]$days.Value
             CertificatePath=$chain.Box.Text.Trim(); PrivateKeyPath=$key.Box.Text.Trim()
             TrustBundlePath=$trust.Box.Text.Trim(); AdminPassword=$secured
+            StaffFirewallAddresses=$staffAddresses; CameraFirewallAddresses=$cameraAddresses
         }
         $localApp = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
         $state.Directory = Join-Path $localApp ('PlateLog Setup\' + [guid]::NewGuid().ToString('n'))
@@ -367,5 +410,10 @@ $form.Add_FormClosing({
         $eventArgs.Cancel = $true
         $status.Text = 'Setup is still running. Follow the progress in the PowerShell window.'
     }
+})
+$form.Add_Load({
+    $workArea = [Windows.Forms.Screen]::FromControl($form).WorkingArea
+    if ($form.Height -gt $workArea.Height) { $form.Height = $workArea.Height }
+    if ($form.Width -gt $workArea.Width) { $form.Width = $workArea.Width }
 })
 try { [void]$form.ShowDialog() } finally { $timer.Dispose(); $help.Dispose(); $form.Dispose() }

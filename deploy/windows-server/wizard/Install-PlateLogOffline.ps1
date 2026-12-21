@@ -10,6 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $env:PSModulePath = Join-Path $PSHOME 'Modules'
+. (Join-Path $PSScriptRoot 'PlateLogFirewall.ps1')
 
 # This sidecar is bound to the tested 26b3b81 release and approved PSF installer.
 $packageName = 'PlateLog-Windows-Offline.zip'
@@ -211,6 +212,17 @@ try {
     Write-Stage $step 'Checking handover files and installation paths'
     $inputMedia = Test-WizardMedia
     $data = Assert-FreshTargets $options.DataDirectory
+    $staffAddresses = @()
+    $cameraAddresses = @()
+    if ($options.StaffFirewallAddresses) {
+        $staffAddresses = @(ConvertTo-PlateLogFirewallScope ($options.StaffFirewallAddresses -join ','))
+    }
+    if ($options.CameraFirewallAddresses) {
+        $cameraAddresses = @(ConvertTo-PlateLogFirewallScope ($options.CameraFirewallAddresses -join ','))
+        if (Get-NetTCPConnection -LocalPort 8766 -State Listen -ErrorAction SilentlyContinue) {
+            throw 'TCP 8766 is already in use. Clear the camera HTTPS port or leave camera HTTPS off.'
+        }
+    }
     $address = $null
     $isAddress = [Net.IPAddress]::TryParse($options.SiteName, [ref]$address)
     if (($isAddress -and $address.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) -or
@@ -255,6 +267,7 @@ try {
         NonInteractive=$true; AdminPassword=$options.AdminPassword; PythonPath=$python
         SiteName=$options.SiteName; DataDirectory=$data; ConfigurationDirectory=$configuration
         CertificateMode=$options.CertificateMode; OfflinePackagePath=$savedZip; PythonInstallerPath=$savedInstaller
+        EnableCamera=[bool]$cameraAddresses.Count
     }
     if ($options.CertificateMode -eq 'ITManaged') {
         $parameters.CertificatePath = $options.CertificatePath
@@ -271,7 +284,7 @@ try {
 
     $step = 5
     Write-Stage $step 'Registering the Windows startup task'
-    & (Join-Path $package 'Install-PlateLogTask.ps1') -SettingsPath $installed[0].SettingsPath | Out-Host
+    & (Join-Path $package 'Install-PlateLogTask.ps1') -SettingsPath $installed[0].SettingsPath -EnableCamera:([bool]$cameraAddresses.Count) | Out-Host
     Start-ScheduledTask -TaskName 'PlateLog' -TaskPath '\'
 
     $step = 6
@@ -280,10 +293,30 @@ try {
     $venvPython = Join-Path $package '.venv\Scripts\python.exe'
     $settings = Get-Content -LiteralPath $installed[0].SettingsPath -Raw | ConvertFrom-Json
     Test-LocalPlateLog $venvPython $settings.SiteName $certificateState
+
+    $networkWarnings = @()
+    $firewallRules = @(
+        @{Name='PlateLog-Staff-HTTPS'; DisplayName='PlateLog staff HTTPS'; Port=443; Addresses=$staffAddresses},
+        @{Name='PlateLog-Camera-HTTPS'; DisplayName='PlateLog camera HTTPS'; Port=8766; Addresses=$cameraAddresses}
+    )
+    foreach ($rule in $firewallRules) {
+        if (!$rule.Addresses.Count) { continue }
+        try {
+            $listener = @(Get-NetTCPConnection -LocalPort $rule.Port -State Listen -ErrorAction Stop)
+            if (!$listener.Count) { throw "TCP $($rule.Port) is not listening." }
+            Add-PlateLogFirewallRule @rule
+            Write-Host "Windows Firewall rule $($rule.Name) created for $($rule.Addresses -join ', ')."
+        } catch {
+            $message = "TCP $($rule.Port) needs network configuration. $($_.Exception.Message)"
+            $networkWarnings += $message
+            Write-Warning $message
+        }
+    }
     $cert = Get-Content -LiteralPath $certificateState -Raw | ConvertFrom-Json
     $details = @{
         Url="https://$($settings.SiteName)/"; CertificateMode=$options.CertificateMode
         PublicCertificate=$cert.PublicCertificatePath; CertificateSHA256=$cert.PublicCertificateSHA256
+        NetworkWarnings=$networkWarnings
     }
     if ($details.PublicCertificate) { Write-Host "Workstation certificate: $($details.PublicCertificate)" }
     Write-Host "PlateLog URL: $($details.Url)"
