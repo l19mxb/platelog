@@ -111,7 +111,13 @@ def build_tester_bundle(directory: Path, uri: str, *, examples: Path | None = No
         "registered_sample": pools["registered"], "offboarded_sample": pools["offboarded"],
         "unregistered_sample": pools["unregistered"]}, indent=2).encode()
     files["TESTER-START-HERE.txt"] = (
-        "PlateLog Tester\n\nExtract this folder and double-click Start-AxisSender.cmd.\n"
+        "PlateLog Tester\n\n"
+        "1. Confirm the ZIP came from the approved PlateLog Admin site. If Windows marks the ZIP and "
+        "IT policy permits it, use Unblock in the ZIP's Properties before extraction.\n"
+        "2. Extract the whole ZIP and double-click Start-AxisSender.cmd. "
+        "The launcher uses RemoteSigned for its PowerShell process.\n"
+        "3. If Windows policy or Smart App Control requires trusted code, ask IT for an approved "
+        "signed Tester and launch method. A launch error stays visible in the console.\n\n"
         "The server and dedicated Tester credential are already configured. No sign-in is needed.\n"
         "Enter vehicle details or choose Random vehicle. Tick Attach a random JPG to use the ten included blank-plate photos,\n"
         "or choose your own image folder or a single JPEG, then Send passage.\n"

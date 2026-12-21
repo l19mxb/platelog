@@ -9,6 +9,13 @@ Windows PowerShell 5.1 GUI. No installation, Administrator access or Python is n
 4. Optionally choose a JPEG (maximum 3 MB and 12 megapixels).
 5. Select Preview payload, then Send passage. See the Response tab for the outcome.
 
+Use Start-AxisSender.cmd to open the GUI. It uses RemoteSigned for the PowerShell
+process it starts. On a machine that permits unsigned local scripts, confirm
+the ZIP came from the approved PlateLog Admin site. If IT policy permits it and
+Windows shows Unblock in the ZIP's Properties, select it before extracting the
+ZIP into a new folder. On a workstation that requires trusted code, ask IT for
+an approved signed Tester and launch method.
+
 One passage sends two separate camera POSTs: New, then Update. Both use the same
 vehicle track; Update supplies the chosen In/Out direction. Front/Rear view is
 independent of direction. The JPEG is attached only to New. PlateLog records one
@@ -93,7 +100,7 @@ There are no automatic retries. If a send times out or is cancelled,
 delivery may already have occurred: check PlateLog before sending a new passage.
 
 To start from a console, run in the extracted folder:
-  powershell.exe -NoProfile -STA -ExecutionPolicy RemoteSigned -File .\Start-AxisSender.ps1
+  .\Start-AxisSender.cmd
 
 The older Send-AxisEvent.ps1 remains available for command-line captured-payload
 replay of an individual packet. This GUI sends fresh two-packet passages and a
