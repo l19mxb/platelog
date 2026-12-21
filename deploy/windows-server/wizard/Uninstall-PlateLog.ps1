@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 [CmdletBinding()]
-param([switch]$Elevated)
+param([switch]$Elevated, [switch]$LoadUninstallOwnershipHelpers)
 
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = Join-Path $PSHOME 'Modules'
@@ -257,6 +257,7 @@ function Invoke-PlateLogUninstall([string]$ProgramFiles, [string]$ProgramData) {
     }
 }
 
+if ($LoadUninstallOwnershipHelpers) { return }
 if ($PSVersionTable.PSEdition -ne 'Desktop') { throw 'Use Windows PowerShell 5.1.' }
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $administrator = [Security.Principal.WindowsPrincipal]::new($identity).IsInRole(

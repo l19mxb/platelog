@@ -3,7 +3,7 @@
 [Download the wizard preview and SHA-256](https://github.com/l19mxb/platelog/releases/tag/wizard-preview-v3) · [IT install guide](https://github.com/l19mxb/platelog/releases/download/wizard-preview-v3/PlateLog-IT-Install-Guide.pdf)
 
 1. Verify the download against the independently approved SHA-256 and transfer the ZIP to the Windows Server. Extract the complete folder.
-2. Double-click **Start-PlateLog-Setup.cmd** and approve the administrator prompt. Enter the server address, a new data directory, the TLS certificate choice and the PlateLog admin passphrase.
+2. Double-click **Start-PlateLog-Setup.cmd**, approve the administrator prompt and select **Install PlateLog**. Enter the server address, a new data directory, the TLS certificate choice and the PlateLog Admin passphrase.
 3. In the firewall-enabled wizard, optionally select **Allow staff HTTPS (443)** or **Enable camera HTTPS (8766)**. Enter the approved IPv4 addresses or subnets for each option, separated by commas. Hover over a setting or press **F1** for help.
 4. Select **Install** and follow the progress bar and live PowerShell output. Choose **Open setup log** for the transcript.
 
@@ -20,9 +20,13 @@ The preview is a separate launcher for tested Windows installer commit `26b3b814
 [Manual deployment and maintenance commands](../../../IT-COMMANDS.md) · [Tested Windows Server evidence](../../../docs/validation/windows-server-archive-before-backup-2026-12-18.json)
 
 
-## Uninstall PlateLog (separate test bundle)
+## Repair and configure
 
-From the separate uninstall test bundle, open **Uninstall PlateLog.cmd** and approve the Windows administrator prompt. Wait for active archive, backup and update jobs to finish first. The console lists the application, data and configuration paths, and the local wizard firewall rules it found.
+Open **Start-PlateLog-Setup.cmd** and choose **Repair and configure**. Use the console to check or retry PlateLog startup, add scoped firewall rules, or reset the PlateLog Admin passphrase. Repair needs a complete installation configuration. If setup fails before writing it, keep the setup log and follow the IT recovery procedure.
+
+## Uninstall PlateLog
+
+Choose **Uninstall PlateLog** from setup or double-click **Uninstall PlateLog.cmd**. Wait for active archive, backup and update jobs to finish first. The console lists the application, data and configuration paths, and the local wizard firewall rules it found.
 
 - **Remove PlateLog and keep data and settings.** Type `REMOVE PLATELOG` to remove the application, setup media, startup task and verified local wizard firewall rules. Keep the data and configuration together for recovery.
 - **Remove PlateLog and erase its data and settings.** Type `DELETE PLATELOG DATA` to also erase the displayed data and configuration folders. This includes the SQLite database, photos, archives stored in those folders and PlateLog settings. Verify a recovery backup first if you need any of those records. Run **Start-PlateLog-Setup.cmd** from this bundle to install again.

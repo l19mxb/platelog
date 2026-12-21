@@ -28,6 +28,71 @@ if (!(Test-Path -LiteralPath $worker -PathType Leaf) -or !(Test-Path -LiteralPat
 }
 . $firewallHelper
 
+function Show-SetupMenu {
+    $menu = [Windows.Forms.Form]::new()
+    $tips = [Windows.Forms.ToolTip]::new()
+    try {
+        $menu.Text = 'PlateLog Setup'
+        $menu.StartPosition = 'CenterScreen'
+        $menu.ClientSize = [Drawing.Size]::new(510,276)
+        $menu.FormBorderStyle = 'FixedDialog'
+        $menu.MaximizeBox = $false
+        $menu.AutoScaleMode = 'Dpi'
+        $menu.Font = [Drawing.Font]::new('Segoe UI',10)
+        $menu.BackColor = [Drawing.Color]::White
+        $title = [Windows.Forms.Label]::new()
+        $title.Text = 'PlateLog Setup'
+        $title.Font = [Drawing.Font]::new('Segoe UI',22,[Drawing.FontStyle]::Bold)
+        $title.Location = [Drawing.Point]::new(23,19)
+        $title.AutoSize = $true
+        $menu.Controls.Add($title)
+        $actions = @(
+            @{ Name='Install'; Label='Install PlateLog'; Top=77; Tip='Set up a fresh offline installation, choose certificates and configure startup.' }
+            @{ Name='Repair'; Label='Repair and configure'; Top=129; Tip='Check or retry startup, configure Windows Firewall or reset the PlateLog Admin passphrase.' }
+            @{ Name='Uninstall'; Label='Uninstall PlateLog'; Top=181; Tip='Remove PlateLog with a choice to keep or erase its data and settings.' }
+        )
+        foreach ($action in $actions) {
+            $button = [Windows.Forms.Button]::new()
+            $button.Text = $action.Label
+            $button.Tag = $action.Name
+            $button.Location = [Drawing.Point]::new(24,$action.Top)
+            $button.Size = [Drawing.Size]::new(462,41)
+            $button.AccessibleDescription = $action.Tip
+            $tips.SetToolTip($button,$action.Tip)
+            $button.Add_Click({
+                param($sender)
+                $sender.FindForm().Tag = $sender.Tag
+                $sender.FindForm().Close()
+            })
+            $menu.Controls.Add($button)
+        }
+        [void]$menu.ShowDialog()
+        return [string]$menu.Tag
+    } finally {
+        $tips.Dispose()
+        $menu.Dispose()
+    }
+}
+
+if (!$Preview) {
+    $repair = Join-Path $PSScriptRoot 'Repair-PlateLogOffline.ps1'
+    $reset = Join-Path $PSScriptRoot 'Reset-PlateLogAdmin.ps1'
+    $uninstall = Join-Path $PSScriptRoot 'Uninstall-PlateLog.ps1'
+    if (@($repair,$reset,$uninstall | Where-Object { !(Test-Path -LiteralPath $_ -PathType Leaf) }).Count) {
+        [void][Windows.Forms.MessageBox]::Show('Extract the entire PlateLog setup ZIP before opening setup.','PlateLog Setup')
+        return
+    }
+    $action = Show-SetupMenu
+    if ($action -ne 'Install') {
+        $arguments = switch ($action) {
+            'Repair' { '-NoProfile -ExecutionPolicy RemoteSigned -File "{0}"' -f $repair }
+            'Uninstall' { '-NoProfile -ExecutionPolicy RemoteSigned -File "{0}" -Elevated' -f $uninstall }
+        }
+        if ($arguments) { Start-Process -FilePath $powershell -ArgumentList $arguments -WindowStyle Normal }
+        return
+    }
+}
+
 $form = [Windows.Forms.Form]::new()
 $form.Text = if ($Preview) { 'PlateLog Setup - Preview' } else { 'PlateLog Setup' }
 $form.StartPosition = 'CenterScreen'

@@ -197,7 +197,8 @@ import http.client, json, socket, ssl, sys, time
 
 site, ca = sys.argv[1:]
 context = ssl.create_default_context(cafile=None if ca == "-" else ca)
-deadline = time.monotonic() + 45
+deadline = time.monotonic() + 120
+previous_error = None
 while True:
     try:
         with socket.create_connection(("127.0.0.1", 443), timeout=3) as raw:
@@ -211,15 +212,35 @@ while True:
                         break
                     raise ValueError("The server did not report ready in production mode.")
     except (OSError, ValueError, http.client.HTTPException) as error:
+        description = f"{type(error).__name__}: {error}"
+        if description != previous_error:
+            print(f"Waiting for local HTTPS: {description}", flush=True)
+            previous_error = description
         if time.monotonic() >= deadline:
-            print(f"Local HTTPS check failed: {error}", file=sys.stderr)
+            print(f"Local HTTPS check failed: {description}", file=sys.stderr)
             sys.exit(1)
         time.sleep(2)
 '@
     # Pass the optional argument unambiguously through Windows PowerShell 5.1.
     $caArgument = if ($bundle) { $bundle } else { '-' }
     $code | & $Python -I -B - $Site $caArgument | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw 'PlateLog was set up but did not pass its local HTTPS health check. See the setup log.' }
+    if ($LASTEXITCODE -ne 0) { throw 'PlateLog did not become ready over local HTTPS. Use Repair and configure to check startup. Keep the setup log.' }
+}
+
+function Write-StartupEvidence {
+    try {
+        $task = Get-ScheduledTask -TaskName 'PlateLog' -TaskPath '\' -ErrorAction SilentlyContinue
+        if ($task) {
+            $run = Get-ScheduledTaskInfo -TaskName 'PlateLog' -TaskPath '\'
+            Write-Host ("Startup task state: {0}. Last result: {1} (0x{1:X}). Last run: {2:o}." -f $task.State,$run.LastTaskResult,$run.LastRunTime)
+        } else { Write-Host 'The PlateLog startup task was not registered.' }
+        $listeners = @(Get-NetTCPConnection -LocalPort 443,8766 -State Listen -ErrorAction SilentlyContinue)
+        if ($listeners.Count) {
+            $listeners | Select-Object LocalAddress,LocalPort,OwningProcess | Format-Table -AutoSize | Out-Host
+        } else { Write-Host 'There were no listeners on TCP 443 or TCP 8766.' }
+    } catch {
+        Write-Warning "Windows startup details could not be read. $($_.Exception.Message)"
+    }
 }
 
 if ($VerifyMedia) {
@@ -369,7 +390,9 @@ try {
     Write-Stage $step 'PlateLog is ready' 'Complete' $details
     $success = $true
 } catch {
-    if ($_.Exception.Message) { Write-Stage $step $_.Exception.Message 'Failed' }
+    $failure = $_.Exception.Message
+    if ($step -ge 5) { Write-StartupEvidence }
+    if ($failure) { Write-Stage $step $failure 'Failed' }
 } finally {
     if ($options -and $options.AdminPassword -is [SecureString]) { $options.AdminPassword.Dispose() }
     if ($started) { $null = Stop-Transcript }
