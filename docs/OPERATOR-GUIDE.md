@@ -87,7 +87,7 @@ The Tester starts disabled and is available only to Admin. The download requires
 
 1. Open **Admin → Axis cameras** and find **Tester (built in)**.
 2. Tick **Enable commissioning Tester** and click **Save Tester setting**.
-3. Click **Download Tester** in the same row. Extract the ZIP and run **Start-AxisSender.cmd**.
+3. Click **Download Tester** in the same row. If Windows marks the approved ZIP and IT policy permits it, select **Unblock** in the ZIP's **Properties** before extraction. Extract the whole ZIP and run **Start-AxisSender.cmd**. If the workstation requires signed software, ask IT for an approved signed Tester and launch method.
 
 The paired PowerShell GUI already has its dedicated camera credential and endpoint. Choose vehicle details and an optional JPEG, or mix generated data with imported registrations. Each simulated passage sends **New → Update** with one optional photo. Auto-send cycles In/Out and Front/Rear without overlapping requests.
 
