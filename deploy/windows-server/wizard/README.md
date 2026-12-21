@@ -11,11 +11,11 @@ The wizard checks the installer media and Python runtime, prepares the installat
 
 Both firewall options start off for sites where IT manages firewall policy. The staff option creates an inbound TCP 443 rule for the supplied addresses. The camera option enables the camera listener and creates a separate inbound TCP 8766 rule for the supplied addresses. The address restrictions apply across all Windows Firewall profiles. If a rule is blocked by Group Policy, the wizard keeps PlateLog running and records the firewall warning in the setup log. Verify the connection from an approved workstation after setup.
 
-To use the Tester, enable camera HTTPS and allow TCP 8766 from the commissioning PC. Then open **Admin → Axis cameras → Tester (built in)**, select **Enable commissioning Tester**, and click **Save Tester setting**. **Download Tester** appears after both settings are in place. [Enable camera HTTPS on an existing installation](../../../IT-COMMANDS.md#connect-one-camera).
+To use the Tester, enable camera HTTPS and allow TCP 8766 from the commissioning PC. Then open **Admin → Axis cameras → Tester (built in)**, select **Enable commissioning Tester**, and click **Save Tester setting**. **Download Tester** appears after both settings are in place. On the commissioning PC, extract the whole Tester ZIP and run **Start-AxisSender.cmd**. Follow **TESTER-START-HERE.txt** for launch and Windows policy guidance. [Enable camera HTTPS on an existing installation](../../../IT-COMMANDS.md#connect-one-camera).
 
 For an IT-managed certificate, use the protected certificate and key paths approved by IT. Windows Local Service needs read access to the files used at startup.
 
-The preview is a separate launcher for tested Windows installer commit `26b3b8145ddb1af6259107e401116b207b433657`. The wizard worker pins the inner ZIP and Python installer checksums. The inner ZIP provides the application and hash-locked packages. The released v2 wizard was tested on Windows Server 2025 using a repaired Python 3.15.3 installation. Full Windows Server fresh-install and network acceptance for the v3 preview are pending.
+The modular v3 wizard pins the inner ZIP and Python installer checksums. The inner application package is built from `5929fc1c0e95d7e2ea5ee7c9c9e9a622fb6a06ed`, the original v3 application with the revised Tester launcher and instructions. The offline wheels are hash-locked. Verify the exact release on the target server and workstation before rollout.
 
 [Manual deployment and maintenance commands](../../../IT-COMMANDS.md) · [Tested Windows Server evidence](../../../docs/validation/windows-server-archive-before-backup-2026-12-18.json)
 
