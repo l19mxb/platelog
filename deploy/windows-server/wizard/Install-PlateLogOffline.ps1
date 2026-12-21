@@ -10,6 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $env:PSModulePath = Join-Path $PSHOME 'Modules'
+. (Join-Path $PSScriptRoot 'PlateLogFirewall.ps1')
 
 # This sidecar is bound to the tested 26b3b81 release and approved PSF installer.
 $packageName = 'PlateLog-Windows-Offline.zip'
@@ -18,6 +19,7 @@ $installerName = 'python-3.15.3-amd64.exe'
 $installerSha = 'fe13ff24929b14629d05df373260205465162c847e940ecd00afe7a30b182403'
 $platformPython = Join-Path $env:ProgramFiles 'Python315\python.exe'
 $enrollment = Join-Path $env:ProgramFiles 'PlateLog'
+$dedicatedRuntime = Join-Path $enrollment 'python'
 $package = Join-Path $enrollment 'server'
 $media = Join-Path $enrollment 'media'
 $configuration = Join-Path $env:ProgramData 'PlateLog\config'
@@ -66,7 +68,12 @@ function Assert-LocalPath([string]$Path) {
     return $full
 }
 
-function Assert-FreshTargets([string]$DataDirectory) {
+function Get-RegisteredPython {
+    $registered = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Python\PythonCore\3.15\InstallPath' -ErrorAction SilentlyContinue
+    return [string]$registered.ExecutablePath
+}
+
+function Assert-FreshTargets([string]$DataDirectory, [string]$VerifiedPackageZip) {
     $data = Assert-LocalPath $DataDirectory
     $null = Assert-LocalPath $enrollment
     $null = Assert-LocalPath $configuration
@@ -79,7 +86,7 @@ function Assert-FreshTargets([string]$DataDirectory) {
     if (Test-Path -LiteralPath $data) {
         throw "The data folder already exists: $data. Choose a new folder for a fresh installation."
     }
-    if ((Test-Path -LiteralPath $enrollment) -or (Test-Path -LiteralPath $configuration) -or
+    if ((Test-Path -LiteralPath $configuration) -or
         (Get-ScheduledTask -TaskName 'PlateLog' -TaskPath '\' -ErrorAction SilentlyContinue) -or
         (Get-Service -Name 'PlateLog' -ErrorAction SilentlyContinue)) {
         throw 'PlateLog files, a task, or a service already exist. Use the IT upgrade or recovery procedure.'
@@ -91,7 +98,20 @@ function Assert-FreshTargets([string]$DataDirectory) {
     }
     $activeListener = @(Get-NetTCPConnection -LocalPort 443 -State Listen -ErrorAction SilentlyContinue)
     if ($activeListener.Count) { throw 'TCP 443 is already in use. IT needs to free the HTTPS port before setup.' }
-    return $data
+    $preservedPython = $null
+    if (Test-Path -LiteralPath $enrollment) {
+        $entries = @(Get-ChildItem -LiteralPath $enrollment -Force)
+        $candidate = Join-Path $dedicatedRuntime 'python.exe'
+        if ($entries.Count -ne 1 -or $entries[0].FullName -ine $dedicatedRuntime -or (Get-RegisteredPython) -ine $candidate) {
+            throw 'PlateLog files already exist. Use the IT upgrade or recovery procedure.'
+        }
+        $null = Assert-LocalPath $dedicatedRuntime
+        if (!(Test-ApprovedPython $candidate $VerifiedPackageZip)) {
+            throw 'The retained Python installation failed validation. Ask IT to repair the approved Python runtime before setup.'
+        }
+        $preservedPython = $candidate
+    }
+    return [pscustomobject]@{ DataDirectory=$data; PreservedPython=$preservedPython }
 }
 
 function Write-Stage([int]$Step, [string]$Message, [string]$Result = 'Running', [hashtable]$Details = @{}) {
@@ -105,12 +125,35 @@ function Write-Stage([int]$Step, [string]$Message, [string]$Result = 'Running', 
     }
 }
 
-function Test-ApprovedPython([string]$Path) {
+function Get-RuntimePolicy([string]$VerifiedPackageZip) {
+    # The outer wizard already verified this ZIP against its pinned SHA-256.
+    # Read the policy without extracting installation files before preflight.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($VerifiedPackageZip)
+    try {
+        $entry = $zip.GetEntry('app/platelog/runtime_policy.py')
+        if (!$entry) { throw 'The verified package is missing its runtime policy.' }
+        $reader = [IO.StreamReader]::new($entry.Open())
+        try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+    } finally { $zip.Dispose() }
+}
+
+function Test-ApprovedPython([string]$Path, [string]$VerifiedPackageZip) {
     if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    if ((Get-Item -LiteralPath $Path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+    if ($VerifiedPackageZip) {
+        $policy = (Get-RuntimePolicy $VerifiedPackageZip) + "`nprint(validate_production_runtime())"
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($policy))
+    }
     $old = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        & $Path -I -B (Join-Path $package 'setup\bootstrap_admin.py') --check-runtime 2>&1 | Out-Host
+        if ($VerifiedPackageZip) {
+            "import base64; exec(compile(base64.b64decode('$encoded'), '<PlateLog runtime policy>', 'exec'))" |
+                & $Path -I -B - 2>&1 | Out-Host
+        } else {
+            & $Path -I -B (Join-Path $package 'setup\bootstrap_admin.py') --check-runtime 2>&1 | Out-Host
+        }
         return ($LASTEXITCODE -eq 0)
     } finally {
         $ErrorActionPreference = $old
@@ -118,8 +161,7 @@ function Test-ApprovedPython([string]$Path) {
 }
 
 function Get-WizardRuntime([string]$Installer, [string]$LogDirectory) {
-    $pythonRegistry = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Python\PythonCore\3.15\InstallPath' -ErrorAction SilentlyContinue
-    $candidates = @($platformPython, $pythonRegistry.ExecutablePath) | Where-Object { $_ } | Select-Object -Unique
+    $candidates = @($platformPython, (Get-RegisteredPython)) | Where-Object { $_ } | Select-Object -Unique
     $programPrefix = $env:ProgramFiles.TrimEnd('\') + '\'
     foreach ($candidate in $candidates) {
         if (![IO.Path]::IsPathRooted($candidate)) { continue }
@@ -127,22 +169,20 @@ function Get-WizardRuntime([string]$Installer, [string]$LogDirectory) {
         if (!$candidate.StartsWith($programPrefix, [StringComparison]::OrdinalIgnoreCase) -or
             !(Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
         $null = Assert-LocalPath (Split-Path -Parent $candidate)
-        if ((Get-Item -LiteralPath $candidate -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
         if (Test-ApprovedPython $candidate) {
             Write-Host "Using approved Python at $candidate."
             return $candidate
         }
         Write-Host 'The installed Python did not pass the PlateLog runtime check.'
     }
-    $runtime = Join-Path $enrollment 'python'
     $pythonLog = Join-Path $LogDirectory 'python-install.log'
-    $arguments = '/quiet /norestart InstallAllUsers=1 Include_launcher=0 PrependPath=0 Include_test=0 Include_pip=1 TargetDir="{0}" /log "{1}"' -f $runtime, $pythonLog
-    Write-Host "Installing the approved offline CPython 3.15.3 runtime into $runtime..."
+    $arguments = '/quiet /norestart InstallAllUsers=1 Include_launcher=0 PrependPath=0 Include_test=0 Include_pip=1 TargetDir="{0}" /log "{1}"' -f $dedicatedRuntime, $pythonLog
+    Write-Host "Installing the approved offline CPython 3.15.3 runtime into $dedicatedRuntime..."
     Write-Host "Python installer details: $pythonLog"
     $setup = Start-Process -FilePath $Installer -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
     if ($setup.ExitCode -eq 3010) { throw "Python requested a restart. Restart the server and review $pythonLog with the IT recovery instructions." }
     if ($setup.ExitCode -ne 0) { throw "Python installation failed with exit code $($setup.ExitCode). See $pythonLog." }
-    $python = Join-Path $runtime 'python.exe'
+    $python = Join-Path $dedicatedRuntime 'python.exe'
     if (!(Test-ApprovedPython $python)) { throw 'The installed Python did not pass the PlateLog runtime check.' }
     return $python
 }
@@ -210,7 +250,19 @@ try {
     $step = 1
     Write-Stage $step 'Checking handover files and installation paths'
     $inputMedia = Test-WizardMedia
-    $data = Assert-FreshTargets $options.DataDirectory
+    $targets = Assert-FreshTargets $options.DataDirectory $inputMedia.Package
+    $data = $targets.DataDirectory
+    $staffAddresses = @()
+    $cameraAddresses = @()
+    if ($options.StaffFirewallAddresses) {
+        $staffAddresses = @(ConvertTo-PlateLogFirewallScope ($options.StaffFirewallAddresses -join ','))
+    }
+    if ($options.CameraFirewallAddresses) {
+        $cameraAddresses = @(ConvertTo-PlateLogFirewallScope ($options.CameraFirewallAddresses -join ','))
+        if (Get-NetTCPConnection -LocalPort 8766 -State Listen -ErrorAction SilentlyContinue) {
+            throw 'TCP 8766 is already in use. Clear the camera HTTPS port or leave camera HTTPS off.'
+        }
+    }
     $address = $null
     $isAddress = [Net.IPAddress]::TryParse($options.SiteName, [ref]$address)
     if (($isAddress -and $address.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) -or
@@ -231,10 +283,10 @@ try {
 
     $step = 2
     Write-Stage $step 'Preparing folders and verifying the application'
-    # Create the installation root exclusively. Program Files keeps the media
-    # available to Local Service and keeps it separate from the writable data.
-    $null = New-Item -ItemType Directory -Path $enrollment
+    # Fresh setup owns the root unless uninstall retained an approved Python.
+    if (!$targets.PreservedPython) { $null = New-Item -ItemType Directory -Path $enrollment }
     $null = New-Item -ItemType Directory -Path $media
+    $null = New-Item -ItemType Directory -Path $package
     $savedZip = Join-Path $media $packageName
     $savedInstaller = Join-Path $media $installerName
     [IO.File]::Copy($inputMedia.Package, $savedZip, $false)
@@ -247,7 +299,13 @@ try {
 
     $step = 3
     Write-Stage $step 'Checking Python and installing it if needed'
-    $python = Get-WizardRuntime $savedInstaller $runDirectory
+    if ($targets.PreservedPython) {
+        $python = $targets.PreservedPython
+        if (!(Test-ApprovedPython $python)) { throw 'The retained Python installation changed during setup.' }
+        Write-Host "Using approved Python at $python."
+    } else {
+        $python = Get-WizardRuntime $savedInstaller $runDirectory
+    }
 
     $step = 4
     Write-Stage $step 'Installing PlateLog and configuring its certificate'
@@ -255,6 +313,7 @@ try {
         NonInteractive=$true; AdminPassword=$options.AdminPassword; PythonPath=$python
         SiteName=$options.SiteName; DataDirectory=$data; ConfigurationDirectory=$configuration
         CertificateMode=$options.CertificateMode; OfflinePackagePath=$savedZip; PythonInstallerPath=$savedInstaller
+        EnableCamera=[bool]$cameraAddresses.Count
     }
     if ($options.CertificateMode -eq 'ITManaged') {
         $parameters.CertificatePath = $options.CertificatePath
@@ -271,7 +330,7 @@ try {
 
     $step = 5
     Write-Stage $step 'Registering the Windows startup task'
-    & (Join-Path $package 'Install-PlateLogTask.ps1') -SettingsPath $installed[0].SettingsPath | Out-Host
+    & (Join-Path $package 'Install-PlateLogTask.ps1') -SettingsPath $installed[0].SettingsPath -EnableCamera:([bool]$cameraAddresses.Count) | Out-Host
     Start-ScheduledTask -TaskName 'PlateLog' -TaskPath '\'
 
     $step = 6
@@ -280,10 +339,30 @@ try {
     $venvPython = Join-Path $package '.venv\Scripts\python.exe'
     $settings = Get-Content -LiteralPath $installed[0].SettingsPath -Raw | ConvertFrom-Json
     Test-LocalPlateLog $venvPython $settings.SiteName $certificateState
+
+    $networkWarnings = @()
+    $firewallRules = @(
+        @{Name='PlateLog-Staff-HTTPS'; DisplayName='PlateLog staff HTTPS'; Port=443; Addresses=$staffAddresses},
+        @{Name='PlateLog-Camera-HTTPS'; DisplayName='PlateLog camera HTTPS'; Port=8766; Addresses=$cameraAddresses}
+    )
+    foreach ($rule in $firewallRules) {
+        if (!$rule.Addresses.Count) { continue }
+        try {
+            $listener = @(Get-NetTCPConnection -LocalPort $rule.Port -State Listen -ErrorAction Stop)
+            if (!$listener.Count) { throw "TCP $($rule.Port) is not listening." }
+            Add-PlateLogFirewallRule @rule
+            Write-Host "Windows Firewall rule $($rule.Name) created for $($rule.Addresses -join ', ')."
+        } catch {
+            $message = "TCP $($rule.Port) needs network configuration. $($_.Exception.Message)"
+            $networkWarnings += $message
+            Write-Warning $message
+        }
+    }
     $cert = Get-Content -LiteralPath $certificateState -Raw | ConvertFrom-Json
     $details = @{
         Url="https://$($settings.SiteName)/"; CertificateMode=$options.CertificateMode
         PublicCertificate=$cert.PublicCertificatePath; CertificateSHA256=$cert.PublicCertificateSHA256
+        NetworkWarnings=$networkWarnings
     }
     if ($details.PublicCertificate) { Write-Host "Workstation certificate: $($details.PublicCertificate)" }
     Write-Host "PlateLog URL: $($details.Url)"
