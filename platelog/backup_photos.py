@@ -135,7 +135,7 @@ def write_packs(archive, database, images, manifest, progress, plain_file, *, ma
                 source.close()
 
 
-def read_packs(archive, database, manifest, *, destination=None):
+def read_packs(archive, database, manifest, *, destination=None, progress=None):
     """Hash each photo and pack once, optionally creating canonical fresh JPEGs."""
     output_folder = Path(destination) / 'data/images' if destination is not None else None
     if output_folder is not None:
@@ -160,6 +160,8 @@ def read_packs(archive, database, manifest, *, destination=None):
                         size += len(chunk)
                         if size > record['bytes']:
                             raise PhotoPackError('A recovery photo pack exceeds its declared length.')
+                        if progress is not None:
+                            progress(len(chunk))
                     return bytes(result)
                 if read_exact(len(MAGIC)) != MAGIC:
                     raise PhotoPackError('The recovery photo pack version is unsupported.')

@@ -6,7 +6,7 @@ import json
 import re
 import tempfile
 import unittest
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from types import MappingProxyType
 from unittest.mock import patch
@@ -104,10 +104,12 @@ class BackupAdminTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await self.post(path, origin=None))[0], 403)
                 self.assertEqual((await self.post(path, origin='https://unapproved.invalid'))[0], 403)
         self.assertEqual((await request(self.app, 'GET', '/admin/backups/status'))[0], 403)
+        self.assertEqual((await request(self.app, 'GET', '/admin/backups/restore-checksum'))[0], 403)
         self.store.set_register_access(True, password_verifier('Synthetic staff backup access passphrase!'))
         _, headers, _ = await request(self.app, 'POST', '/login', fields={'password': 'Synthetic staff backup access passphrase!'})
         staff = cookie_value(headers)
         self.assertEqual((await request(self.app, 'GET', '/admin/backups/status', cookie=staff))[0], 403)
+        self.assertEqual((await request(self.app, 'GET', '/admin/backups/restore-checksum', cookie=staff))[0], 403)
         self.assertEqual((await self.post('/admin/backups/run', cookie=staff))[0], 403)
         self.assertIsNone(self.store.setting('backup_schedule'))
 
@@ -207,7 +209,7 @@ class BackupAdminTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(private.encode(), body)
         value = json.loads(body)
         self.assertEqual(value['status']['verification_label'], 'Passed')
-        self.assertEqual((value['status']['size_label'], value['status']['files_label']), ('1.00 MiB', '15'))
+        self.assertEqual((value['status']['size_label'], value['status']['files_label']), ('<0.01 GB', '15'))
 
     async def test_generated_verified_filename_and_checksum_survive_next_job(self):
         name = 'platelog-full-20261211T030000Z-' + 'a' * 32 + '.zip'
@@ -227,6 +229,87 @@ class BackupAdminTests(unittest.IsolatedAsyncioTestCase):
             _, _, page = await request(self.app, 'GET', ADMIN, cookie=self.cookie)
             self.assertIn(name.encode(), page)
             self.assertIn(digest.encode(), page)
+
+    async def test_restore_checksum_only_uses_the_last_verified_backup(self):
+        route = '/admin/backups/restore-checksum'
+        self.assertEqual((await request(self.app, 'GET', route, cookie=self.cookie))[0], 404)
+        name = 'platelog-full-20261211T030000Z-' + 'a' * 32 + '.zip'
+        digest = 'b' * 64
+        self.store.set_setting('backup_status', json.dumps({
+            'result': 'verifying', 'backup_name': 'incomplete.zip', 'sha256': 'c' * 64,
+            'last_success': {'backup_name': name, 'sha256': digest},
+            'phase': 'checksumming', 'phase_completed_bytes': 1, 'phase_total_bytes': 4,
+            'completed_bytes': 19_970_000_000, 'total_bytes': 50_700_000_000,
+            'progress_at': '2026-12-11T03:00:00+00:00',
+        }), 'Backup restore checksum fixture')
+        status, headers, data = await request(self.app, 'GET', route, cookie=self.cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers[b'cache-control'], b'no-store')
+        self.assertEqual(headers[b'content-disposition'], f'attachment; filename="{name}.sha256"'.encode())
+        self.assertEqual(data, f'{digest}  {name}\r\n'.encode())
+        _, _, payload = await request(self.app, 'GET', '/admin/backups/status', cookie=self.cookie)
+        progress = json.loads(payload)['status']
+        self.assertEqual(progress['phase_label'], 'Calculating ZIP checksum')
+        self.assertEqual(progress['phase_percent'], 25)
+        self.assertEqual(progress['size_label'], '19.97 GB of 50.70 GB')
+
+    async def test_restore_upload_requires_admin_csrf_origin_and_a_declared_size(self):
+        route = '/admin/backups/restore-inbox'
+        raw = b'synthetic recovery ZIP transport body'
+        digest = hashlib.sha256(raw).hexdigest()
+        headers = [(b'content-type', b'application/zip'), (b'x-platelog-csrf', self.csrf.encode()),
+                   (b'x-platelog-sha256', digest.encode())]
+        length = (b'content-length', str(len(raw)).encode())
+        with patch('platelog.preview.restore_inbox.open_upload') as open_upload:
+            self.assertEqual((await request(self.app, 'GET', route))[0], 403)
+            self.assertEqual((await request(self.app, 'POST', route, raw=raw,
+                                            extra_headers=[*headers, length]))[0], 403)
+            self.assertEqual((await request(self.app, 'POST', route, raw=raw, cookie=self.cookie,
+                                            extra_headers=[headers[0], headers[2], length]))[0], 403)
+            self.assertEqual((await request(self.app, 'POST', route, raw=raw, cookie=self.cookie,
+                                            extra_headers=headers))[0], 411)
+            async def foreign_origin(scope, receive, send):
+                scope = {**scope, 'headers': [(k, v) for k, v in scope['headers'] if k != b'origin']
+                         + [(b'origin', b'https://unapproved.invalid')]}
+                await self.app(scope, receive, send)
+            self.assertEqual((await request(foreign_origin, 'POST', route, raw=raw, cookie=self.cookie,
+                                            extra_headers=[*headers, length]))[0], 403)
+            open_upload.assert_not_called()
+
+    async def test_restore_upload_streams_into_the_inbox_and_removes_only_the_confirmed_staged_copy(self):
+        route = '/admin/backups/restore-inbox'
+        raw = b'synthetic recovery ZIP transport body'
+        digest = hashlib.sha256(raw).hexdigest()
+        expected = {'path': str(self.root / 'staged.zip'), 'sha256': digest, 'bytes': len(raw)}
+        received = bytearray()
+
+        class Upload:
+            write = received.extend
+
+            def finish(self):
+                return expected
+
+        @contextmanager
+        def open_upload(folder, size, claimed_digest):
+            self.assertEqual((folder, size, claimed_digest), (self.data, len(raw), digest))
+            yield Upload()
+
+        headers = [(b'content-type', b'application/zip'), (b'x-platelog-csrf', self.csrf.encode()),
+                   (b'x-platelog-sha256', digest.encode()), (b'content-length', str(len(raw)).encode())]
+        with patch('platelog.preview.restore_inbox.open_upload', open_upload):
+            status, response_headers, body = await request(self.app, 'POST', route, raw=raw, cookie=self.cookie,
+                                                          extra_headers=headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(response_headers[b'cache-control'], b'no-store')
+        self.assertEqual(json.loads(body), {'staged': expected})
+        self.assertEqual(received, raw)
+        with patch('platelog.preview.restore_inbox.discard_staged') as discard:
+            response = await self.post(route + '/discard', {'sha256': digest}, csrf=False)
+            self.assertEqual(response[0], 403)
+            discard.assert_not_called()
+            response = await self.post(route + '/discard', {'sha256': digest})
+            self.assertEqual(response[0], 200)
+            discard.assert_called_once_with(self.data, digest)
 
     async def test_launch_mismatch_error_is_shown_and_recovery_hold_blocks_queue(self):
         self.app = self.make_app(recovery_hold=True, recovery_error='Recovery registration does not match this launch.')

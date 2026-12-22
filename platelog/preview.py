@@ -26,10 +26,12 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.concurrency import contextmanager_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from PIL import Image
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.requests import ClientDisconnect
 
 from .admin_ui import CSS as ADMIN_CSS, JS as ADMIN_JS, SECTIONS, UNREGISTERED_HISTORY_HELP, admin_shell, field, help_tip, term_tip, TERMINOLOGY_HELP, SITE_REGISTRATION_HELP
 from .timezone_ui import TIMEZONE_HELP, timezone_select
@@ -61,7 +63,8 @@ from .tester import TESTER_CAMERA, TESTER_NAME, build_tester_bundle, tester_uri
 from .register_stats import render_stats
 from .registered_refresh import refresh_due_registrations, refresh_schedule, refresh_status, save_refresh_schedule
 from .recovery import RecoveryError, RecoveryProfile
-from . import update_admin
+from . import restore_inbox, update_admin
+from .updates import application_identity
 from .store import CameraChangedError, RegistrationChanged, Store
 from .vapix_credentials import validate_vapix_password
 from .time_ranges import form_controls as time_range_controls, resolve_window, time_bound
@@ -1501,14 +1504,28 @@ def backup_status_view(status: dict) -> dict:
             verified_name, verified_hash = name, digest
     def count(*names):
         return next((status[name] for name in names if type(status.get(name)) is int and status[name] >= 0), None)
+    def size_in_gb(bytes_count):
+        if 0 < bytes_count < 10_000_000:
+            return "<0.01 GB"
+        return f"{bytes_count / 1_000_000_000:,.2f} GB"
     size, files = count("backup_bytes", "completed_bytes", "bytes", "byte_count"), count("files_completed", "files", "file_count")
     total_size, total_files = count("total_bytes"), count("total_files")
+    phase = {
+        "snapshot": "Preparing recovery snapshot",
+        "writing": "Writing backup ZIP",
+        "validating": "Verifying backup contents",
+        "checksumming": "Calculating ZIP checksum",
+        "retention": "Saving verification receipt and applying retention",
+    }.get(str(status.get("phase")), "")
+    phase_done, phase_total = count("phase_completed_bytes"), count("phase_total_bytes")
+    phase_percent = (min(100, phase_done * 100 // phase_total)
+                     if phase_done is not None and phase_total else None)
     verified = result == "written"
-    size_label = f"{size / 1_048_576:,.2f} MiB" if size is not None else "Unavailable"
+    size_label = size_in_gb(size) if size is not None else "Unavailable"
     files_label = f"{files:,}" if files is not None else "Unavailable"
     if result in {"queued", "running", "verifying"}:
         if size is not None and total_size is not None and total_size > 0:
-            size_label += f" of {total_size / 1_048_576:,.2f} MiB"
+            size_label += f" of {size_in_gb(total_size)}"
         if files is not None and total_files is not None and total_files > 0:
             files_label += f" of {total_files:,}"
     return {"result": result,
@@ -1517,6 +1534,8 @@ def backup_status_view(status: dict) -> dict:
             "last_success": str(last_success or "None yet"),
             "size_label": size_label, "files_label": files_label,
             "backup_name": verified_name, "sha256": verified_hash,
+            "phase_label": phase, "phase_percent": phase_percent,
+            "progress_at": str(status.get("progress_at") or ""),
             "verification_label": "Passed" if verified else "Not completed"}
 
 
@@ -1525,7 +1544,7 @@ def backup_schedule_form(store: Store, csrf: str, zone: str, recovery_config: Re
                          recovery_error: str | None = None) -> str:
     schedule = draft if draft is not None else backup_schedule(store)
     status = backup_status_view(backup_status(store))
-    for key in ("attempted_at", "last_success"):
+    for key in ("attempted_at", "last_success", "progress_at"):
         status[key] = format_timestamp(status[key], zone, fallback="None yet")
     available = recovery_available(store, recovery_config)
     if recovery_error:
@@ -1545,8 +1564,11 @@ def backup_schedule_form(store: Store, csrf: str, zone: str, recovery_config: Re
                if not available["available"] else '')
     hold = '<p class="notice" role="status">Recovery hold is active. Backup jobs and other background actions are paused.</p>' if recovery_hold else ''
     notice = f'<p class="folder-result" role="status">{escape(folder_result)}</p>' if folder_result else ''
+    percent = status["phase_percent"]
+    meter_value = f' value="{percent}"' if percent is not None else ''
+    has_receipt = status["sha256"] != "None yet"
     return f'''<section id="backup-settings"><h3>Full recovery backups</h3>
-        <p>Includes the database, retained photos, quarterly archives and protected recovery configuration. CSV reports and quarterly archives alone cannot restore the whole application.</p>
+        <p>Each run creates one complete ZIP with the database, retained photos, quarterly archives, application files and protected recovery configuration. PlateLog reads the ZIP back to verify it before marking the run successful.</p>
         <p class="notice">Backups contain vehicle and person data, credentials and TLS private keys. ZIPs are not encrypted by PlateLog. Use approved restricted storage; do not send these files as diagnostics or publish them.</p>{warning}{hold}
         <form class="form-grid" method="post" action="/admin/backups"><input type="hidden" name="csrf" value="{escape(csrf)}">
         <label class="enable field-wide"><input type="checkbox" name="enabled" value="yes" {'checked' if schedule['enabled'] else ''}>Enable scheduled full backups</label>
@@ -1558,7 +1580,10 @@ def backup_schedule_form(store: Store, csrf: str, zone: str, recovery_config: Re
         {help_tip("backup-now", "Back up now", "Queues one full backup using the SAVED destination and retention settings. The application stays available. Leave the service running and watch the status below; this page does not download backup contents.")}</form></section>
         <section data-backup-status data-result="{escape(status['result'])}"><h3>Backup status</h3>
         <p class="notice{' error' if status['result'] in {'error', 'failed'} else ''}" role="{'alert' if status['result'] in {'error', 'failed'} else 'status'}" data-backup-message>{escape(status['message'])}</p>
-        <p data-backup-progress{' hidden' if not busy else ''}>Backup queued or running. Status updates automatically.</p>
+        <div class="archive-job-progress" data-backup-progress{' hidden' if not busy else ''}>
+        <label for="backup-job-progress" data-backup-phase>{escape(status['phase_label'] or 'Backup queued or running')}</label>
+        <progress id="backup-job-progress" max="100" data-backup-meter{meter_value}></progress>
+        <span>Last progress recorded: <span data-backup-progress-at>{escape(status['progress_at'])}</span></span></div>
         <dl class="storage-summary"><div><dt>Last attempt</dt><dd data-backup-attempt>{escape(status['attempted_at'])}</dd></div>
         <div><dt>Last successful backup</dt><dd data-backup-success>{escape(status['last_success'])}</dd></div>
         <div><dt>Backup size</dt><dd data-backup-size>{escape(status['size_label'])}</dd></div>
@@ -1566,8 +1591,32 @@ def backup_schedule_form(store: Store, csrf: str, zone: str, recovery_config: Re
         <div><dt>Current job verification</dt><dd data-backup-verification>{escape(status['verification_label'])}</dd></div></dl>
         <p>Last verified file: <code class="backup-file-reference" data-backup-name>{escape(status['backup_name'])}</code></p>
         <p>SHA-256: <code class="backup-file-reference" data-backup-sha256>{escape(status['sha256'])}</code></p>
-        <p class="form-note">Find this file under the saved destination. Retain its SHA-256 separately for trusted offline recovery.</p>
-        <p>Restore is an IT operation into a fresh target with camera intake and automated actions held. Follow the offline recovery instructions supplied with the backup.</p></section>'''
+        </section>
+        <section id="backup-restore"><h3>Restore a backup</h3>
+        <p>Save the checksum below and copy the matching ZIP from protected backup storage. Keep the checksum separately so you can verify the ZIP after transferring it.</p>
+        <p><a href="/admin/backups/restore-checksum" data-backup-restore-checksum{' hidden' if not has_receipt else ''}>Download latest verified checksum</a>
+        <span data-backup-no-checksum{' hidden' if has_receipt else ''}>The checksum becomes available after the first verified backup.</span></p>
+        <h4>Upload to this server for restore</h4>
+        <p>Use this on the destination server. The upload verifies the ZIP against the saved checksum and stages it for Windows Setup.</p>
+        <form class="form-grid" data-restore-upload>
+          <input type="hidden" name="csrf" value="{escape(csrf)}">
+          {field("restore-upload-zip", "Backup ZIP", '<input type="file" name="backup" accept=".zip" required>',
+                 "Select a full recovery ZIP from protected storage. The ZIP is sent over HTTPS to this PlateLog server.")}
+          {field("restore-upload-sha256", "Saved SHA-256", '<input name="sha256" maxlength="64" pattern="[A-Fa-f0-9]{64}" spellcheck="false" autocomplete="off" required>',
+                 "Paste the 64-character checksum retained separately for the selected backup.")}
+          <div class="form-actions"><button type="submit" data-restore-upload-button>Upload and verify</button>
+          <button type="button" class="secondary" data-restore-cancel hidden>Cancel upload</button></div>
+          <div class="archive-job-progress field-wide" data-restore-progress hidden>
+          <label for="restore-upload-progress">Backup upload</label>
+          <progress id="restore-upload-progress" max="100"></progress></div>
+        </form>
+        <p data-restore-message role="status" aria-live="polite"></p>
+        <div data-restore-staged hidden>
+          <p>Verified ZIP on this server: <code class="backup-file-reference" data-restore-path></code></p>
+          <p>SHA-256: <code class="backup-file-reference" data-restore-hash></code></p>
+          <button type="button" class="secondary" data-restore-discard>Remove staged upload</button>
+        </div>
+        <p>On the destination server, open Windows Setup and choose <strong>Restore a backup</strong>. Use the staged ZIP or a local copy, supply the saved checksum and choose a new local folder. The recovered installation starts in recovery hold when IT starts it.</p></section>'''
 
 
 def register_destination(value: str) -> str:
@@ -2136,11 +2185,19 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                 <pre><code>python -I -B app/platelog/diagnostics.py --data-dir "C:\\ProgramData\\PlateLog\\data" --days 1 --output "C:\\Staging\\platelog-support.zip"</code></pre>
                 <p class="muted">Use the active data folder and an unused output filename. The exporter also works if the main database is missing or unreadable.</p></section>'''
         elif section == "system":
+            release_version, release_revision = application_identity(Path(__file__).resolve().parents[1])
             timezone_field = field("timezone", "Time zone", timezone_select(zone), TIMEZONE_HELP)
             history_field = field("history-days", "Site Unregistered history (days)",
                                   f'<input type="number" name="days" min="1" max="3650" value="{store.unregistered_history_days()}" required>',
                                   UNREGISTERED_HISTORY_HELP)
-            content = f'''<section><h3>Display</h3><form class="form-grid" method="post" action="/admin/timezone">
+            content = '<section><h3>PlateLog version</h3>'
+            if release_version:
+                content += f'<p>Release version <strong>{escape(release_version)}</strong></p>'
+            if release_revision:
+                content += f'<p>Build revision <code class="release-revision">{escape(release_revision)}</code></p>'
+            else:
+                content += '<p>Build revision unavailable.</p>'
+            content += f'''</section><section><h3>Display</h3><form class="form-grid" method="post" action="/admin/timezone">
                 <input type="hidden" name="csrf" value="{csrf}">{timezone_field}
                 <div class="form-actions"><button type="submit">Save time zone</button></div></form>
                 <form class="form-grid" method="post" action="/admin/unregistered-history"><input type="hidden" name="csrf" value="{csrf}">
@@ -2712,9 +2769,95 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         data = {"status": backup_status_view(backup_status(store)), "recovery": backup_recovery(),
                 "recovery_hold": recovery_hold, "configured": bool(backup_schedule(store).get("folder"))}
         zone = store.setting("display_timezone") or str(display_zone)
-        for key in ("attempted_at", "last_success"):
+        for key in ("attempted_at", "last_success", "progress_at"):
             data["status"][key + "_display"] = format_timestamp(data["status"][key], zone, fallback="None yet")
         return Response(json.dumps(data), media_type="application/json")
+
+    @app.get("/admin/backups/restore-checksum")
+    async def download_restore_checksum(request: Request):
+        if not admin_csrf(request):
+            raise HTTPException(403, "Sign in as administrator.")
+        status = backup_status_view(backup_status(store))
+        name, digest = status["backup_name"], status["sha256"]
+        if digest == "None yet":
+            raise HTTPException(404, "No verified backup checksum is available.")
+        return Response(f"{digest}  {name}\r\n", media_type="text/plain",
+                        headers={"Content-Disposition": f'attachment; filename="{name}.sha256"',
+                                 "Cache-Control": "no-store"})
+
+    def require_restore_admin(request: Request) -> str:
+        csrf = admin_csrf(request)
+        if not csrf:
+            raise HTTPException(403, "Sign in as administrator.")
+        if request.url.scheme != "https":
+            raise HTTPException(403, "Open PlateLog over HTTPS to stage a recovery backup.")
+        return csrf
+
+    @app.get("/admin/backups/restore-inbox")
+    async def get_restore_inbox(request: Request):
+        require_restore_admin(request)
+        try:
+            staged = await run_in_threadpool(restore_inbox.staged_restore, store.database.parent)
+        except (OSError, RecoveryError, restore_inbox.RestoreUploadError) as error:
+            raise HTTPException(409, "PlateLog could not read its private restore inbox.") from error
+        return JSONResponse({"staged": staged}, headers={"Cache-Control": "no-store"})
+
+    @app.post("/admin/backups/restore-inbox")
+    async def upload_restore_backup(request: Request):
+        csrf = require_restore_admin(request)
+        require_form_origin(request)
+        if not hmac.compare_digest(csrf.encode(), request.headers.get("x-platelog-csrf", "").encode()):
+            raise HTTPException(403, "Reload the Admin page before uploading.")
+        if request.headers.get("content-type") != "application/zip":
+            raise HTTPException(415, "Choose a full recovery ZIP.")
+        digest = request.headers.get("x-platelog-sha256", "").lower()
+        if not re.fullmatch(update_admin.HEX, digest):
+            raise HTTPException(400, "Enter the saved 64-character SHA-256.")
+        length = request.headers.get("content-length", "")
+        if not re.fullmatch(r"[0-9]{1,15}", length) or int(length) == 0:
+            raise HTTPException(411, "The backup upload must declare a nonzero file size.")
+        size = int(length)
+        if size > restore_inbox.MAX_UPLOAD_BYTES:
+            raise HTTPException(413, "This backup is too large to upload. Use Windows Setup with the original ZIP.")
+        try:
+            async with contextmanager_in_threadpool(restore_inbox.open_upload(store.database.parent, size, digest)) as upload:
+                chunks = request.stream()
+                while True:
+                    try:
+                        async with asyncio.timeout(120):
+                            block = await anext(chunks)
+                    except StopAsyncIteration:
+                        break
+                    if block:
+                        await run_in_threadpool(upload.write, block)
+                if admin_csrf(request) != csrf:
+                    raise HTTPException(403, "Your Admin session changed. Sign in again before uploading.")
+                staged = await run_in_threadpool(upload.finish)
+        except TimeoutError as error:
+            raise HTTPException(408, "The upload stopped sending data. Try again or use Windows Setup with a local ZIP.") from error
+        except ClientDisconnect as error:
+            raise HTTPException(400, "The upload was interrupted.") from error
+        except restore_inbox.RestoreInboxBusy as error:
+            raise HTTPException(409, str(error)) from error
+        except (OSError, RecoveryError) as error:
+            raise HTTPException(409, "PlateLog could not write to its private restore inbox.") from error
+        except restore_inbox.RestoreUploadError as error:
+            raise HTTPException(400, str(error)) from error
+        await run_in_threadpool(store.record_admin_activity, "Verified recovery backup staged")
+        return JSONResponse({"staged": staged}, headers={"Cache-Control": "no-store"})
+
+    @app.post("/admin/backups/restore-inbox/discard")
+    async def discard_restore_backup(request: Request):
+        require_restore_admin(request)
+        _, fields = await authorized_form(request)
+        try:
+            await run_in_threadpool(restore_inbox.discard_staged, store.database.parent, fields.get("sha256", ""))
+        except restore_inbox.RestoreUploadError as error:
+            raise HTTPException(409, str(error)) from error
+        except (OSError, RecoveryError) as error:
+            raise HTTPException(409, "PlateLog could not remove the staged upload.") from error
+        await run_in_threadpool(store.record_admin_activity, "Staged recovery backup removed")
+        return JSONResponse({"staged": None}, headers={"Cache-Control": "no-store"})
 
     @app.post("/admin/backups")
     async def save_backups(request: Request):

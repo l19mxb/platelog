@@ -54,7 +54,7 @@ class AdminSettingsSearchTests(unittest.TestCase):
             '/admin?section=archives': ('90', 'nightly', 'quarterly'),
             '/admin?section=retention': ('purge', 'photo'),
             '/admin?section=post-accounts': ('user', 'post', 'password', 'sessions'),
-            '/admin?section=system': ('history', 'site', 'unregistered', 'days', 'previous', 'visits'),
+            '/admin?section=system': ('version', 'release', 'revision', 'history', 'site', 'unregistered', 'days', 'previous', 'visits'),
             '/admin?section=axis-cameras': ('regstat', 'kiosk', 'endpoint', 'name', 'psf'),
             '/admin?section=registered-vehicles': ('replace', 'paste', 'manual', 'current', 'name', 'psf'),
             '/admin?section=updates': ('version', 'patch', 'rollback', 'checksum'),

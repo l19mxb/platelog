@@ -425,11 +425,13 @@ def _queue_request(store, config):
     return status
 
 
-def _hash(path):
+def _hash(path, *, progress=None):
     digest = hashlib.sha256()
     with path.open('rb') as source:
         while chunk := source.read(CHUNK):
             digest.update(chunk)
+            if progress is not None:
+                progress(len(chunk))
     return digest.hexdigest()
 
 
@@ -727,7 +729,7 @@ def _small_json(archive, member, maximum):
     return json.loads(archive.read(member))
 
 
-def validate_backup(path):
+def validate_backup(path, *, progress=None):
     """Fully read and hash every member; no application code is run or imported."""
     path = _path(path)
     try:
@@ -749,6 +751,8 @@ def validate_backup(path):
                                 count += len(chunk)
                                 if output:
                                     output.write(chunk)
+                                if progress is not None:
+                                    progress(len(chunk))
                     finally:
                         if output:
                             output.close()
@@ -763,7 +767,7 @@ def validate_backup(path):
                 _check_tester(_small_json(archive, manifest['components']['tester_credentials'], 4096), expected_tester)
                 _small_json(archive, manifest['components']['profile'], 65536)
                 if manifest['format'] == 2:
-                    backup_photos.read_packs(archive, database, manifest)
+                    backup_photos.read_packs(archive, database, manifest, progress=progress)
             return manifest
     except (OSError, KeyError, TypeError, ValueError, AttributeError, BadZipFile, sqlite3.Error) as error:
         if isinstance(error, BackupUnavailable):
@@ -885,10 +889,28 @@ def _perform_backup(store, recovery_config, *, now_ms=None, scheduled_attempt=No
     storage = _destination_storage(recovery_config, destination)
     job = uuid4().hex
     previous = backup_status(store)
-    status = {'result': 'running', 'message': 'Creating a complete recovery snapshot.', 'job_id': job,
+    status = {'result': 'running', 'job_id': job,
               'started_at': _utc(now_ms), 'completed_bytes': 0, 'files_completed': 0,
               'last_success': previous.get('last_success')}
-    _save(store, 'backup_status', status)
+    last_progress = 0.0
+
+    def save_progress():
+        nonlocal last_progress
+        status['progress_at'] = _utc()
+        _save(store, 'backup_status', status)
+        last_progress = time.monotonic()
+
+    def begin_phase(phase, message, *, total=None):
+        status.update(phase=phase, message=message, phase_completed_bytes=0 if total is not None else None,
+                      phase_total_bytes=total)
+        save_progress()
+
+    def advance(size):
+        status['phase_completed_bytes'] += size
+        if time.monotonic() - last_progress > 0.5:
+            save_progress()
+
+    begin_phase('snapshot', 'Creating a complete recovery snapshot.')
     staging_parent = store.database.parent / '.backup-staging'
     stage = staging_parent / job
     temporary = None
@@ -905,28 +927,39 @@ def _perform_backup(store, recovery_config, *, now_ms=None, scheduled_attempt=No
             stamp = datetime.fromisoformat(status['started_at']).strftime('%Y%m%dT%H%M%SZ')
             backup_name = f'platelog-full-{stamp}-{job}.zip'
             target = folder / backup_name
-            temporary = folder / ('.partial-' + job + '.zip')
             status.update(counters, backup_name=backup_name, total_files=len(inventory) + counters['photos'],
                           total_bytes=sum(_plain(item[0]).st_size for item in inventory) + inventory.photo_bytes)
+            try:
+                free_bytes = shutil.disk_usage(folder).free
+            except OSError:
+                # Some shares do not report free space. Use the normal write checks.
+                pass
+            else:
+                if free_bytes < status['total_bytes']:
+                    gb = 1_000_000_000
+                    raise BackupUnavailable(f'The backup destination has {free_bytes / gb:,.2f} GB free. '
+                                            f'This full backup needs at least {status["total_bytes"] / gb:,.2f} GB.')
             manifest = {'kind': KIND, 'format': FORMAT, 'backup_id': job, 'source_id': source_id,
                         'source_commit': source_commit, 'created_utc': status['started_at'], 'backup_name': backup_name,
                         'plaintext_secrets': True, 'components': components, 'files': {},
                         'excluded': ['diagnostic logs', 'generated reports', 'external registered-list source files',
                                      'Windows activation and OS credentials', 'CA signing private keys'],
                         'counts': counters}
-            last_progress = [0.0]
+            begin_phase('writing', 'Writing the recovery ZIP to the backup destination.', total=status['total_bytes'])
+
             def progress(size, completed):
                 status['completed_bytes'] += size
                 status['files_completed'] += int(completed)
-                if time.monotonic() - last_progress[0] > 0.5:
-                    _save(store, 'backup_status', status)
-                    last_progress[0] = time.monotonic()
+                advance(size)
+
+            temporary = folder / ('.partial-' + job + '.zip')
             _write_zip(temporary, inventory, manifest, progress)
         # Snapshot photos have been read; normal physical cleanup can now resume.
-        status.update(result='verifying', message='Verifying every recovery file before publishing the backup.')
-        _save(store, 'backup_status', status)
+        status['result'] = 'verifying'
+        begin_phase('validating', 'Verifying every recovery file before publishing the backup.',
+                    total=sum(record['bytes'] for record in manifest['files'].values()))
         written_identity = _file_identity(_plain(temporary))
-        checked = validate_backup(temporary)
+        checked = validate_backup(temporary, progress=advance)
         if checked != manifest or target.exists() or _file_identity(_plain(temporary)) != written_identity:
             raise BackupUnavailable('The completed recovery verification or destination identity differs.')
         temporary.rename(target)
@@ -934,12 +967,12 @@ def _perform_backup(store, recovery_config, *, now_ms=None, scheduled_attempt=No
         hash_identity = _file_identity(_plain(target))
         if hash_identity[:4] != written_identity[:4]:
             raise BackupUnavailable('The completed recovery file changed before its checksum.')
-        digest = _hash(target)
+        begin_phase('checksumming', 'Calculating the complete ZIP checksum.', total=hash_identity[2])
+        digest = _hash(target, progress=advance)
         if _file_identity(_plain(target)) != hash_identity:
             raise BackupUnavailable('The completed recovery file changed during its checksum.')
         backup_bytes = target.stat().st_size
-        status.update(message='Saving verified backup record and applying retention.')
-        _save(store, 'backup_status', status)
+        begin_phase('retention', 'Saving verified backup record and applying retention.')
         completion_message = 'Full recovery backup verified and saved.'
         try:
             retention = _retention(folder, source_id, config['keep_count'],
@@ -954,7 +987,7 @@ def _perform_backup(store, recovery_config, *, now_ms=None, scheduled_attempt=No
         if _file_identity(_plain(target)) != hash_identity:
             raise BackupUnavailable('The completed recovery file changed before success could be recorded.')
         completed = _utc()
-        status.update(result='written', message=completion_message,
+        status.update(result='written', message=completion_message, progress_at=completed,
                       completed_at=completed, backup_bytes=backup_bytes, sha256=digest,
                       last_success={'completed_at': completed, 'backup_name': backup_name, 'sha256': digest,
                                     'bytes': backup_bytes, 'backup_bytes': backup_bytes, **counters})

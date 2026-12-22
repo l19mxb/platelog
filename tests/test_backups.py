@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from zipfile import ZipFile
 from zoneinfo import ZoneInfo
@@ -217,6 +218,51 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(result['last_success'], previous['last_success'])
         self.assertEqual(len(list(self.destination.rglob('*.zip'))), 1)
         self.assertFalse(list(self.destination.rglob('.partial-*')))
+
+    def test_reported_insufficient_destination_space_stops_before_opening_partial_zip(self):
+        self.event()
+        previous = self.run_backup()
+        previous_zip = self.artifact(previous)
+        with patch.object(backups.shutil, 'disk_usage', return_value=SimpleNamespace(free=1)), \
+                patch.object(backups, '_write_zip') as write:
+            result = backups.backup_now(self.store, self.profile)
+        write.assert_not_called()
+        self.assertEqual(result['result'], 'error')
+        self.assertIn('backup destination has 0.00 GB free', result['message'])
+        self.assertIn('This full backup needs at least', result['message'])
+        self.assertTrue(result['message'].endswith(' GB.'))
+        self.assertEqual(result['last_success'], previous['last_success'])
+        self.assertEqual(list(self.destination.rglob('*.zip')), [previous_zip])
+        self.assertEqual(backups._hash(previous_zip), previous['sha256'])
+
+    def test_unreported_destination_space_uses_normal_backup(self):
+        with patch.object(backups.shutil, 'disk_usage', side_effect=OSError('Unsupported query')):
+            self.run_backup()
+
+    def test_backup_records_each_phase_and_reports_verification_work(self):
+        self.event()
+        snapshots = []
+        save = backups._save
+
+        def track_status(store, name, value):
+            if name == 'backup_status':
+                snapshots.append(dict(value))
+            return save(store, name, value)
+
+        with patch.object(backups, '_save', side_effect=track_status):
+            result = self.run_backup()
+
+        phases = list(dict.fromkeys(status['phase'] for status in snapshots))
+        self.assertEqual(phases, ['snapshot', 'writing', 'validating', 'checksumming', 'retention'])
+        self.assertTrue(all(datetime.fromisoformat(status['progress_at']).tzinfo is not None for status in snapshots))
+        self.assertEqual(result['progress_at'], result['completed_at'])
+        archive = self.artifact(result)
+        validated_bytes = []
+        manifest = backups.validate_backup(archive, progress=validated_bytes.append)
+        self.assertEqual(sum(validated_bytes), sum(record['bytes'] for record in manifest['files'].values()))
+        hashed_bytes = []
+        self.assertEqual(backups._hash(archive, progress=hashed_bytes.append), result['sha256'])
+        self.assertEqual(sum(hashed_bytes), archive.stat().st_size)
 
     def test_single_os_job_lock_rejects_duplicates_and_keeps_active_status(self):
         self.event()

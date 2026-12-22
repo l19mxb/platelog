@@ -56,10 +56,12 @@ if ($PythonPath) {
     if (!(Test-Path -LiteralPath $providedPython -PathType Leaf)) { throw 'The approved existing Python executable is missing.' }
 }
 if (Test-Path -LiteralPath $target) { throw 'Choose a fresh restore target; existing files are never overwritten.' }
+Write-Host '[1/5] Checking the backup against the trusted SHA-256'
 if ((Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash -ne $BackupSHA256) { throw 'Backup checksum does not match the independently trusted SHA-256.' }
 $runtimeSid = if ($RuntimeAccount -match '^S-1-') { [Security.Principal.SecurityIdentifier]::new($RuntimeAccount) }
     else { ([Security.Principal.NTAccount]::new($RuntimeAccount)).Translate([Security.Principal.SecurityIdentifier]) }
 if ($runtimeSid.Value -in 'S-1-1-0','S-1-5-11','S-1-5-18','S-1-5-32-544') { throw 'Use a dedicated non-administrator runtime identity.' }
+Write-Host '[2/5] Preparing the fresh target and verifying the embedded recovery package'
 Private-Folder $target
 $media = Join-Path $target 'recovery-media'
 Private-Folder $media
@@ -128,6 +130,7 @@ $revision=Get-Content -LiteralPath (Join-Path $package 'SOURCE-REVISION.json') -
 if ($revision.PSObject.Properties['python_reference'] -and $revision.python_reference -eq '3.15.3' -and $expectedInstallerSHA256 -ne 'fe13ff24929b14629d05df373260205465162c847e940ecd00afe7a30b182403') { throw 'This production package requires its approved Python 3.15.3 installer.' }
 if ($revision.PSObject.Properties['python_reference'] -and $revision.python_reference -notin @('3.15.2','3.15.3')) { throw 'The backup package has an unsupported Python runtime reference.' }
 $runtime = Join-Path $target 'python'
+Write-Host '[3/5] Preparing Python and the offline dependencies'
 if ($PythonPath) {
     $python=$providedPython
 } else {
@@ -148,11 +151,13 @@ $appPython = Join-Path $package '.venv\Scripts\python.exe'
 if ($LASTEXITCODE) { throw 'Offline dependency restoration failed.' }
 & $appPython -I -m pip --isolated --disable-pip-version-check check
 if ($LASTEXITCODE) { throw 'Restored dependency verification failed.' }
+Write-Host '[4/5] Verifying and restoring database, archive and photo files'
 Push-Location -LiteralPath (Join-Path $package 'app')
 try {
     & $appPython -E -s -B -m platelog recovery-restore --backup $backup --backup-sha256 $BackupSHA256 --target-dir $target --runtime-account $RuntimeAccount --runtime-sid $runtimeSid.Value
     if ($LASTEXITCODE) { throw 'Full backup validation or content restoration failed. The target remains isolated; no service was started.' }
 } finally { Pop-Location }
+Write-Host '[5/5] Applying recovery folder permissions'
 Set-PlateLogRestrictedAcl $target $runtimeSid
 Set-PlateLogRestrictedAcl $package $runtimeSid
 if (!$PythonPath) { Set-PlateLogRestrictedAcl (Join-Path $target 'python') $runtimeSid }

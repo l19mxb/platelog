@@ -12,11 +12,11 @@ SECTIONS = {
     "audible-alerts": ("Audible alerts", "Choose the sounds staff hear for new vehicle reads."),
     "csv-reports": ("Scheduled day report", "Schedule a CSV report for the previous calendar day."),
     "archives": ("Archives", "Keep recent passages live and preserve older passages in quarterly archives."),
-    "backups": ("Backups", "Schedule verified full recovery backups to protected storage."),
+    "backups": ("Backups", "Schedule verified full backups and stage a recovery ZIP for restore."),
     "retention": ("Data & retention", "Manage stored passages, photos and automatic cleanup."),
     "access": ("Access & security", "Control sign-in requirements and the administrator password."),
     "post-accounts": ("User accounts", "Manage operator usernames, passwords and account access for teams such as Main Gate and Reception."),
-    "system": ("System", "Manage display time, Site Unregistered history, listener ports and service operation."),
+    "system": ("System", "View the installed release and manage display time, Site Unregistered history and service settings."),
     "updates": ("Updates", "Check compatibility, stage a verified offline update and review update history."),
     "diagnostics": ("Diagnostics", "Download a support bundle for offline troubleshooting."),
 }
@@ -37,7 +37,7 @@ SEARCH_TERMS = {
     "retention": "retention photo image cleanup purge delete expiry expiration days age storage",
     "access": "login sign in security authentication administrator admin password change required",
     "post-accounts": "user users account accounts post operator team username password reset enable disable active sessions revoke audit activity login sign in main gate reception",
-    "system": "system display time date timezone time zone clock ntp ports staff camera listener restart service site unregistered history days repeat vehicle previous visits",
+    "system": "system version release revision build commit display time date timezone time zone clock ntp ports staff camera listener restart service site unregistered history days repeat vehicle previous visits",
     "updates": "offline update upgrade patch version release compatible compatibility jump bridge zip sha256 checksum rollback history stage",
     "diagnostics": "debug logs errors fault support download bundle troubleshooting one two three days all",
 }
@@ -166,6 +166,7 @@ CSS = """
 .admin-content > section:first-of-type > h3:first-child { margin-top:0; }
 .admin-content section + section { margin-top:28px; padding-top:20px; border-top:1px solid #d3dce5; }
 .admin-content p { max-width:85ch; }
+.release-revision { overflow-wrap:anywhere; }
 .admin-content form { display:flex; flex-wrap:wrap; gap:16px; align-items:flex-end; margin-top:16px; }
 .admin-content .form-grid, .admin-content .camera-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 24px; }
 .admin-content .field { display:flex; flex-direction:column; min-width:0; gap:6px; }
@@ -485,6 +486,16 @@ JS = r"""
                 text('verification', state.verification_label);
                 text('name', state.backup_name);
                 text('sha256', state.sha256);
+                text('phase', state.phase_label || 'Backup queued or running');
+                text('progress-at', state.progress_at_display || 'None yet');
+                const meter = backup.querySelector('[data-backup-meter]');
+                if (Number.isInteger(state.phase_percent)) meter.value = state.phase_percent;
+                else meter.removeAttribute('value');
+                const restoreChecksum = document.querySelector('[data-backup-restore-checksum]');
+                const noChecksum = document.querySelector('[data-backup-no-checksum]');
+                const checksumAvailable = state.sha256 !== 'None yet';
+                restoreChecksum.hidden = !checksumAvailable;
+                noChecksum.hidden = checksumAvailable;
                 backup.dataset.result = state.result;
                 const failed = state.result === 'error' || state.result === 'failed';
                 const message = backup.querySelector('[data-backup-message]');
@@ -499,6 +510,99 @@ JS = r"""
         }
         addEventListener('pagehide', () => { stopped = true; }, {once:true});
         setTimeout(updateBackup, 1500);
+    }
+
+    const restore = document.querySelector('[data-restore-upload]');
+    if (restore) {
+        const inbox = '/admin/backups/restore-inbox';
+        const message = document.querySelector('[data-restore-message]');
+        const panel = document.querySelector('[data-restore-staged]');
+        const backupPath = panel.querySelector('[data-restore-path]');
+        const backupHash = panel.querySelector('[data-restore-hash]');
+        const remove = panel.querySelector('[data-restore-discard]');
+        const send = restore.querySelector('[data-restore-upload-button]');
+        const cancel = restore.querySelector('[data-restore-cancel]');
+        const progress = restore.querySelector('[data-restore-progress]');
+        const meter = progress.querySelector('progress');
+        const fileInput = restore.elements.backup;
+        const checksum = restore.elements.sha256;
+        let staged = null, xhr = null;
+
+        function showStaged(result) {
+            staged = result.staged;
+            panel.hidden = !staged;
+            backupPath.textContent = staged ? staged.path : '';
+            backupHash.textContent = staged ? staged.sha256 : '';
+            send.disabled = Boolean(xhr || staged);
+        }
+
+        async function loadInbox() {
+            try {
+                const response = await fetch(inbox, {credentials:'same-origin', cache:'no-store'});
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.detail || 'Restore storage is unavailable.');
+                if (!xhr) showStaged(result);
+            } catch (error) { message.textContent = error.message; }
+        }
+
+        restore.addEventListener('submit', (event) => {
+            event.preventDefault();
+            const file = fileInput.files[0];
+            if (!file || xhr || staged) return;
+            xhr = new XMLHttpRequest();
+            send.disabled = true;
+            cancel.hidden = false;
+            progress.hidden = false;
+            meter.value = 0;
+            message.textContent = 'Uploading backup ZIP.';
+            xhr.open('POST', inbox);
+            xhr.responseType = 'json';
+            xhr.setRequestHeader('Content-Type', 'application/zip');
+            xhr.setRequestHeader('X-PlateLog-CSRF', restore.elements.csrf.value);
+            xhr.setRequestHeader('X-PlateLog-SHA256', checksum.value.trim());
+            xhr.upload.addEventListener('progress', (e) => {
+                if (e.lengthComputable) meter.value = e.loaded * 100 / e.total;
+            });
+            xhr.upload.addEventListener('load', () => {
+                cancel.hidden = true;
+                meter.removeAttribute('value');
+                message.textContent = 'Checking the uploaded ZIP.';
+            });
+            xhr.addEventListener('load', () => {
+                const result = xhr.response;
+                if (xhr.status === 200 && result?.staged) {
+                    showStaged(result);
+                    message.textContent = 'ZIP verified and ready for Windows Setup.';
+                    fileInput.value = '';
+                    checksum.value = '';
+                } else message.textContent = result?.detail || 'The backup upload did not complete.';
+            });
+            xhr.addEventListener('error', () => { message.textContent = 'The connection was interrupted.'; });
+            xhr.addEventListener('abort', () => { message.textContent = 'Upload cancelled.'; });
+            xhr.addEventListener('loadend', () => {
+                xhr = null;
+                cancel.hidden = true;
+                progress.hidden = true;
+                send.disabled = Boolean(staged);
+            });
+            xhr.send(file);
+        });
+        cancel.addEventListener('click', () => { if (xhr) xhr.abort(); });
+        remove.addEventListener('click', async () => {
+            if (!staged || !confirm('Remove this staged upload from the destination server?')) return;
+            if (remove.disabled) return;
+            remove.disabled = true;
+            try {
+                const body = new URLSearchParams({csrf:restore.elements.csrf.value, sha256:staged.sha256});
+                const response = await fetch(inbox + '/discard', {method:'POST', credentials:'same-origin', body});
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.detail || 'Could not remove the staged upload.');
+                showStaged(result);
+                message.textContent = 'Staged upload removed.';
+            } catch (error) { message.textContent = error.message; }
+            finally { remove.disabled = false; }
+        });
+        loadInbox();
     }
 })();
 """

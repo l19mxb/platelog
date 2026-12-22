@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+from functools import lru_cache
 from hashlib import file_digest, sha256
 import hmac
 import json
@@ -16,6 +17,7 @@ from pathlib import Path
 import re
 import stat
 import struct
+import subprocess
 import tempfile
 from zipfile import BadZipFile, ZIP_DEFLATED, ZIP_STORED, ZipFile
 from zlib import error as ZlibError
@@ -114,14 +116,44 @@ def _plain_path(path, *, directory=False):
     return path
 
 
-def read_release(package_dir: Path):
-    """Read the installed Windows package identity."""
+def _read_release_metadata(package_dir: Path):
     try:
         path = _plain_path(Path(package_dir) / REVISION)
         with path.open("rb") as source:
-            return _validate_release(_metadata(source.read(MAX_METADATA_BYTES + 1)))
+            return _metadata(source.read(MAX_METADATA_BYTES + 1))
     except OSError as exc:
         raise ValueError("Could not read the installed PlateLog release.") from exc
+
+
+def read_release(package_dir: Path):
+    """Read and validate the installed Windows package for update compatibility."""
+    return _validate_release(_read_release_metadata(package_dir))
+
+
+@lru_cache(maxsize=1)
+def application_identity(app_dir: Path) -> tuple[str | None, str | None]:
+    """Return the version and Git revision for the running code's directory."""
+    if (app_dir / ".git").exists():
+        try:
+            # A checkout may be a Git worktree. Let Git locate its own metadata.
+            env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
+            revision = subprocess.check_output(
+                ["git", "-C", str(app_dir), "rev-parse", "--verify", "HEAD"],
+                stderr=subprocess.DEVNULL, timeout=2, env=env,
+            ).decode("ascii").strip()
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            return None, None
+        return None, revision if _commit(revision) else None
+    if app_dir.name != "app":
+        return None, None
+    try:
+        metadata = _read_release_metadata(app_dir.parent)
+    except ValueError:
+        return None, None
+    if not isinstance(metadata, dict) or not _commit(metadata.get("commit")):
+        return None, None
+    version = metadata.get("release_version")
+    return version if isinstance(version, str) and VERSION.fullmatch(version) else None, metadata["commit"]
 
 
 def _version_number(version):

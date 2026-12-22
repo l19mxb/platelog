@@ -40,6 +40,29 @@ class OfflineUpdateTests(unittest.TestCase):
         self.zip_path = self.root / "PlateLog-Windows-Offline.zip"
         self.extracted = self.root / "candidate"
 
+    def test_application_identity_reads_each_package_without_recovery_configuration(self):
+        for name, metadata, expected in (
+            ("earlier", {"commit": EARLIER}, (None, EARLIER)),
+            ("current", release(), ("1.2.0", CURRENT)),
+            ("invalid-version", dict(release(TARGET), release_version="<invalid>"), (None, TARGET)),
+            ("invalid-commit", {"commit": "<invalid>", "release_version": "1.2.0"}, (None, None)),
+            ("unrecorded", None, (None, None)),
+        ):
+            with self.subTest(package=name):
+                app = self.root / name / "app"
+                app.mkdir(parents=True)
+                if metadata is not None:
+                    (app.parent / updates.REVISION).write_text(json.dumps(metadata), encoding="utf-8")
+                self.assertEqual(updates.application_identity(app), expected)
+
+    def test_source_identity_reads_the_checkout_commit_only_when_git_metadata_exists(self):
+        source = self.root / "source"
+        source.mkdir()
+        (source / ".git").write_text("gitdir: path-to-worktree-metadata\n", encoding="utf-8")
+        with patch("platelog.updates.subprocess.check_output", return_value=f"{CURRENT}\n".encode("ascii")) as git:
+            self.assertEqual(updates.application_identity(source), (None, CURRENT))
+            self.assertEqual(git.call_args.args[0], ["git", "-C", str(source), "rev-parse", "--verify", "HEAD"])
+
     def make_zip(self, target=None, *, additions=None, extra_unlisted=None, change_after_manifest=None, remove=None):
         files = {name: (name + "\n").encode("ascii") for name in updates.REQUIRED - {updates.REVISION}}
         files["wheels/reviewed_dependency.whl"] = b"test fixture"

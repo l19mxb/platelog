@@ -12,6 +12,7 @@ from zipfile import ZipFile
 SOURCE = Path(__file__).resolve().parents[1]
 LAUNCHER = "Start-PlateLog-Setup.cmd"
 WIZARD = "Setup-PlateLog-Wizard.ps1"
+RESTORE = "Restore-PlateLog.ps1"
 ZIP_NAME = "PlateLog-Setup-Wizard-v3.zip"
 DOWNLOAD_MARK = ":Zone.Identifier"
 CHECKSUM_PROMPT = '    "        $approved = (& {"'
@@ -45,6 +46,7 @@ class SetupLauncherTests(unittest.TestCase):
         scripts = {
             path.name: b"# inert setup helper\r\n" for path in SOURCE.glob("*.ps1")
         }
+        scripts[RESTORE] = b"# inert restore helper\r\n"
         scripts[WIZARD] = b"Set-Content -LiteralPath $env:PLATELOG_FIXTURE_RECEIPT -Value 'started'\r\n"
         scripts[LAUNCHER] = launch.replace("\n", "\r\n").encode("ascii")
         scripts["Uninstall PlateLog.cmd"] = b"@exit /b 0\r\n"
@@ -79,11 +81,12 @@ class SetupLauncherTests(unittest.TestCase):
         self.prepare_media(mock_prompt=True)
         self.mark(WIZARD)
         self.mark("Install-PlateLogOffline.ps1")
+        self.mark(RESTORE)
         self.mark("PlateLog-Windows-Offline.zip")
         result = self.launch(approved_hash=f"sha256:{self.approved_hash.upper()}")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(self.receipt.is_file())
-        for name in (WIZARD, "Install-PlateLogOffline.ps1", "PlateLog-Windows-Offline.zip"):
+        for name in (WIZARD, "Install-PlateLogOffline.ps1", RESTORE, "PlateLog-Windows-Offline.zip"):
             self.assertFalse(self.has_mark(name), name)
 
     def test_tampered_archive_does_not_unblock_any_setup_file(self):
@@ -96,6 +99,17 @@ class SetupLauncherTests(unittest.TestCase):
         self.assertIn("does not match the approved SHA-256", result.stderr)
         self.assertFalse(self.receipt.exists())
         self.assertTrue(self.has_mark(WIZARD))
+
+    def test_tampered_restore_helper_blocks_setup(self):
+        self.prepare_media(mock_prompt=True)
+        self.mark(RESTORE)
+        with (self.extracted / RESTORE).open("ab") as stream:
+            stream.write(b"# edited helper\r\n")
+        result = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"{RESTORE} differs from the approved ZIP", result.stderr)
+        self.assertFalse(self.receipt.exists())
+        self.assertTrue(self.has_mark(RESTORE))
 
     def test_tampered_extracted_helper_does_not_unblock_the_wizard(self):
         self.prepare_media(mock_prompt=True)

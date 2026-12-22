@@ -28,13 +28,124 @@ if (!(Test-Path -LiteralPath $worker -PathType Leaf) -or !(Test-Path -LiteralPat
 }
 . $firewallHelper
 
+function Get-SetupRestorePath([string]$Value, [string]$Description) {
+    $value = $Value.Trim()
+    if ($value -notmatch '^[A-Za-z]:\\[^\\]' -or $value -match '[\x00-\x1F"<>|?*]' -or $value.Substring(2).Contains(':')) {
+        throw "Choose an absolute local path for $Description."
+    }
+    $full = [IO.Path]::GetFullPath($value).TrimEnd('\')
+    if ($full.Length -le 3) { throw "Choose a file or a folder below the drive root for $Description." }
+    return $full
+}
+
+function Get-SetupRestoreArguments([string]$Worker, [string]$Backup, [string]$Checksum, [string]$Target) {
+    $backup = Get-SetupRestorePath $Backup 'the backup ZIP'
+    if ([IO.Path]::GetExtension($backup) -ine '.zip' -or !(Test-Path -LiteralPath $backup -PathType Leaf)) {
+        throw 'Choose a PlateLog backup ZIP available as a local file.'
+    }
+    $hash = [regex]::Match($Checksum.Trim(), '\A(?:sha256:)?([a-fA-F0-9]{64})(?:[ \t]+\*?([^\r\n]+))?\z', 'IgnoreCase')
+    if (!$hash.Success) { throw 'Paste the saved 64-character SHA-256 or load its .sha256 file.' }
+    if ($hash.Groups[2].Success -and $hash.Groups[2].Value -ine [IO.Path]::GetFileName($backup)) {
+        throw 'The checksum file names a different backup ZIP.'
+    }
+    $target = Get-SetupRestorePath $Target 'the new restore folder'
+    if ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($target)).DriveType -ne [IO.DriveType]::Fixed) {
+        throw 'Choose a new restore folder on a fixed local drive.'
+    }
+    if (Test-Path -LiteralPath $target) { throw 'Choose a new restore folder. The folder must not already exist.' }
+    $policy = if ((Get-ExecutionPolicy) -eq 'AllSigned') { 'AllSigned' } else { 'RemoteSigned' }
+    return '-NoProfile -NoExit -ExecutionPolicy {0} -File "{1}" -BackupPath "{2}" -BackupSHA256 {3} -TargetDirectory "{4}"' -f `
+        $policy,$Worker,$backup,$hash.Groups[1].Value,$target
+}
+
+function Select-SetupRestoreFile($Owner, [string]$Title, [string]$Filter) {
+    $dialog = [Windows.Forms.OpenFileDialog]::new()
+    try {
+        $dialog.Title = $Title
+        $dialog.Filter = $Filter
+        $dialog.RestoreDirectory = $true
+        if ($dialog.ShowDialog($Owner) -eq 'OK') { return $dialog.FileName }
+    } finally { $dialog.Dispose() }
+}
+
+function Show-SetupRestore([string]$Worker) {
+    $restore = [Windows.Forms.Form]::new()
+    $tips = [Windows.Forms.ToolTip]::new()
+    try {
+        $restore.Text = 'Restore a PlateLog backup'
+        $restore.StartPosition = 'CenterScreen'
+        $restore.ClientSize = [Drawing.Size]::new(702,323)
+        $restore.FormBorderStyle = 'FixedDialog'
+        $restore.MaximizeBox = $false
+        $restore.AutoScaleMode = 'Dpi'
+        $restore.Font = [Drawing.Font]::new('Segoe UI',10)
+        $restore.BackColor = [Drawing.Color]::White
+        $intro = [Windows.Forms.Label]@{
+            Text='Restore on the destination server. The recovered installation starts in recovery hold when IT starts it.'
+            Location=[Drawing.Point]::new(24,22); Size=[Drawing.Size]::new(654,48)
+        }
+        $restore.Controls.Add($intro)
+        $fields = @(
+            @{Name='Backup ZIP'; Top=74; Tip='Choose a verified full recovery ZIP copied to a local drive on this server.'}
+            @{Name='Trusted SHA-256'; Top=129; Tip='Use the checksum saved separately from the backup, such as the checksum from Admin Backups.'}
+            @{Name='New restore folder'; Top=184; Tip='Enter an absolute path on a fixed local drive. Setup creates the new folder.'}
+        )
+        $boxes = @{}
+        foreach ($field in $fields) {
+            $label = [Windows.Forms.Label]@{Text=$field.Name; Location=[Drawing.Point]::new(24,$field.Top); AutoSize=$true}
+            $box = [Windows.Forms.TextBox]@{
+                Location=[Drawing.Point]::new(24,($field.Top + 22)); Width=508; AccessibleName=$field.Name
+            }
+            $restore.Controls.AddRange(@($label,$box))
+            $tips.SetToolTip($box,$field.Tip)
+            $boxes[$field.Name] = $box
+        }
+        $pick = [Windows.Forms.Button]@{Text='Choose ZIP'; Location=[Drawing.Point]::new(545,94); Size=[Drawing.Size]::new(132,29)}
+        $pick.Add_Click({
+            $path = Select-SetupRestoreFile $restore 'Choose the full PlateLog backup' 'Backup ZIP (*.zip)|*.zip'
+            if ($path) { $boxes['Backup ZIP'].Text = $path }
+        })
+        $load = [Windows.Forms.Button]@{Text='Load checksum'; Location=[Drawing.Point]::new(545,149); Size=[Drawing.Size]::new(132,29)}
+        $load.Add_Click({
+            $selected = Select-SetupRestoreFile $restore 'Choose the separately saved SHA-256' 'SHA-256 file (*.sha256)|*.sha256|Text file (*.txt)|*.txt'
+            if (!$selected) { return }
+            try {
+                $selected = Get-SetupRestorePath $selected 'the checksum file'
+                if ((Get-Item -LiteralPath $selected).Length -gt 4096) { throw 'Choose the small checksum file saved for this backup.' }
+                $boxes['Trusted SHA-256'].Text = [IO.File]::ReadAllText($selected).Trim()
+            } catch { [void][Windows.Forms.MessageBox]::Show($restore,$_.Exception.Message,'Restore a PlateLog backup') }
+        })
+        $boxes['New restore folder'].Width = 653
+        $note = [Windows.Forms.Label]@{
+            Text='The PowerShell window shows restore progress. Leave it open until the restore finishes.'
+            Location=[Drawing.Point]::new(24,243); Size=[Drawing.Size]::new(654,30)
+        }
+        $start = [Windows.Forms.Button]@{Text='Restore'; Location=[Drawing.Point]::new(449,278); Size=[Drawing.Size]::new(108,32)}
+        $cancel = [Windows.Forms.Button]@{Text='Cancel'; Location=[Drawing.Point]::new(568,278); Size=[Drawing.Size]::new(108,32); DialogResult='Cancel'}
+        $start.Add_Click({
+            try {
+                $arguments = Get-SetupRestoreArguments $Worker $boxes['Backup ZIP'].Text $boxes['Trusted SHA-256'].Text $boxes['New restore folder'].Text
+                Start-Process -FilePath $powershell -ArgumentList $arguments -WindowStyle Normal
+                $restore.Close()
+            } catch { [void][Windows.Forms.MessageBox]::Show($restore,$_.Exception.Message,'Restore a PlateLog backup') }
+        })
+        $restore.Controls.AddRange(@($pick,$load,$note,$start,$cancel))
+        $restore.AcceptButton = $start
+        $restore.CancelButton = $cancel
+        [void]$restore.ShowDialog()
+    } finally {
+        $tips.Dispose()
+        $restore.Dispose()
+    }
+}
+
 function Show-SetupMenu {
     $menu = [Windows.Forms.Form]::new()
     $tips = [Windows.Forms.ToolTip]::new()
     try {
         $menu.Text = 'PlateLog Setup'
         $menu.StartPosition = 'CenterScreen'
-        $menu.ClientSize = [Drawing.Size]::new(510,276)
+        $menu.ClientSize = [Drawing.Size]::new(510,304)
         $menu.FormBorderStyle = 'FixedDialog'
         $menu.MaximizeBox = $false
         $menu.AutoScaleMode = 'Dpi'
@@ -48,8 +159,9 @@ function Show-SetupMenu {
         $menu.Controls.Add($title)
         $actions = @(
             @{ Name='Install'; Label='Install PlateLog'; Top=77; Tip='Set up a fresh offline installation, choose certificates and configure startup.' }
-            @{ Name='Repair'; Label='Repair and configure'; Top=129; Tip='Check or retry startup, configure Windows Firewall or reset the PlateLog Admin passphrase.' }
-            @{ Name='Uninstall'; Label='Uninstall PlateLog'; Top=181; Tip='Remove PlateLog with a choice to keep or erase its data and settings.' }
+            @{ Name='Restore'; Label='Restore a backup'; Top=129; Tip='Verify a full recovery ZIP and restore it to a fresh folder on this server.' }
+            @{ Name='Repair'; Label='Repair and configure'; Top=181; Tip='Check or retry startup, configure Windows Firewall, renew the generated certificate or reset the PlateLog Admin passphrase.' }
+            @{ Name='Uninstall'; Label='Uninstall PlateLog'; Top=233; Tip='Remove PlateLog with a choice to keep or erase its data and settings.' }
         )
         foreach ($action in $actions) {
             $button = [Windows.Forms.Button]::new()
@@ -83,6 +195,12 @@ if (!$Preview) {
         return
     }
     $action = Show-SetupMenu
+    if ($action -eq 'Restore') {
+        $restoreWorker = Join-Path $PSScriptRoot 'Restore-PlateLog.ps1'
+        if (Test-Path -LiteralPath $restoreWorker -PathType Leaf) { Show-SetupRestore $restoreWorker }
+        else { [void][Windows.Forms.MessageBox]::Show('Extract the complete Windows Setup ZIP to use Restore a backup.','PlateLog Setup') }
+        return
+    }
     if ($action -ne 'Install') {
         $arguments = switch ($action) {
             'Repair' { '-NoProfile -ExecutionPolicy RemoteSigned -File "{0}"' -f $repair }

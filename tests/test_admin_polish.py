@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from platelog.credentials import password_verifier
@@ -25,6 +26,21 @@ class AdminPolishTests(unittest.IsolatedAsyncioTestCase):
         status, headers, _ = await request(self.app, 'POST', '/admin/login', fields={'password': self.password})
         self.assertEqual(status, 303)
         self.cookie = cookie_value(headers)
+
+    async def test_system_identifies_the_running_release_for_signed_in_admins(self):
+        revision = b'abc123' + b'0' * 34
+        with patch('platelog.preview.application_identity', return_value=('1.2.3', revision.decode('ascii'))):
+            status, _, page = await request(self.app, 'GET', '/admin?section=system', cookie=self.cookie)
+            self.assertEqual(status, 200)
+            self.assertIn(b'PlateLog version', page)
+            self.assertIn(b'Release version <strong>1.2.3</strong>', page)
+            self.assertIn(b'Build revision <code class="release-revision">' + revision + b'</code>', page)
+            _, _, anonymous = await request(self.app, 'GET', '/admin?section=system')
+            self.assertNotIn(revision, anonymous)
+        with patch('platelog.preview.application_identity', return_value=(None, None)):
+            status, _, page = await request(self.app, 'GET', '/admin?section=system', cookie=self.cookie)
+            self.assertEqual(status, 200)
+            self.assertIn(b'Build revision unavailable.', page)
 
     async def test_backup_status_readable_dates_preserve_precise_api_and_store_values(self):
         raw = {'result': 'running', 'started_at': '2026-12-13T03:00:42+00:00',

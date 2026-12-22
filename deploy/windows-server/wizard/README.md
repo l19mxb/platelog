@@ -28,6 +28,14 @@ Open **Start-PlateLog-Setup.cmd** and choose **Repair and configure**. Use the c
 
 Choose **5. Renew the PlateLog-generated HTTPS certificate**, confirm, and choose its lifetime. Distribute the replacement public certificate to staff workstations and cameras that trust the current certificate, then choose **2. Start or restart PlateLog**. If full backups are configured, re-register the recovery assets. For IT-managed certificates, ask IT to supply the renewal. [Certificate maintenance](../../../docs/CERTIFICATES.md).
 
+## Restore a backup
+
+Use a Windows Setup bundle that includes `Restore-PlateLog.ps1` beside the launcher.
+
+In **Admin → Backups**, record the verified backup filename and save its trusted SHA-256 separately. Copy the backup ZIP to a local drive on the destination server. Open **Start-PlateLog-Setup.cmd**, choose **Restore a backup**, select the ZIP, then paste its saved checksum or use **Load checksum**. Enter a new folder on a fixed local drive with enough space for the restored data. Check the [storage requirements](../../../docs/BACKUP-RESTORE.md) before starting a large restore.
+
+Choose **Restore** and follow the PowerShell progress. Setup verifies the backup and reinstalls the runtime from offline files in the backup. IT can register and start the recovered installation in recovery hold using the commands shown at the end. [Full recovery checklist](../../../docs/BACKUP-RESTORE.md).
+
 ## Uninstall PlateLog
 
 Choose **Uninstall PlateLog** from setup or double-click **Uninstall PlateLog.cmd**. Wait for active archive, backup and update jobs to finish first. The console lists the application, data and configuration paths, and the local wizard firewall rules it found.
