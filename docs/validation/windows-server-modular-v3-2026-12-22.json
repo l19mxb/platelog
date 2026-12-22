@@ -1,0 +1,32 @@
+{
+  "result": "passed",
+  "setup": "PlateLog Windows Setup v3",
+  "test_date": "2026-12-22",
+  "wizard_source": "700ace2bd6312600743d8727204ac912e9d6e65b",
+  "application_source": "5929fc1c0e95d7e2ea5ee7c9c9e9a622fb6a06ed",
+  "zip_sha256": "c80173e09c2dad320d60ba2873b25f2a22ebde68ef0c53d7c6490a4c65502087",
+  "inner_zip_sha256": "7b334c05b39f1675c0fc022f88b7bf5b756c2a6326e8ba812130cc2f363672a2",
+  "environment": {
+    "os": "Windows Server 2025 Standard Evaluation",
+    "os_build": "26100",
+    "architecture": "x64",
+    "python": "3.15.3",
+    "sqlite": "3.53.4",
+    "network": "Hyper-V VM with zero network adapters. Management used PowerShell Direct."
+  },
+  "vm_checks": {
+    "fresh_install": "The exact ZIP installed offline from a clean Windows checkpoint. Staff HTTPS on 443, camera HTTPS on 8766, Admin sign-in, and both scoped firewall rules passed.",
+    "reboot": "PlateLog started automatically under Local Service after Windows rebooted. Both HTTPS listeners and Admin sign-in passed.",
+    "repair": "Status, restart, and recreation of the scoped staff firewall rule passed.",
+    "tester_download": "The authorized Admin download contained the updated launcher and instructions. The unauthenticated download was denied.",
+    "admin_password_reset": "The Repair console accepted a new Admin passphrase. The previous passphrase and session were rejected.",
+    "uninstall_keep": "Cancellation left the app running. Keep mode removed the application, task, and local firewall rules while retaining the fixture data and settings.",
+    "uninstall_wipe": "Wipe mode erased the retained synthetic data and settings. The Python runtime and outside fixture were retained.",
+    "reinstall": "The exact ZIP reinstalled after the wipe. Both HTTPS listeners, Admin sign-in, and the updated Tester download passed again."
+  },
+  "workstation_checks": {
+    "native_windows_focused_tests": 39,
+    "launcher": "A verified local script started under process-scoped RemoteSigned. The unsigned file marked as downloaded was rejected and the launch error remained visible."
+  },
+  "site_acceptance": "HTTPS probes in the offline guest used loopback. Commissioning on the target workstation and network remains a site acceptance step."
+}

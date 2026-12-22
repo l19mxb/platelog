@@ -1,6 +1,6 @@
 # PlateLog offline setup wizard
 
-[Download the wizard preview and SHA-256](https://github.com/l19mxb/platelog/releases/tag/wizard-preview-v3) · [IT install guide](https://github.com/l19mxb/platelog/releases/download/wizard-preview-v3/PlateLog-IT-Install-Guide.pdf)
+[Download Windows Setup v3 and SHA-256](https://github.com/l19mxb/platelog/releases/tag/wizard-v3-modular) · [IT install guide](https://github.com/l19mxb/platelog/releases/download/wizard-v3-modular/PlateLog-IT-Install-Guide.pdf)
 
 1. Verify the download against the independently approved SHA-256 and transfer the ZIP to the Windows Server. Extract the complete folder.
 2. Double-click **Start-PlateLog-Setup.cmd**, approve the administrator prompt and select **Install PlateLog**. Enter the server address, a new data directory, the TLS certificate choice and the PlateLog Admin passphrase.
@@ -17,7 +17,7 @@ For an IT-managed certificate, use the protected certificate and key paths appro
 
 The modular v3 wizard pins the inner ZIP and Python installer checksums. The inner application package is built from `5929fc1c0e95d7e2ea5ee7c9c9e9a622fb6a06ed`, the original v3 application with the revised Tester launcher and instructions. The offline wheels are hash-locked. Verify the exact release on the target server and workstation before rollout.
 
-[Manual deployment and maintenance commands](../../../IT-COMMANDS.md) · [Tested Windows Server evidence](../../../docs/validation/windows-server-archive-before-backup-2026-12-18.json)
+[Manual deployment and maintenance commands](../../../IT-COMMANDS.md) · [Modular v3 Windows Server test results](../../../docs/validation/windows-server-modular-v3-2026-12-22.json)
 
 
 ## Repair and configure
