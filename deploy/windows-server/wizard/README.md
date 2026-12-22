@@ -2,10 +2,12 @@
 
 [Download Windows Setup and SHA-256](https://github.com/l19mxb/platelog/releases/tag/wizard-v3-4be60f5) · [IT install guide](https://github.com/l19mxb/platelog/releases/download/wizard-v3-4be60f5/PlateLog-IT-Install-Guide.pdf)
 
-1. Verify the download against the independently approved SHA-256 and transfer the ZIP to the Windows Server. Extract the complete folder.
+1. Verify the download against the independently approved SHA-256. Transfer the original ZIP and its approved `.sha256` file to the Windows Server. Extract the complete bundle beside those files.
 2. Double-click **Start-PlateLog-Setup.cmd**, approve the administrator prompt and select **Install PlateLog**. Enter the server address, a new data directory, the TLS certificate choice and the PlateLog Admin passphrase.
 3. In the firewall-enabled wizard, optionally select **Allow staff HTTPS (443)** or **Enable camera HTTPS (8766)**. Enter the approved IPv4 addresses or subnets for each option, separated by commas. Hover over a setting or press **F1** for help.
 4. Select **Install** and follow the progress bar and live PowerShell output. Choose **Open setup log** for the transcript.
+
+If Windows marks the extracted files as downloaded, **Start-PlateLog-Setup.cmd** offers to verify the ZIP and the extracted setup files using the approved checksum. If it asks for the ZIP or checksum, select the copies supplied by IT or downloaded from the approved GitHub release. Choose **Yes** to verify the files and open the wizard. Sites that require signed PowerShell scripts need an IT-signed setup package.
 
 The wizard checks the installer media and Python runtime, prepares the installation directories, and registers the Windows startup task. It checks local HTTPS after startup. Use the guide for workstation certificate trust and the HTTPS check from a staff PC.
 
