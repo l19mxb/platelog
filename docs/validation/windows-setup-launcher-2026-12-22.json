@@ -1,0 +1,19 @@
+{
+  "result": "passed",
+  "test_date": "2026-12-22",
+  "launcher_source": "5f997fe750223368f4898d101d736bfc93b6f8b0",
+  "zip_sha256": "b373f2059fd2a2f355c42acd116ffe3a3101e479e17f21a8474230caaf557a00",
+  "launcher_sha256": "c72ac0fcd2e4bfe890db787aa6f3538f1875824d7799bd043bf8e9cfac3f7655",
+  "application_source": "4be60f52c689e4aa0014d3f487b195ee29796141",
+  "inner_zip_sha256": "6198429c5fe233f31892b2f71bf01d02067db2adf42eb68e5db978b6d581f48d",
+  "windows_powershell": "5.1",
+  "launcher_regressions_passed": 6,
+  "checks": {
+    "unmarked_release": "Wizard launch proceeded without the original ZIP or checksum.",
+    "marked_release": "The packaged launcher showed its real confirmation dialog. Accepting the approved checksum launched an inert wizard fixture after verifying its archive and extracted files.",
+    "failure_cases": "Changed archives, changed setup files, cancellation and an AllSigned policy left the download marks in place and prevented unsigned fixture launch.",
+    "actual_wizard": "The rebuilt ZIP's wizard opened and closed in Preview mode on Windows PowerShell 5.1.",
+    "actual_media": "The rebuilt ZIP passed VerifyMedia. The bundled Python installer had a valid Python Software Foundation signature."
+  },
+  "scope": "The application, installer worker, Python installer and guide are byte-identical to the previous ZIP. That earlier ZIP passed the offline Windows Server fresh install and reboot in windows-server-2026-12-22-tester-audio.json."
+}
