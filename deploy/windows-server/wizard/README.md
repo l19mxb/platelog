@@ -1,6 +1,6 @@
 # PlateLog offline setup wizard
 
-[Download Windows Setup v3 and SHA-256](https://github.com/l19mxb/platelog/releases/tag/wizard-v3-modular) · [IT install guide](https://github.com/l19mxb/platelog/releases/download/wizard-v3-modular/PlateLog-IT-Install-Guide.pdf)
+[Download Windows Setup and SHA-256](https://github.com/l19mxb/platelog/releases/tag/wizard-v3-4be60f5) · [IT install guide](https://github.com/l19mxb/platelog/releases/download/wizard-v3-4be60f5/PlateLog-IT-Install-Guide.pdf)
 
 1. Verify the download against the independently approved SHA-256 and transfer the ZIP to the Windows Server. Extract the complete folder.
 2. Double-click **Start-PlateLog-Setup.cmd**, approve the administrator prompt and select **Install PlateLog**. Enter the server address, a new data directory, the TLS certificate choice and the PlateLog Admin passphrase.
@@ -15,9 +15,9 @@ To use the Tester, enable camera HTTPS and allow TCP 8766 from the commissioning
 
 For an IT-managed certificate, use the protected certificate and key paths approved by IT. Windows Local Service needs read access to the files used at startup.
 
-The modular v3 wizard pins the inner ZIP and Python installer checksums. The inner application package is built from `5929fc1c0e95d7e2ea5ee7c9c9e9a622fb6a06ed`, the original v3 application with the revised Tester launcher and instructions. The offline wheels are hash-locked. Verify the exact release on the target server and workstation before rollout.
+The wizard pins the application ZIP and Python installer checksums. The current application package uses commit `4be60f52c689e4aa0014d3f487b195ee29796141`, which includes the Tester interval, camera port and audible alert defaults. The offline wheels are hash-locked.
 
-[Manual deployment and maintenance commands](../../../IT-COMMANDS.md) · [Modular v3 Windows Server test results](../../../docs/validation/windows-server-modular-v3-2026-12-22.json)
+[Manual deployment and maintenance commands](../../../IT-COMMANDS.md) · [Current Windows Server test results](../../../docs/validation/windows-server-2026-12-22-tester-audio.json) · [Modular wizard maintenance tests](../../../docs/validation/windows-server-modular-v3-2026-12-22.json)
 
 
 ## Repair and configure

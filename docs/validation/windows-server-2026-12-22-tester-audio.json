@@ -1,0 +1,29 @@
+{
+  "result": "passed",
+  "setup": "PlateLog Windows Setup",
+  "test_date": "2026-12-22",
+  "wizard_source": "fef676a19223ddcb08a91be0a1d5fd4ade4fe611",
+  "application_source": "4be60f52c689e4aa0014d3f487b195ee29796141",
+  "zip_sha256": "ae473ca61fcc4b1f2eade744eeefaa0407a5cf0bc068a86b527990d6078291eb",
+  "inner_zip_sha256": "6198429c5fe233f31892b2f71bf01d02067db2adf42eb68e5db978b6d581f48d",
+  "environment": {
+    "os": "Windows Server 2025 Standard Evaluation",
+    "architecture": "x64",
+    "python": "3.15.3",
+    "sqlite": "3.53.4",
+    "network": "Hyper-V VM with zero network adapters. Management used PowerShell Direct."
+  },
+  "vm_checks": {
+    "fresh_install": "The exact ZIP installed offline from a clean Windows checkpoint. Trusted staff HTTPS on TCP 443, camera HTTPS on TCP 8766, Admin sign-in and both scoped firewall rules passed.",
+    "audible_defaults": "Site Registered, Site Unregistered and Blacklist sounds were enabled in the fresh installation. The ordinary live chimes wait for the vehicle directory.",
+    "tester_download": "Admin downloaded the paired Tester with its launcher. Windows PowerShell initialized it with a five-second interval, a range of 1 to 3,600 seconds, a separate read-only port of 8766 and auto-send stopped.",
+    "reboot": "PlateLog started automatically after the VM rebooted. Trusted staff and camera HTTPS, Admin sign-in and the Repair status check passed.",
+    "shutdown": "The independent test VM shut down normally with zero network adapters."
+  },
+  "package_checks": {
+    "offline_dependencies": "All hash-locked wheels installed offline and pip check passed.",
+    "windows_native_tests_passed": 890,
+    "browser_audio_fixtures_passed": 30
+  },
+  "scope": "The VM checks used local HTTPS. Browser audio fixtures verified playback logic in software."
+}
