@@ -49,9 +49,22 @@ rem Keep this preflight in the launcher so it can verify marked setup files befo
     "        if (!(Test-Path -LiteralPath $zip -PathType Leaf)) {" ^
     "            $zip = Select-SetupFile 'Choose the original PlateLog Setup ZIP' 'ZIP archive (*.zip)|*.zip' $parent;" ^
     "        }" ^
-    "        Add-Type -AssemblyName Microsoft.VisualBasic,System.IO.Compression;" ^
+    "        Add-Type -AssemblyName System.IO.Compression;" ^
     "        $prompt = 'Windows marked this download. Paste the approved SHA-256 from the PlateLog release page or IT, then choose OK to verify ' + [IO.Path]::GetFileName($zip) + ' and open setup.';" ^
-    "        $approved = [Microsoft.VisualBasic.Interaction]::InputBox($prompt, 'Verify PlateLog Setup', '', -1, -1).Trim();" ^
+    "        $approved = (& {" ^
+    "            $form = [Windows.Forms.Form]@{Text='Verify PlateLog Setup';Width=580;Height=235;StartPosition='CenterScreen';FormBorderStyle='FixedDialog';MaximizeBox=$false;MinimizeBox=$false};" ^
+    "            try {" ^
+    "                $label = [Windows.Forms.Label]@{Text=$prompt;Left=16;Top=15;Width=530;Height=48};" ^
+    "                $link = [Windows.Forms.LinkLabel]@{Text='View the published SHA-256';Left=16;Top=65;AutoSize=$true};" ^
+    "                $link.Add_LinkClicked({Start-Process 'https://github.com/l19mxb/platelog/releases/tag/wizard-v3-checksum-link'});" ^
+    "                $entry = [Windows.Forms.TextBox]@{Left=16;Top=95;Width=530;AccessibleName='Approved SHA-256'};" ^
+    "                $ok = [Windows.Forms.Button]@{Text='OK';Left=376;Top=134;DialogResult='OK'};" ^
+    "                $cancel = [Windows.Forms.Button]@{Text='Cancel';Left=467;Top=134;DialogResult='Cancel'};" ^
+    "                $form.Controls.AddRange(@($label,$link,$entry,$ok,$cancel));" ^
+    "                $form.AcceptButton=$ok; $form.CancelButton=$cancel; $form.ActiveControl=$entry;" ^
+    "                if ($form.ShowDialog() -eq 'OK') { $entry.Text.Trim() }" ^
+    "            } finally { $form.Dispose() }" ^
+    "        });" ^
     "        if (!$approved) { exit 0; }" ^
     "        $match = [regex]::Match($approved, '\A(?:sha256:)?([0-9a-f]{64})\z', [Text.RegularExpressions.RegexOptions]::IgnoreCase);" ^
     "        if (!$match.Success) { throw 'Paste the 64-character SHA-256 shown on the release page or supplied by IT.'; }" ^

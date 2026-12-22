@@ -14,7 +14,8 @@ LAUNCHER = "Start-PlateLog-Setup.cmd"
 WIZARD = "Setup-PlateLog-Wizard.ps1"
 ZIP_NAME = "PlateLog-Setup-Wizard-v3.zip"
 DOWNLOAD_MARK = ":Zone.Identifier"
-CHECKSUM_PROMPT = "[Microsoft.VisualBasic.Interaction]::InputBox($prompt, 'Verify PlateLog Setup', '', -1, -1)"
+CHECKSUM_PROMPT = '    "        $approved = (& {"'
+CHECKSUM_END = '    "        });"'
 ERROR_DIALOG = "[void][Windows.Forms.MessageBox]::Show($_.Exception.Message, 'PlateLog Setup', 'OK', 'Error')"
 
 
@@ -36,7 +37,9 @@ class SetupLauncherTests(unittest.TestCase):
             # Change only the two dialog calls in this disposable fixture.
             self.assertEqual(launch.count(CHECKSUM_PROMPT), 1)
             self.assertEqual(launch.count(ERROR_DIALOG), 1)
-            launch = launch.replace(CHECKSUM_PROMPT, "([string]$env:PLATELOG_FIXTURE_APPROVED_SHA)")
+            start = launch.index(CHECKSUM_PROMPT)
+            end = launch.index(CHECKSUM_END, start) + len(CHECKSUM_END)
+            launch = launch[:start] + '    "$approved = ([string]$env:PLATELOG_FIXTURE_APPROVED_SHA).Trim();"' + launch[end:]
             launch = launch.replace(ERROR_DIALOG, "[Console]::Error.WriteLine($_.Exception.Message)")
 
         scripts = {
