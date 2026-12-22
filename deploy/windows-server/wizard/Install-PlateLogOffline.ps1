@@ -12,9 +12,9 @@ $ProgressPreference = 'SilentlyContinue'
 $env:PSModulePath = Join-Path $PSHOME 'Modules'
 . (Join-Path $PSScriptRoot 'PlateLogFirewall.ps1')
 
-# This sidecar pins the 5929fc1 Windows package and the approved PSF installer.
+# This sidecar pins the 4be60f5 Windows package and the approved PSF installer.
 $packageName = 'PlateLog-Windows-Offline.zip'
-$packageSha = '7b334c05b39f1675c0fc022f88b7bf5b756c2a6326e8ba812130cc2f363672a2'
+$packageSha = '6198429c5fe233f31892b2f71bf01d02067db2adf42eb68e5db978b6d581f48d'
 $installerName = 'python-3.15.3-amd64.exe'
 $installerSha = 'fe13ff24929b14629d05df373260205465162c847e940ecd00afe7a30b182403'
 $platformPython = Join-Path $env:ProgramFiles 'Python315\python.exe'
