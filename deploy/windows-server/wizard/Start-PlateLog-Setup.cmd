@@ -44,24 +44,20 @@ rem Keep this preflight in the launcher so it can verify marked setup files befo
     "        if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Extract the ZIP directly to a new local folder before verifying setup.'; }" ^
     "        $parent = Split-Path -Parent $root.TrimEnd('\');" ^
     "        $zipName = 'PlateLog-Setup-Wizard-v3.zip';" ^
-    "        $checksum = Join-Path $parent ($zipName + '.sha256');" ^
-    "        if (!(Test-Path -LiteralPath $checksum -PathType Leaf)) {" ^
-    "            $checksum = Select-SetupFile 'Choose the approved PlateLog Setup checksum from GitHub or IT' 'SHA-256 checksum (*.sha256)|*.sha256' $parent;" ^
-    "        }" ^
-    "        $source = Split-Path -Parent $checksum;" ^
-    "        $zip = Join-Path $source $zipName;" ^
+    "        $zip = Join-Path $parent ($folder.Name + '.zip');" ^
+    "        if (!(Test-Path -LiteralPath $zip -PathType Leaf)) { $zip = Join-Path $parent $zipName; }" ^
     "        if (!(Test-Path -LiteralPath $zip -PathType Leaf)) {" ^
-    "            $zip = Select-SetupFile 'Choose the original PlateLog Setup ZIP' 'ZIP archive (*.zip)|*.zip' $source;" ^
+    "            $zip = Select-SetupFile 'Choose the original PlateLog Setup ZIP' 'ZIP archive (*.zip)|*.zip' $parent;" ^
     "        }" ^
-    "        if ((Get-Item -LiteralPath $checksum).Length -gt 1024) { throw 'Select the approved PlateLog Setup checksum file.'; }" ^
-    "        $match = [regex]::Match([IO.File]::ReadAllText($checksum).Trim(), '^([0-9a-fA-F]{64})[ \t]+\*?PlateLog-Setup-Wizard-v3\.zip$');" ^
-    "        if (!$match.Success) { throw 'Select the approved checksum for PlateLog-Setup-Wizard-v3.zip.'; }" ^
-    "        $prompt = 'Windows marked some setup files as downloaded. Use this separately approved checksum to verify the ZIP and open the wizard?' + [Environment]::NewLine + $checksum;" ^
-    "        if ([Windows.Forms.MessageBox]::Show($prompt, 'Verify PlateLog Setup', 'YesNo', 'Question', 'Button2') -ne 'Yes') { exit 0; }" ^
-    "        Add-Type -AssemblyName System.IO.Compression;" ^
+    "        Add-Type -AssemblyName Microsoft.VisualBasic,System.IO.Compression;" ^
+    "        $prompt = 'Windows marked this download. Paste the approved SHA-256 from the PlateLog release page or IT, then choose OK to verify ' + [IO.Path]::GetFileName($zip) + ' and open setup.';" ^
+    "        $approved = [Microsoft.VisualBasic.Interaction]::InputBox($prompt, 'Verify PlateLog Setup', '', -1, -1).Trim();" ^
+    "        if (!$approved) { exit 0; }" ^
+    "        $match = [regex]::Match($approved, '\A(?:sha256:)?([0-9a-f]{64})\z', [Text.RegularExpressions.RegexOptions]::IgnoreCase);" ^
+    "        if (!$match.Success) { throw 'Paste the 64-character SHA-256 shown on the release page or supplied by IT.'; }" ^
     "        $stream = [IO.File]::Open($zip, 'Open', 'Read', 'Read');" ^
     "        try {" ^
-    "            if ((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -ine $match.Groups[1].Value) { throw 'The setup ZIP does not match the approved checksum. Download the ZIP and checksum from the same release.'; }" ^
+    "            if ((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -ine $match.Groups[1].Value) { throw 'The setup ZIP does not match the approved SHA-256. Use the digest shown for this ZIP on its release page.'; }" ^
     "            $stream.Position = 0;" ^
     "            $archive = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Read, $true);" ^
     "            try {" ^
