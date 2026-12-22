@@ -31,13 +31,13 @@ Random image selection does not change the registration, make, model or colour.
 Untick it to choose one image manually or send without a photo. Remove image
 also unticks random selection. No image or event is sent by selecting a folder.
 
-The downloaded Tester already knows the server and its dedicated credential.
-There is no URL, username or password to enter. Keep PlateLog-Tester.json beside
-the scripts. It is paired with one installation; download again if the server
-DNS name or camera HTTPS port changes. HTTPS trust is still required.
+The downloaded Tester shows its paired server and camera port in separate fields.
+The standard camera port is 8766. A paired download uses the installation's actual
+port and dedicated credential. Download it again if the server name or port changes.
+Keep PlateLog-Tester.json beside the scripts.
 
-Tester (platelog-tester) is permanent and always enabled. It cannot be deleted
-or disabled. Its passes are retained in the normal log, graphs and exports,
+Tester (platelog-tester) is built in. Enable Commissioning intake in Admin when
+using it. Its passes are retained in the normal log, graphs and exports,
 identified by that camera ID. Alarm rules exclude Tester by default. To test a
 saved rule, an Admin can select Tester only, or All cameras and Include Tester. Start in Log only;
 included test events can operate outputs or send email when the rule is Live.
@@ -58,11 +58,13 @@ PlateLog determines Site Registered / Offboarded User / Site Unregistered from i
 current imported directory. Name and PSF come from that directory, not this JSON.
 L19MXB / Subaru / WRX Sportswagon / Black is the initial example vehicle.
 
-Start auto-send sends a random vehicle passage immediately, then every 5 seconds
-with the current timestamp. It cycles all four In/Out and Front/Rear combinations
-independently of the site-registration scenarios. Your image option is respected: a random JPG each time,
-one manually selected image, or no image. The fully accepted passage count is shown beside
-Stop auto-send. Vehicle and connection fields are locked while it is running.
+Set Interval (seconds) before starting auto-send. Choose 1 to 3600 seconds.
+The default is 5. Start auto-send sends a random vehicle passage immediately,
+then at the selected interval with the current timestamp. It cycles all four
+In/Out and Front/Rear combinations independently of the site-registration
+scenarios. Your image option is respected: a random JPG each time, one manually
+selected image, or no image. Stop auto-send to change the interval, vehicle or
+connection fields. The toolbar shows the fully accepted passage count.
 Stop auto-send prevents future passages; the current New/Update pair may still
 finish. Cancel send stops auto-send and requests cancellation, including unsent follow-ups.
 Slow sends never overlap or catch up in a burst. Any error or unconfirmed
@@ -91,9 +93,12 @@ a Tester-only credential and may include real registrations in PlateLog-Tester.j
 test team; it provides no staff, Admin or other camera access. Do not put paired
 downloads or tester-credentials.json in public Git or support uploads.
 
-HTTPS uses normal Windows certificate trust. Use the certificate's DNS name and
-IT's workstation certificate setup if trust is missing. No certificate-validation
-bypass is provided. Sending credentials requires HTTPS. Redirects are not followed.
+The technician's PC needs network access to the camera port and Windows must trust
+the certificate PlateLog presents. Connect using the DNS name or IP in the
+certificate. If the issuing CA is already trusted on the PC, no import is needed.
+For a PlateLog-generated certificate, obtain the approved public .cer and verified
+SHA-256 from IT. Follow the workstation certificate steps in IT-COMMANDS.md, then
+reopen Tester. Sending credentials requires HTTPS. Redirects are not followed.
 
 Tester events can run a Live Tester only rule, or a Live All cameras rule with Include Tester selected.
 There are no automatic retries. If a send times out or is cancelled,
@@ -103,5 +108,5 @@ To start from a console, run in the extracted folder:
   .\Start-AxisSender.cmd
 
 The older Send-AxisEvent.ps1 remains available for command-line captured-payload
-replay of an individual packet. This GUI sends fresh two-packet passages and a
-five-second passage stream; it does not send a JSON array to the receiver.
+replay of an individual packet. This GUI sends fresh two-packet passages,
+either individually or as a stream at the selected interval.

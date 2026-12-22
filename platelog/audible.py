@@ -5,7 +5,7 @@ from html import escape
 from .admin_ui import help_tip
 
 
-DEFAULT_SETTINGS = {"registered": False, "unregistered": False, "blacklisted": True}
+DEFAULT_SETTINGS = {"registered": True, "unregistered": True, "blacklisted": True}
 
 
 def effective_settings(saved: dict | None) -> dict[str, bool]:
@@ -136,6 +136,7 @@ JS = """
     let playbackStopped = false;
     let storageAvailable = true;
     const preferenceKey = 'platelog.vehicle-sounds.v1';
+    const waitingForList = 'Site Registered and Site Unregistered sounds are waiting for a vehicle list. Add a vehicle or import a list in Admin.';
     const playing = new Map();
     const heard = new Map();
     const control = document.querySelector('#register-audio');
@@ -326,7 +327,7 @@ JS = """
             active[kind] = true;
             remember();
             delete after[kind];
-            status.textContent = 'Sound enabled for new ' + kind + ' vehicle reads.';
+            status.textContent = hasList ? 'Sound enabled for new ' + kind + ' vehicle reads.' : waitingForList;
             resumePlayback();
         });
     }
@@ -380,18 +381,22 @@ JS = """
             if (!hasList && !settings.blacklisted) {
                 started = result.server_ms;
                 reconnecting = true;
-                status.textContent = 'Load a registered vehicle list to use sound.';
+                status.textContent = waitingForList;
                 return;
             }
             const baseline = changed || reconnecting || started === undefined || performance.now() - lastPoll > 15000;
+            if (baseline || previousList !== hasList) {
+                const waiting = !hasList && mutableKinds.some(kind => active[kind] && settings[kind]);
+                status.textContent = waiting ? waitingForList : settings.blacklisted ?
+                    'Sound ready. Blacklist alerts are controlled in Admin only.' :
+                    'Sound ready for new reads. Each ordinary vehicle sound has its own mute control.';
+            }
             if (baseline) {
                 started = result.server_ms;
                 heard.clear();
                 for (const kind of kinds) {
                     if (active[kind] && versions[kind] === kindVersion[kind]) after[kind] = result.server_ms;
                 }
-                status.textContent = settings.blacklisted ? 'Sound ready. Blacklist alerts are controlled in Admin only.' :
-                    'Sound ready for new reads. Each ordinary vehicle sound has its own mute control.';
             } else {
                 // A newly unmuted category starts at a fresh server timestamp;
                 // it cannot replay reads accumulated while it was muted.

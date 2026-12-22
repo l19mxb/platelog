@@ -239,6 +239,16 @@ function Get-AxisSenderPostResult($Operation) {
     } finally { $response.Dispose() }
 }
 
+function Test-AxisSenderCertificateRejection([Exception]$Exception) {
+    while ($Exception) {
+        if ($Exception -is [Net.WebException] -and $Exception.Status -eq [Net.WebExceptionStatus]::TrustFailure) {
+            return $true
+        }
+        $Exception = $Exception.InnerException
+    }
+    return $false
+}
+
 function Close-AxisSenderPost($Operation) {
     if ($Operation -and !$Operation.Disposed) {
         if (!$Operation.Task.IsCompleted) { $Operation.Cancellation.Cancel() }

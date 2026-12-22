@@ -19,9 +19,9 @@ class Element {
 const storageKey = 'platelog.vehicle-sounds.v1';
 async function setup({ allowed = { registered: true, unregistered: true, blacklisted: false }, supported = true,
     preferences = { registered: false, unregistered: false }, storage = new Map(), autoplayBlocked = false,
-    storageBlocked = false } = {}) {
+    storageBlocked = false, hasList = true } = {}) {
     const env = { requests: [], oscillators: [], gains: [], now: 0, payload: {
-        server_ms: 100000, settings: allowed, has_registered_list: true, events: []
+        server_ms: 100000, settings: allowed, has_registered_list: hasList, events: []
     }};
     if (preferences !== null && !storage.has(storageKey)) storage.set(storageKey, JSON.stringify({ version: 1, ...preferences }));
     env.storage = storage;
@@ -215,6 +215,8 @@ test('missing list and unsupported or blocked audio never claim to be playing', 
     const e = await setup(); await e.click('registered');
     await e.tick({ has_registered_list: false });
     assert.equal(e.state('registered'), 'Waiting for vehicle list');
+    await e.click('unregistered');
+    assert.match(e.feedback.textContent, /Add a vehicle or import a list in Admin/);
     await e.tick({ has_registered_list: true, server_ms: 110000, events: [event('r1', 'registered', 105000)] });
     assert.equal(e.oscillators.length, 0);
     const unsupported = await setup({ supported: false });
@@ -225,6 +227,20 @@ test('missing list and unsupported or blocked audio never claim to be playing', 
     const blocked = await setup(); blocked.resumeError = true; await blocked.click('registered');
     assert.equal(blocked.state('registered'), 'Unmuted - waiting for browser');
     assert.equal(blocked.feedback.textContent, 'Audio could not start.');
+});
+
+test('an empty directory explains the ordinary sound hold while blacklist stays on', async () => {
+    const e = await setup({ allowed: { registered: true, unregistered: true, blacklisted: true }, preferences: null, hasList: false });
+    assert.equal(e.state('registered'), 'Waiting for vehicle list');
+    assert.equal(e.state('unregistered'), 'Waiting for vehicle list');
+    assert.equal(e.state('blacklisted'), 'Sound on');
+    assert.match(e.feedback.textContent, /Add a vehicle or import a list in Admin/);
+    await e.tick({ has_registered_list: true, server_ms: 110000, events: [event('old', 'unregistered', 105000)] });
+    assert.equal(e.state('unregistered'), 'Sound on');
+    assert.match(e.feedback.textContent, /^Sound ready/);
+    assert.equal(e.oscillators.length, 0);
+    await e.tick({ server_ms: 115000, events: [event('new', 'unregistered', 111000)] });
+    assert.equal(e.oscillators.length, 4);
 });
 
 test('Admin opt-out or page exit during resume cannot start late sounds', async () => {

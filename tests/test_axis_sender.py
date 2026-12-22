@@ -83,7 +83,8 @@ if($Post){
         while(!$operation.Task.IsCompleted -and [DateTime]::UtcNow-lt$deadline){Start-Sleep -Milliseconds 25}
         $result=Get-AxisSenderPostResult $operation
         Save-Value 'post.json' @{result=$result;json=$doc.Json}
-    }catch{Save-Value 'post.json' @{error=$_.Exception.GetBaseException().GetType().Name;message=$_.Exception.GetBaseException().Message}}
+    }catch{Save-Value 'post.json' @{error=$_.Exception.GetBaseException().GetType().Name;message=$_.Exception.GetBaseException().Message;
+        certificate_rejection=(Test-AxisSenderCertificateRejection $_.Exception)}}
     finally{Close-AxisSenderPost $operation}
     exit
 }
@@ -435,9 +436,15 @@ class AxisSenderTests(unittest.TestCase):
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            self.run_ps('-Post', '-WithCredentials', '-Uri', f'https://127.0.0.1:{server.server_port}/api/axis/entry/events')
+            url = f'https://127.0.0.1:{server.server_port}/api/axis/entry/events'
+            self.run_ps('-Post', '-WithCredentials', '-Uri', url)
             result = json.loads((self.root / 'post.json').read_text())
             self.assertIn('error', result)
+            self.assertTrue(result['certificate_rejection'], result)
+            self.run_ps('-Post', '-RandomImagePost', '-Uri', url)
+            gui = json.loads((self.root / 'post.json').read_text())
+            self.assertFalse(gui['result']['Accepted'], gui)
+            self.assertIn('HTTPS certificate rejected. No packet was sent.', gui['result']['Parsed']['message'])
             self.assertEqual(hits, [])
         finally:
             server.shutdown(); server.server_close(); worker.join(5)

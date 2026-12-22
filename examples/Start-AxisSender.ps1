@@ -4,7 +4,8 @@ param(
     [string]$Uri='',
     [string]$ConnectionFile='',
     [switch]$NoShow,
-    [string]$RenderPath
+    [string]$RenderPath,
+    [ValidateRange(1, 3600)][int]$AutoSendSeconds=5
 )
 $ErrorActionPreference='Stop'
 if(!$ConnectionFile){$ConnectionFile=Join-Path $PSScriptRoot 'PlateLog-Tester.json'}
@@ -87,6 +88,7 @@ function Set-AxisSenderBusy([bool]$Busy) {
     $ui.Build.Enabled=!$locked;$ui.Send.Enabled=!$locked;$ui.FullImage.Enabled=!$locked;$ui.PreviewPacket.Enabled=!$locked;$ui.Cancel.Enabled=$Busy
     $ui.Copy.Enabled=!$ui.AutoRunning;$ui.Save.Enabled=!$ui.AutoRunning
     $ui.Auto.Enabled=$ui.AutoRunning -or !$Busy
+    $ui.AutoInterval.Enabled = !$locked
     $ui.MixRegistered.Enabled=!$locked -and $ui.RegisteredPlates.Count-gt0
     $ui.MixOffboarded.Enabled=!$locked -and $ui.OffboardedPlates.Count-gt0
 }
@@ -120,12 +122,13 @@ function Set-AxisSenderRandomFields {
 }
 function Update-AxisSenderAutoStatus {
     $u=$script:AxisSenderUi
+    $seconds = [int]$u.AutoInterval.Value
     if($u.AutoRunning){
         $detail=$(if($u.Operation){'sending '+$u.Operation.Document.Registration}else{'next in '+[Math]::Ceiling([Math]::Max(0,$u.AutoNextMs-$u.AutoClock.ElapsedMilliseconds)/1000)+' s'})
-        $u.AutoStatus.Text=('Running | every 5 s | {0} passages accepted | {1}' -f $u.AutoAccepted,$detail)
+        $u.AutoStatus.Text = 'Running | every {0} s | {1} passages accepted | {2}' -f $seconds, $u.AutoAccepted, $detail
     }else{
         $pending=$(if($u.Operation){' | waiting for current send'}else{''})
-        $u.AutoStatus.Text=('{0} | every 5 s | {1} passages accepted{2}' -f $u.AutoStopReason,$u.AutoAccepted,$pending)
+        $u.AutoStatus.Text = '{0} | every {1} s | {2} passages accepted{3}' -f $u.AutoStopReason, $seconds, $u.AutoAccepted, $pending
     }
 }
 function Stop-AxisSenderAuto([string]$Reason='Stopped') {
@@ -135,10 +138,25 @@ function Stop-AxisSenderAuto([string]$Reason='Stopped') {
     Set-AxisSenderBusy ([bool]$u.Operation)
     Update-AxisSenderAutoStatus
 }
-function Get-AxisSenderFormCredential {
+function Get-AxisSenderFormUri {
     $u=$script:AxisSenderUi
-    $null=Get-AxisSenderUri $u.Url.Text
-    if($u.Pairing){return Get-AxisSenderPairedCredential $u.Pairing $u.Url.Text}
+    if($u.Pairing){return $u.Pairing.Uri}
+    $endpoint=Get-AxisSenderUri $u.Url.Text
+    $portText=$u.Port.Text.Trim()
+    if($portText -notmatch '^[0-9]{1,5}$' -or [int]$portText -lt 1 -or [int]$portText -gt 65535){
+        throw 'Enter a Camera port between 1 and 65535. The default is 8766.'
+    }
+    $port=[int]$portText
+    if($endpoint.OriginalString -match '^https?://[^/]+:[0-9]+/' -and $endpoint.Port -ne $port){
+        throw 'The camera endpoint and Camera port field specify different ports. Use the camera port shown in Admin > Axis cameras.'
+    }
+    $target=[UriBuilder]::new($endpoint)
+    $target.Port=$port
+    return $target.Uri.AbsoluteUri
+}
+function Get-AxisSenderFormCredential([string]$TargetUri) {
+    $u=$script:AxisSenderUi
+    if($u.Pairing){return Get-AxisSenderPairedCredential $u.Pairing $TargetUri}
     if($u.Basic.Checked){
         if(!$u.User.Text -or !$u.Password.Text){throw 'Enter the camera username and password, or turn off HTTP Basic.'}
         return New-AxisSenderCredential $u.User.Text $u.Password.Text
@@ -149,8 +167,9 @@ function Start-AxisSenderPassagePacket([int]$Index) {
     $u=$script:AxisSenderUi;$credential=$null
     try{
         if($u.PassageCancelled){throw 'The passage was cancelled; no follow-up packet was sent.'}
-        $credential=Get-AxisSenderFormCredential
-        $u.Operation=Start-AxisSenderPost -Uri $u.Url.Text -Document $u.Passage.Packets[$Index] -Credential $credential
+        $targetUri=Get-AxisSenderFormUri
+        $credential=Get-AxisSenderFormCredential $targetUri
+        $u.Operation=Start-AxisSenderPost -Uri $targetUri -Document $u.Passage.Packets[$Index] -Credential $credential
         $u.PassagePacketIndex=$Index
     }finally{$credential=$null}
 }
@@ -171,7 +190,9 @@ function Send-AxisSenderEvent {
         $u.PassagePacketIndex=0;$u.PassageResults=@();$u.PassageCancelled=$false;$u.PassageId=''
         Start-AxisSenderPassagePacket 0
         $u.OperationAuto=$u.AutoRunning
-        if($u.AutoRunning){$u.AutoNextMs=$u.AutoClock.ElapsedMilliseconds+5000}
+        if ($u.AutoRunning) {
+            $u.AutoNextMs = $u.AutoClock.ElapsedMilliseconds + ([long]$u.AutoInterval.Value * 1000)
+        }
         if($u.RandomImage.Checked){$u.RandomImageNeedsPick=$true}
         Set-AxisSenderBusy $true;Set-AxisSenderStatus ('Sending '+$document.Registration+' | New then Update | one passage...')
         return $true
@@ -234,9 +255,17 @@ function Update-AxisSenderState {
                 }
             }
         }catch{
-            if($u.AutoRunning){Stop-AxisSenderAuto 'Stopped - send unconfirmed'}
-            $message='Passage not fully confirmed. '+$_.Exception.GetBaseException().Message+' Delivery may already have occurred; no retry.'
-            Update-AxisSenderPassageResponse $message;Set-AxisSenderStatus $message -ErrorStatus
+            if(Test-AxisSenderCertificateRejection $_.Exception){
+                if($u.AutoRunning){Stop-AxisSenderAuto 'Stopped - HTTPS certificate rejected'}
+                $receipt=if($u.PassageId){'New was accepted. Update was not sent.'}else{'No packet was sent.'}
+                $hint='Check that Windows trusts the certificate, it is current, and it matches the server name or IP. Reopen Tester after updating trust.'
+                Update-AxisSenderPassageResponse ('HTTPS certificate rejected. '+$receipt+' '+$hint)
+                Set-AxisSenderStatus ('HTTPS certificate rejected. '+$receipt+' See the Response tab.') -ErrorStatus
+            }else{
+                if($u.AutoRunning){Stop-AxisSenderAuto 'Stopped - send unconfirmed'}
+                $message='Passage not fully confirmed. '+$_.Exception.GetBaseException().Message+' Delivery may already have occurred; no retry.'
+                Update-AxisSenderPassageResponse $message;Set-AxisSenderStatus $message -ErrorStatus
+            }
         }finally{Close-AxisSenderPost $operation;$u.Operation=$null}
         if($sendNext){
             try{
@@ -250,13 +279,15 @@ function Update-AxisSenderState {
         }
         if(!$u.Operation){
             $u.OperationAuto=$false;Set-AxisSenderBusy $false
-            if($u.AutoRunning -and $u.AutoClock.ElapsedMilliseconds-ge$u.AutoNextMs){$u.AutoNextMs=$u.AutoClock.ElapsedMilliseconds+5000}
+            if ($u.AutoRunning -and $u.AutoClock.ElapsedMilliseconds -ge $u.AutoNextMs) {
+                $u.AutoNextMs = $u.AutoClock.ElapsedMilliseconds + ([long]$u.AutoInterval.Value * 1000)
+            }
         }
     }
     if($u.AutoRunning -and !$u.Operation -and $u.AutoClock.ElapsedMilliseconds-ge$u.AutoNextMs){Send-AxisSenderAutoPass}
     Update-AxisSenderAutoStatus
 }
-function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
+function New-AxisSenderWindow([string]$ReceiverUri, $Pairing=$null, [ValidateRange(1, 3600)][int]$AutoSendSeconds=5) {
     $ui=[pscustomobject]@{Form=$null;Document=$null;Passage=$null;Operation=$null;ImagePath='';LastClock='';Fields=@{};
         ImageDirectory=(Join-Path $PSScriptRoot 'VehicleImages');LastRandomImagePath='';RandomImageNeedsPick=$false;
         AutoRunning=$false;AutoAccepted=0;AutoNextMs=[long]0;AutoClock=[Diagnostics.Stopwatch]::new();AutoStopReason='Stopped';OperationAuto=$false;
@@ -267,37 +298,55 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     $ui|Add-Member Pairing $Pairing
     $form=[Windows.Forms.Form]::new();$ui.Form=$form
     $form.Text=$(if($Pairing){'PlateLog Tester'}else{'PlateLog - AXIS event sender'});$form.StartPosition='CenterScreen';$form.Size=[Drawing.Size]::new(1080,858)
-    $form.MinimumSize=[Drawing.Size]::new(920,800);$form.Font=[Drawing.Font]::new('Segoe UI',9.5);$form.AutoScaleMode='Dpi'
+    $form.MinimumSize=[Drawing.Size]::new(900,680);$form.Font=[Drawing.Font]::new('Segoe UI',9.5);$form.AutoScaleMode='Dpi'
     $form.BackColor=[Drawing.Color]::FromArgb(244,247,250)
     $tips=[Windows.Forms.ToolTip]::new();$tips.AutoPopDelay=15000;$tips.InitialDelay=400;$ui|Add-Member Tips $tips
     $root=[Windows.Forms.TableLayoutPanel]::new();$root.Dock='Fill';$root.Padding=[Windows.Forms.Padding]::new(16);$root.ColumnCount=1;$root.RowCount=4
-    foreach($style in @([Windows.Forms.RowStyle]::new('Absolute',54),[Windows.Forms.RowStyle]::new('Absolute',180),[Windows.Forms.RowStyle]::new('Percent',100),[Windows.Forms.RowStyle]::new('Absolute',150))){[void]$root.RowStyles.Add($style)}
+    foreach($style in @([Windows.Forms.RowStyle]::new('Absolute',54),[Windows.Forms.RowStyle]::new('AutoSize'),[Windows.Forms.RowStyle]::new('Percent',100),[Windows.Forms.RowStyle]::new('AutoSize'))){[void]$root.RowStyles.Add($style)}
     $form.Controls.Add($root)
     $heading=[Windows.Forms.Label]::new();$heading.Dock='Fill';$heading.Text="AXIS event sender`nBuild a simulated vehicle pass, inspect the JSON, then send it to PlateLog."
     $heading.Font=[Drawing.Font]::new('Segoe UI',11);$heading.ForeColor=[Drawing.Color]::FromArgb(29,68,89);$root.Controls.Add($heading,0,0)
-    $connection=[Windows.Forms.GroupBox]::new();$connection.Text='Camera receiver';$connection.Dock='Fill';$connection.Padding=[Windows.Forms.Padding]::new(12,20,12,8);$ui|Add-Member Connection $connection
-    $grid=[Windows.Forms.TableLayoutPanel]::new();$grid.Dock='Fill';$grid.ColumnCount=4;$grid.RowCount=4
-    foreach($style in @([Windows.Forms.ColumnStyle]::new('Absolute',106),[Windows.Forms.ColumnStyle]::new('Percent',50),[Windows.Forms.ColumnStyle]::new('Absolute',94),[Windows.Forms.ColumnStyle]::new('Percent',50))){[void]$grid.ColumnStyles.Add($style)}
-    $url=New-AxisSenderText $ReceiverUri;$ui|Add-Member Url $url
-    $grid.Controls.Add((New-AxisSenderLabel 'Camera URL'),0,0);$grid.Controls.Add($url,1,0);$grid.SetColumnSpan($url,3)
-    $tips.SetToolTip($url,'Copy the camera POST URL from Admin > Axis cameras. Use the camera listener (8766 by default), not the staff website port.')
-    $basic=[Windows.Forms.CheckBox]::new();$basic.Text='Use HTTP Basic camera credentials';$basic.AutoSize=$true;$basic.Anchor='Left';$ui|Add-Member Basic $basic;$grid.Controls.Add($basic,0,1);$grid.SetColumnSpan($basic,4)
-    $grid.Controls.Add((New-AxisSenderLabel 'Username'),0,2);$user=New-AxisSenderText;$ui|Add-Member User $user;$grid.Controls.Add($user,1,2)
-    $grid.Controls.Add((New-AxisSenderLabel 'Password'),2,2);$password=New-AxisSenderText;$password.UseSystemPasswordChar=$true;$ui|Add-Member Password $password;$grid.Controls.Add($password,3,2)
+    $connection=[Windows.Forms.GroupBox]::new();$connection.Text='Camera receiver';$connection.Dock='Fill';$connection.AutoSize=$true
+    $connection.AutoSizeMode='GrowAndShrink';$connection.Padding=[Windows.Forms.Padding]::new(12,10,12,8);$ui|Add-Member Connection $connection
+    $grid=[Windows.Forms.TableLayoutPanel]::new();$grid.Dock='Fill';$grid.AutoSize=$true;$grid.AutoSizeMode='GrowAndShrink'
+    $grid.ColumnCount=4;$grid.RowCount=$(if($Pairing){2}else{4})
+    foreach($style in @([Windows.Forms.ColumnStyle]::new('AutoSize'),[Windows.Forms.ColumnStyle]::new('Percent',50),[Windows.Forms.ColumnStyle]::new('AutoSize'),[Windows.Forms.ColumnStyle]::new('Percent',50))){[void]$grid.ColumnStyles.Add($style)}
+    for($row=0;$row-lt$grid.RowCount;$row++){[void]$grid.RowStyles.Add([Windows.Forms.RowStyle]::new('AutoSize'))}
+    $receiver=Get-AxisSenderUri $(if($Pairing){$Pairing.Uri}else{$ReceiverUri})
+    $endpoint=$receiver.Scheme+'://'+$receiver.Host
+    $portValue=8766
+    if($Pairing -or $receiver.OriginalString -match '^https?://[^/]+:[0-9]+/'){$portValue=$receiver.Port}
+    $urlLabel=$(if($Pairing){'PlateLog server'}else{'Camera endpoint'})
+    $url=New-AxisSenderText $(if($Pairing){$endpoint}else{$endpoint+$receiver.AbsolutePath})
+    $url.AccessibleName=$urlLabel;$url.ReadOnly=[bool]$Pairing;$ui|Add-Member Url $url
+    $grid.Controls.Add((New-AxisSenderLabel $urlLabel),0,0);$grid.Controls.Add($url,1,0)
+    if($portValue-lt1){throw 'Camera port must be between 1 and 65535.'}
+    $port=New-AxisSenderText ([string]$portValue);$port.ReadOnly=[bool]$Pairing;$port.Dock='None'
+    $port.AccessibleName='Camera port';$port.Width=86;$port.Anchor='Left';$ui|Add-Member Port $port
+    $portLabel=New-AxisSenderLabel 'Camera port';$portLabel.Margin=[Windows.Forms.Padding]::new(12,7,8,4)
+    $grid.Controls.Add($portLabel,2,0);$grid.Controls.Add($port,3,0)
+    $portTip='Default camera HTTPS port: 8766. Use the listener port from Admin > Axis cameras.'
+    $tips.SetToolTip($portLabel,$portTip);$tips.SetToolTip($port,$portTip)
+    $basic=[Windows.Forms.CheckBox]::new();$basic.Text='Use HTTP Basic camera credentials';$basic.AutoSize=$true;$basic.Anchor='Left';$ui|Add-Member Basic $basic
+    $user=New-AxisSenderText;$ui|Add-Member User $user
+    $password=New-AxisSenderText;$password.UseSystemPasswordChar=$true;$ui|Add-Member Password $password
     $user.Enabled=$false;$password.Enabled=$false
     $tips.SetToolTip($basic,'Enable if this camera is configured for HTTP Basic in PlateLog. Credentials require HTTPS and are never saved or included in the JSON.')
     $tips.SetToolTip($user,'Camera username from Admin > Axis cameras. This is separate from Windows, staff and website Admin sign-in.')
-    $note=New-AxisSenderLabel 'Camera credentials only. HTTPS uses normal Windows certificate trust.';$grid.Controls.Add($note,0,3);$grid.SetColumnSpan($note,4)
     $connection.Controls.Add($grid);$root.Controls.Add($connection,0,1)
     if($Pairing) {
         $connection.Text='PlateLog connection - configured automatically'
-        $grid.Controls.Clear()
-        $server=New-AxisSenderText (([uri]$ReceiverUri).GetLeftPart([UriPartial]::Authority));$server.ReadOnly=$true
-        $grid.Controls.Add((New-AxisSenderLabel 'PlateLog server'),0,0);$grid.Controls.Add($server,1,0);$grid.SetColumnSpan($server,3)
-        $pairedNote=New-AxisSenderLabel 'Tester (built in). Ready to send; no username or password to enter.'
+        $grid.ColumnStyles[1].Width=100;$grid.ColumnStyles[3].SizeType='AutoSize'
+        $pairedNote=New-AxisSenderLabel 'Tester (built in). No credentials to enter. HTTPS uses Windows certificate trust.'
         $grid.Controls.Add($pairedNote,0,1);$grid.SetColumnSpan($pairedNote,4)
-        $tips.SetToolTip($server,'This sender is paired with the permanent Tester camera. Its connection details are supplied automatically by PlateLog Admin > Axis cameras > Download Tester.')
-        $root.RowStyles[1].Height=104
+        $tips.SetToolTip($url,'This sender uses the server from Admin > Axis cameras > Download Tester. Download a new Tester to change the server or port.')
+    } else {
+        $tips.SetToolTip($url,'Enter the camera POST address and event path from Admin > Axis cameras. Set its port in Camera port.')
+        $grid.Controls.Add($basic,0,1);$grid.SetColumnSpan($basic,4)
+        $grid.Controls.Add((New-AxisSenderLabel 'Username'),0,2);$grid.Controls.Add($user,1,2)
+        $passwordLabel=New-AxisSenderLabel 'Password';$passwordLabel.Margin=[Windows.Forms.Padding]::new(12,7,8,4)
+        $grid.Controls.Add($passwordLabel,2,2);$grid.Controls.Add($password,3,2)
+        $note=New-AxisSenderLabel 'HTTPS uses Windows certificate trust.';$grid.Controls.Add($note,0,3);$grid.SetColumnSpan($note,4)
     }
     $body=[Windows.Forms.TableLayoutPanel]::new();$body.Dock='Fill';$body.ColumnCount=2;$body.RowCount=1
     [void]$body.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Absolute',390));[void]$body.ColumnStyles.Add([Windows.Forms.ColumnStyle]::new('Percent',100))
@@ -347,11 +396,15 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     $vehicleScroll=[Windows.Forms.Panel]::new();$vehicleScroll.Dock='Fill';$vehicleScroll.AutoScroll=$true;$vehicleScroll.Controls.Add($fields)
     $vehicle.Controls.Add($vehicleScroll);$body.Controls.Add($vehicle,0,0)
     $right=[Windows.Forms.TableLayoutPanel]::new();$right.Dock='Fill';$right.ColumnCount=1;$right.RowCount=4;$right.Margin=[Windows.Forms.Padding]::new(0,8,0,0)
-    [void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',26));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',76));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',100));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',42))
-    $previewControls=[Windows.Forms.FlowLayoutPanel]::new();$previewControls.Dock='Fill';$previewControls.WrapContents=$false
-    $full=[Windows.Forms.CheckBox]::new();$full.Text='Show image base64';$full.AutoSize=$true;$ui|Add-Member FullImage $full;$previewControls.Controls.Add($full)
+    [void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('AutoSize'));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',76));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Percent',100));[void]$right.RowStyles.Add([Windows.Forms.RowStyle]::new('Absolute',52))
+    $previewControls=[Windows.Forms.FlowLayoutPanel]::new();$previewControls.Dock='Fill';$previewControls.AutoSize=$true
+    $previewControls.AutoSizeMode='GrowAndShrink';$previewControls.WrapContents=$true
+    $full=[Windows.Forms.CheckBox]::new();$full.Text='Show image base64';$full.AutoSize=$true;$full.Anchor='Left'
+    $full.Margin=[Windows.Forms.Padding]::new(3,6,12,6);$ui|Add-Member FullImage $full;$previewControls.Controls.Add($full)
     $previewControls.Controls.Add((New-AxisSenderLabel 'Preview packet'))
-    $previewPacket=[Windows.Forms.ComboBox]::new();$previewPacket.DropDownStyle='DropDownList';$previewPacket.Width=112;[void]$previewPacket.Items.AddRange(@('New','Update'));$previewPacket.SelectedIndex=0;$ui|Add-Member PreviewPacket $previewPacket;$previewControls.Controls.Add($previewPacket)
+    $previewPacket=[Windows.Forms.ComboBox]::new();$previewPacket.DropDownStyle='DropDownList';$previewPacket.Width=112;$previewPacket.Anchor='Left'
+    $previewPacket.AccessibleName='Preview packet';[void]$previewPacket.Items.AddRange(@('New','Update'));$previewPacket.SelectedIndex=0
+    $ui|Add-Member PreviewPacket $previewPacket;$previewControls.Controls.Add($previewPacket)
     $tips.SetToolTip($previewPacket,'Inspect either valid AXIS JSON packet. Copy JSON and Save JSON use this selected packet. Send passage always posts both, sequentially; only New carries the image.')
     $right.Controls.Add($previewControls,0,0)
     $mixPanel=[Windows.Forms.TableLayoutPanel]::new();$mixPanel.Dock='Fill';$mixPanel.ColumnCount=2;$mixPanel.RowCount=2
@@ -374,11 +427,12 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
         $tab=[Windows.Forms.TabPage]::new($tabName);$text=[Windows.Forms.TextBox]::new();$text.Multiline=$true;$text.ReadOnly=$true;$text.ScrollBars='Both';$text.WordWrap=$false;$text.Dock='Fill';$text.Font=[Drawing.Font]::new('Consolas',9)
         $tab.Controls.Add($text);$tabs.TabPages.Add($tab);$ui|Add-Member $(if($tabName-eq'Payload'){'Preview'}else{'Response'}) $text
     }
-    $right.Controls.Add($tabs,0,2);$previewNote=New-AxisSenderLabel 'Preview the payload before sending.';$previewNote.MaximumSize=[Drawing.Size]::new(580,0);$ui|Add-Member PreviewNote $previewNote;$right.Controls.Add($previewNote,0,3)
+    $right.Controls.Add($tabs,0,2);$previewNote=New-AxisSenderLabel 'Preview the payload before sending.'
+    $previewNote.AutoSize=$false;$previewNote.Dock='Fill';$ui|Add-Member PreviewNote $previewNote;$right.Controls.Add($previewNote,0,3)
     $body.Controls.Add($right,1,0);$root.Controls.Add($body,0,2)
-    $footer=[Windows.Forms.TableLayoutPanel]::new();$footer.Dock='Fill';$footer.ColumnCount=1;$footer.RowCount=4
-    foreach($style in @([Windows.Forms.RowStyle]::new('Absolute',44),[Windows.Forms.RowStyle]::new('Absolute',40),[Windows.Forms.RowStyle]::new('Absolute',28),[Windows.Forms.RowStyle]::new('Percent',100))){[void]$footer.RowStyles.Add($style)}
-    $buttons=[Windows.Forms.FlowLayoutPanel]::new();$buttons.Dock='Fill';$buttons.WrapContents=$false;$buttons.AutoSize=$true
+    $footer=[Windows.Forms.TableLayoutPanel]::new();$footer.Dock='Fill';$footer.ColumnCount=1;$footer.RowCount=4;$footer.AutoSize=$true
+    for($row=0;$row-lt$footer.RowCount;$row++){[void]$footer.RowStyles.Add([Windows.Forms.RowStyle]::new('AutoSize'))}
+    $buttons=[Windows.Forms.FlowLayoutPanel]::new();$buttons.Dock='Fill';$buttons.AutoSize=$true;$buttons.AutoSizeMode='GrowAndShrink'
     foreach($item in @(@('Random','Random vehicle'),@('Build','Preview payload'),@('Copy','Copy JSON'),@('Save','Save JSON...'),@('Send','Send passage'),@('Cancel','Cancel send'))){
         $button=[Windows.Forms.Button]::new();$button.Text=$item[1];$button.AutoSize=$true;$button.Padding=[Windows.Forms.Padding]::new(9,4,9,4);$ui|Add-Member $item[0] $button;$buttons.Controls.Add($button)
     }
@@ -387,10 +441,21 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     $tips.SetToolTip($ui.Send,$(if($Pairing){'Send one simulated passage through Tester using New then Update. A Live Tester only rule, or All cameras with Include Tester selected, can operate outputs or send email. Rejected, cancelled or unconfirmed packets stop follow-ups; there are no automatic retries.'}else{'Send one simulated passage using New then Update. Enabled live alarm rules on ordinary cameras can run for test events. Rejected, cancelled or unconfirmed packets stop follow-ups; there are no automatic retries.'}))
     $tips.SetToolTip($ui.Copy,'Copy the full JSON, including the image if selected. Camera credentials are never included.')
     $footer.Controls.Add($buttons,0,0)
-    $autoPanel=[Windows.Forms.FlowLayoutPanel]::new();$autoPanel.Dock='Fill';$autoPanel.WrapContents=$false
+    $autoPanel=[Windows.Forms.FlowLayoutPanel]::new();$autoPanel.Dock='Fill';$autoPanel.AutoSize=$true;$autoPanel.AutoSizeMode='GrowAndShrink'
     $auto=[Windows.Forms.Button]::new();$auto.Text='Start auto-send';$auto.AutoSize=$true;$auto.Padding=[Windows.Forms.Padding]::new(9,4,9,4);$ui|Add-Member Auto $auto;$autoPanel.Controls.Add($auto)
-    $autoStatus=New-AxisSenderLabel 'Stopped | every 5 s | 0 passages accepted';$ui|Add-Member AutoStatus $autoStatus;$autoPanel.Controls.Add($autoStatus);$footer.Controls.Add($autoPanel,0,1)
-    $tips.SetToolTip($auto,'Send one random passage now, then every 5 seconds. Direction/View cycles In+Front, Out+Rear, In+Rear, Out+Front independently of registered/offboarded/unregistered. Each passage uses New then Update and one optional photo. Stop allows the current passage to finish; Cancel prevents unsent follow-ups. Errors stop auto-send; requests never overlap or catch up in a burst.')
+    $autoPanel.Controls.Add((New-AxisSenderLabel 'Interval (seconds)'))
+    $autoInterval = [Windows.Forms.NumericUpDown]::new()
+    $autoInterval.AccessibleName = 'Auto-send interval in seconds'
+    $autoInterval.Minimum = 1
+    $autoInterval.Maximum = 3600
+    $autoInterval.Value = $AutoSendSeconds
+    $autoInterval.Width = 65
+    $autoInterval.Margin = [Windows.Forms.Padding]::new(0, 5, 8, 3)
+    $ui | Add-Member AutoInterval $autoInterval
+    $autoPanel.Controls.Add($autoInterval)
+    $autoStatus=New-AxisSenderLabel '';$ui|Add-Member AutoStatus $autoStatus;$autoPanel.Controls.Add($autoStatus);$footer.Controls.Add($autoPanel,0,1)
+    $tips.SetToolTip($autoInterval, 'Set the number of seconds between passages (1 to 3600). Stop auto-send to change the interval.')
+    $tips.SetToolTip($auto,'Send one random passage now, then at the selected interval. Direction/View cycles In+Front, Out+Rear, In+Rear, Out+Front independently of registered/offboarded/unregistered. Each passage uses New then Update and one optional photo. Stop allows the current passage to finish; Cancel prevents unsent follow-ups. Errors stop auto-send; requests never overlap or catch up in a burst.')
     $tips.SetToolTip($autoStatus,'Accepted counts fully confirmed passages, not individual packets. Registered/unregistered status comes from the imported list. Live alarm rules that include Tester can operate outputs or send email.')
     $status=New-AxisSenderLabel 'Ready. No event has been sent.';$status.MaximumSize=[Drawing.Size]::new(1000,0);$ui|Add-Member Status $status;$footer.Controls.Add($status,0,2)
     $clock=New-AxisSenderLabel ('PC clock: '+[DateTimeOffset]::Now.ToString('yyyy-MM-dd HH:mm:ss zzz'));$ui|Add-Member Clock $clock;$footer.Controls.Add($clock,0,3);$root.Controls.Add($footer,0,3)
@@ -438,12 +503,14 @@ function New-AxisSenderWindow([string]$ReceiverUri,$Pairing=$null) {
     $clear.Add_Click({$script:AxisSenderUi.RandomImage.Checked=$false;Clear-AxisSenderImage;Set-AxisSenderStatus 'The next event will be sent without an image.'})
     $ui.Send.Add_Click({$null=Send-AxisSenderEvent})
     $auto.Add_Click({if($script:AxisSenderUi.AutoRunning){Stop-AxisSenderAuto}else{Start-AxisSenderAuto}})
+    $autoInterval.Add_ValueChanged({Update-AxisSenderAutoStatus})
     $ui.Cancel.Add_Click({if($script:AxisSenderUi.Operation){$script:AxisSenderUi.PassageCancelled=$true;if($script:AxisSenderUi.AutoRunning){Stop-AxisSenderAuto 'Stopped - cancelled'};$script:AxisSenderUi.Operation.Cancellation.Cancel();Set-AxisSenderStatus 'Cancellation requested. Delivery may already have occurred; unsent follow-up packets will not start. Check PlateLog before sending again.'}})
     $timer=[Windows.Forms.Timer]::new();$timer.Interval=200;$ui|Add-Member Timer $timer
     $timer.Add_Tick({Update-AxisSenderState})
     $form.Add_FormClosed({$u=$script:AxisSenderUi;$u.PassageCancelled=$true;$u.AutoRunning=$false;$u.AutoClock.Stop();$u.Timer.Stop();Close-AxisSenderPost $u.Operation;if($u.Picture.Image){$u.Picture.Image.Dispose()};$u.Timer.Dispose();$u.Tips.Dispose()})
     $timer.Start()
     $null=New-AxisSenderFormDocument
+    Update-AxisSenderAutoStatus
     return $ui
 }
 
@@ -453,7 +520,7 @@ if (!$NoShow) {
         if($Uri -and ![string]::Equals((Get-AxisSenderUri $Uri).AbsoluteUri,$pairing.Uri,[StringComparison]::Ordinal)) { throw 'This Tester is paired with a fixed PlateLog endpoint. Download a new Tester to change servers.' }
         $Uri=$pairing.Uri
     } elseif(!$Uri) { $Uri='https://platelog.example.internal:8766/api/axis/platelog-tester/events' }
-    $sender=New-AxisSenderWindow $Uri $pairing
+    $sender=New-AxisSenderWindow $Uri $pairing -AutoSendSeconds $AutoSendSeconds
     try {
         if ($RenderPath) {
             $sender.Form.Show();[Windows.Forms.Application]::DoEvents()

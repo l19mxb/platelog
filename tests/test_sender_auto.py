@@ -20,12 +20,12 @@ if not EXAMPLES.is_dir():
 PS51 = Path(os.environ.get('SystemRoot', 'C:/Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
 
 DRIVER = r'''
-param([string]$Examples,[string]$Root,[string]$Uri='http://127.0.0.1:1/api/axis/auto-test/events',[switch]$Live,[switch]$Mixed,[switch]$Three)
+param([string]$Examples,[string]$Root,[string]$Uri='http://127.0.0.1:1/api/axis/auto-test/events',[switch]$Live,[switch]$Mixed,[switch]$Three,[int]$Interval=5)
 $ErrorActionPreference='Stop'
 . (Join-Path $Examples 'Start-AxisSender.ps1') -NoShow -Uri $Uri
 function Save-Result($Value){[IO.File]::WriteAllText((Join-Path $Root 'auto-result.json'),($Value|ConvertTo-Json -Depth 8),[Text.UTF8Encoding]::new($false))}
 if($Live){
-    $window=New-AxisSenderWindow $Uri
+    $window=New-AxisSenderWindow $Uri -AutoSendSeconds $Interval
     try{
         $window.Form.Show();$window.RandomImage.Checked=$true
         if($Mixed){$window.RegisteredPlates=@('KNOWN001','KNOWN002');$window.MixRegistered.Enabled=$true;$window.MixRegistered.Checked=$true}
@@ -35,10 +35,11 @@ if($Live){
         do{[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 25}while($window.AutoRunning-and$window.AutoAccepted-lt3-and[DateTime]::UtcNow-lt$deadline)
         $accepted=$window.AutoAccepted
         if($window.AutoRunning){$window.Auto.PerformClick()}
-        $deadline=[DateTime]::UtcNow.AddMilliseconds(5300)
+        $deadline=[DateTime]::UtcNow.AddMilliseconds(($Interval * 1000) + 300)
         do{[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 25}while([DateTime]::UtcNow-lt$deadline)
         Save-Result @{default_stopped=$stoppedByDefault;accepted=$accepted;accepted_after_stop=$window.AutoAccepted;
-            stopped=(!$window.AutoRunning-and$null-eq$window.Operation);status=$window.AutoStatus.Text;now=$window.Now.Checked}
+            stopped=(!$window.AutoRunning-and$null-eq$window.Operation);status=$window.AutoStatus.Text;now=$window.Now.Checked;
+            interval=[int]$window.AutoInterval.Value}
     }finally{$window.Form.Close();$window.Form.Dispose()}
     exit
 }
@@ -69,10 +70,15 @@ try{
     $clock|Add-Member ScriptMethod Restart {$this.ElapsedMilliseconds=0}
     $clock|Add-Member ScriptMethod Stop {}
     $window.AutoClock=$clock
+    $initialInterval=[int]$window.AutoInterval.Value
+    $window.AutoInterval.Value=10
+    $selectedIntervalText=$window.AutoStatus.Text
     $window.Auto.PerformClick()
     if(!$script:Calls.Count){throw ('Auto did not start: '+$window.Status.Text+' | '+$window.AutoStatus.Text+' | enabled='+$window.Auto.Enabled+' visible='+$window.Auto.Visible)}
     $first=$script:Calls[0].Document
     $started=@{requests=$script:Calls.Count;running=$window.AutoRunning;now=$window.Now.Checked;
+        initial_interval=$initialInterval;selected_interval_text=$selectedIntervalText;running_status=$window.AutoStatus.Text;
+        interval_locked=(!$window.AutoInterval.Enabled);first_deadline=$window.AutoNextMs;
         fields_locked=(!$window.Vehicle.Enabled-and!$window.Connection.Enabled-and!$window.Send.Enabled);
         stop_enabled=$window.Auto.Enabled;copy_locked=(!$window.Copy.Enabled);fresh_timestamp=([Math]::Abs([DateTimeOffset]::Now.ToUnixTimeMilliseconds()-[long]$first.Event.capture_timestamp)-lt3000)}
     $clock.ElapsedMilliseconds=15000;Update-AxisSenderState
@@ -81,8 +87,8 @@ try{
         same_track=($script:Calls[0].Document.Event.carID-eq$script:Calls[1].Document.Event.carID)}
     Complete-Send
     $slow.after_completion=$script:Calls.Count;$slow.accepted=$window.AutoAccepted;$slow.next=$window.AutoNextMs
-    $clock.ElapsedMilliseconds=19999;Update-AxisSenderState;$slow.before_deadline=$script:Calls.Count
-    $clock.ElapsedMilliseconds=20000;Update-AxisSenderState;$slow.at_deadline=$script:Calls.Count
+    $clock.ElapsedMilliseconds=24999;Update-AxisSenderState;$slow.before_deadline=$script:Calls.Count
+    $clock.ElapsedMilliseconds=25000;Update-AxisSenderState;$slow.at_deadline=$script:Calls.Count
     $slow.new_plate=($script:Calls[2].Document.Registration-ne$first.Registration)
     $slow.new_track=($script:Calls[2].Document.Event.carID-ne$first.Event.carID)
     $window.Auto.PerformClick()
@@ -90,6 +96,7 @@ try{
     Complete-Send;$stopping.followup_started=($script:Calls.Count-eq4-and$window.Operation.Document.Event.carState-eq'update')
     Complete-Send;$clock.ElapsedMilliseconds=99000;Update-AxisSenderState
     $stopping.after_stop=$script:Calls.Count;$stopping.accepted=$window.AutoAccepted;$stopping.fields_enabled=$window.Vehicle.Enabled
+    $stopping.interval_enabled=$window.AutoInterval.Enabled
     $before=$script:Calls.Count;$window.Auto.PerformClick();Complete-Send 401;$clock.ElapsedMilliseconds=99000;Update-AxisSenderState
     $rejected=@{stopped=(!$window.AutoRunning);requests=($script:Calls.Count-$before);status=$window.AutoStatus.Text}
     $before=$script:Calls.Count;$window.Auto.PerformClick();$script:Calls[$script:Calls.Count-1].Source.SetException([TimeoutException]::new('Synthetic timeout'))
@@ -223,21 +230,30 @@ class AutoSenderTests(unittest.TestCase):
     def test_auto_cadence_does_not_overlap_or_burst_after_slow_response(self):
         started = self.probe['started']
         self.assertEqual(started['requests'], 1)
-        for key in ('running', 'now', 'fields_locked', 'stop_enabled', 'copy_locked', 'fresh_timestamp'):
+        self.assertEqual((started['initial_interval'], started['first_deadline']), (5, 10000))
+        self.assertIn('every 10 s', started['selected_interval_text'])
+        self.assertIn('every 10 s', started['running_status'])
+        for key in ('running', 'now', 'fields_locked', 'stop_enabled', 'copy_locked', 'fresh_timestamp', 'interval_locked'):
             self.assertTrue(started[key], key)
         slow = self.probe['slow']
         self.assertEqual([slow[key] for key in ('pending_count', 'after_new', 'after_completion', 'before_deadline', 'at_deadline')], [1, 2, 2, 2, 3])
         self.assertEqual(slow['accepted_after_new'], 0)
         self.assertTrue(slow['same_track'])
-        self.assertEqual((slow['accepted'], slow['next']), (1, 20000))
+        self.assertEqual((slow['accepted'], slow['next']), (1, 25000))
         self.assertTrue(slow['new_plate'] and slow['new_track'])
 
     def test_direct_file_entrypoint_loads_without_explicit_connection_path(self):
         environment = {key: value for key, value in os.environ.items() if key.casefold() != 'psmodulepath'}
-        result = subprocess.run([str(PS51), '-NoProfile', '-STA', '-ExecutionPolicy', 'RemoteSigned',
-                                 '-File', str(EXAMPLES/'Start-AxisSender.ps1'), '-NoShow'],
-                                capture_output=True, timeout=20, env=environment)
-        self.assertEqual(result.returncode, 0, (result.stdout+result.stderr).decode(errors='replace'))
+        command = [str(PS51), '-NoProfile', '-STA', '-ExecutionPolicy', 'RemoteSigned',
+                   '-File', str(EXAMPLES/'Start-AxisSender.ps1'), '-NoShow']
+        for seconds, succeeds in ((None, True), (10, True), (0, False), (3601, False)):
+            with self.subTest(seconds=seconds):
+                args = [] if seconds is None else ['-AutoSendSeconds', str(seconds)]
+                result = subprocess.run(command + args, capture_output=True, timeout=20, env=environment)
+                output = (result.stdout + result.stderr).decode(errors='replace')
+                self.assertEqual(result.returncode == 0, succeeds, output)
+                if not succeeds:
+                    self.assertIn('AutoSendSeconds', output)
 
     def test_mixed_checkbox_requires_an_available_imported_sample(self):
         mix = self.probe['mix']
@@ -261,7 +277,7 @@ class AutoSenderTests(unittest.TestCase):
     def test_stop_finishes_inflight_and_close_stops_scheduling(self):
         stop = self.probe['stopping']
         self.assertFalse(stop['running'])
-        self.assertTrue(stop['pending'] and stop['start_disabled'] and stop['fields_enabled'])
+        self.assertTrue(stop['pending'] and stop['start_disabled'] and stop['fields_enabled'] and stop['interval_enabled'])
         self.assertTrue(stop['followup_started'])
         self.assertEqual((stop['after_stop'], stop['accepted']), (4, 2))
         closed = self.probe['closed']
@@ -313,9 +329,9 @@ class AutoSenderTests(unittest.TestCase):
         self.check_real_timer(mixed=True)
 
     def test_real_timer_delivers_registered_offboarded_and_unknown_with_directory_details(self):
-        self.check_real_timer(mixed=True,offboarded=True)
+        self.check_real_timer(mixed=True, offboarded=True, interval=10)
 
-    def check_real_timer(self, *, mixed, offboarded=False):
+    def check_real_timer(self, *, mixed, offboarded=False, interval=5):
         import uvicorn
         from platelog.receiver import make_camera_receiver
         folder = self.root/('three-live' if offboarded else 'mixed-live' if mixed else 'live')
@@ -340,14 +356,16 @@ class AutoSenderTests(unittest.TestCase):
             while not server.started and time.monotonic()<deadline:
                 time.sleep(.02)
             self.assertTrue(server.started)
-            self.run_ps('-Live', *(['-Mixed'] if mixed else []), *(['-Three'] if offboarded else []), '-Uri', f'http://127.0.0.1:{listener.getsockname()[1]}/api/axis/auto-test/events')
+            self.run_ps('-Live', *(['-Mixed'] if mixed else []), *(['-Three'] if offboarded else []),
+                        '-Interval', str(interval), '-Uri', f'http://127.0.0.1:{listener.getsockname()[1]}/api/axis/auto-test/events')
             result = json.loads((self.root/'auto-result.json').read_text())
             self.assertTrue(result['default_stopped'] and result['stopped'] and result['now'], result)
+            self.assertEqual(result['interval'], interval)
             self.assertEqual((result['accepted'], result['accepted_after_stop']), (3, 3), result)
             rows = store.passages('', 'auto-test', 10)
             self.assertEqual(len(rows), 3)
             captures = sorted(row['capture_ms'] for row in rows)
-            self.assertTrue(all(b-a>=4800 for a, b in zip(captures, captures[1:])), captures)
+            self.assertTrue(all(b-a>=interval*1000-200 for a, b in zip(captures, captures[1:])), captures)
             self.assertEqual(len({row['id'] for row in rows}), 3)
             with closing(store.connect()) as db:
                 self.assertEqual(db.execute('SELECT count(*) FROM packets').fetchone()[0], 6)

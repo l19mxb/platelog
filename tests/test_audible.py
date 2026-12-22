@@ -42,13 +42,16 @@ class AudibleTests(unittest.TestCase):
         return self.store.audible_events(since, camera, now_ms=at)["events"]
 
     def test_defaults_and_saved_settings_survive_restart(self):
-        self.assertEqual(self.store.audible_settings(), {"registered": False, "unregistered": False, "blacklisted": True})
+        self.assertEqual(self.store.audible_settings(), {"registered": True, "unregistered": True, "blacklisted": True})
         self.register()
-        self.event("L19MXB", 1)
-        self.assertEqual(self.events(), [])
-        self.configure(registered=False)
+        known = self.event("L19MXB", 1)
+        unknown = self.event("SIM-01", 2)
+        self.assertEqual({event["id"]: event["kind"] for event in self.events()}, {
+            known["passage_id"]: "registered", unknown["passage_id"]: "unregistered"})
+        self.configure(registered=False, unregistered=False)
         reopened = Store(self.data)
-        self.assertEqual(reopened.audible_settings(), {"registered": False, "unregistered": True, "blacklisted": True})
+        self.assertEqual(reopened.audible_settings(), {"registered": False, "unregistered": False, "blacklisted": True})
+        self.assertEqual(reopened.audible_events(NOW - 1, now_ms=NOW + 2500)["events"], [])
         self.assertEqual(reopened.alarm_overview(), ([], []))
 
     def test_fresh_reads_and_selected_camera_use_current_plate_status(self):
