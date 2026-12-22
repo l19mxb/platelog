@@ -282,21 +282,31 @@ $staffFirewall = [Windows.Forms.CheckBox]::new()
 $staffFirewall.Text = 'Allow staff HTTPS (443)'
 $staffFirewall.Location = [Drawing.Point]::new(23,445)
 $staffFirewall.AutoSize = $true
-$staffScope = Add-TextBox '' 300 442 429 'Approved staff IPv4 addresses or subnets'
+function Add-FirewallScope([int]$Top, [string]$Name) {
+    $scope = [Windows.Forms.ComboBox]::new()
+    $scope.Location = [Drawing.Point]::new(300,$Top)
+    $scope.Width = 429
+    $scope.AccessibleName = $Name
+    [void]$scope.Items.Add('Any')
+    $form.Controls.Add($scope)
+    return $scope
+}
+$staffScope = Add-FirewallScope 442 'Staff source addresses or Any'
 $cameraFirewall = [Windows.Forms.CheckBox]::new()
 $cameraFirewall.Text = 'Enable camera HTTPS (8766)'
 $cameraFirewall.Location = [Drawing.Point]::new(23,483)
 $cameraFirewall.AutoSize = $true
-$cameraScope = Add-TextBox '' 300 480 429 'Approved camera IPv4 addresses or subnets'
+$cameraScope = Add-FirewallScope 480 'Camera source addresses or Any'
 $form.Controls.AddRange(@($staffFirewall,$cameraFirewall))
 Set-WizardHelp @($staffFirewall,$staffScope) @(
     'Create an inbound rule for staff and Admin HTTPS on TCP 443.',
     'Enter source IPs or subnets approved by IT, separated by commas. Example: 192.0.2.0/24.',
-    'The rule uses those source addresses on every firewall profile.'
+    'Select Any to allow every reachable source on every firewall profile.'
 )
 Set-WizardHelp @($cameraFirewall,$cameraScope) @(
     'Start the dedicated HTTPS camera listener and allow TCP 8766 from approved sources.',
     'Enter camera or commissioning PC IPs separated by commas. Example: 192.0.2.15, 192.0.2.16.',
+    'Select Any to allow every reachable source.',
     'Download Tester requires this listener and the commissioning setting in Admin.'
 )
 function Update-FirewallFields {

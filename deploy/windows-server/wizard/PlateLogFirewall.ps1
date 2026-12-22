@@ -1,6 +1,7 @@
 #Requires -Version 5.1
 
 function ConvertTo-PlateLogFirewallScope([string]$Value) {
+    if ($Value.Trim() -ieq 'Any') { return 'Any' }
     $entries = $Value -split ','
     if ($entries.Count -gt 64) { throw 'Enter up to 64 approved IPv4 addresses or subnets.' }
     $approved = foreach ($entry in $entries) {

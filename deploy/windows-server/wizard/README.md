@@ -4,7 +4,7 @@
 
 1. Download the setup ZIP and keep the SHA-256 shown on the release page or supplied by IT. Verify the ZIP, transfer it to the Windows Server and extract the complete bundle beside the original ZIP.
 2. Double-click **Start-PlateLog-Setup.cmd**, approve the administrator prompt and select **Install PlateLog**. Enter the server address, a new data directory, the TLS certificate choice and the PlateLog Admin passphrase.
-3. In the firewall-enabled wizard, optionally select **Allow staff HTTPS (443)** or **Enable camera HTTPS (8766)**. Enter the approved IPv4 addresses or subnets for each option, separated by commas. Hover over a setting or press **F1** for help.
+3. In the firewall-enabled wizard, optionally select **Allow staff HTTPS (443)** or **Enable camera HTTPS (8766)**. For each rule, select **Any** to allow every reachable source, or enter approved IPv4 addresses or subnets separated by commas. Hover over a setting or press **F1** for help.
 4. Select **Install** and follow the progress bar and live PowerShell output. Choose **Open setup log** for the transcript.
 
 If Windows marks the extracted files as downloaded, use **View the published SHA-256** in **Verify PlateLog Setup**, then paste the approved value and choose **OK**. The launcher checks the ZIP and the extracted setup files before opening the wizard. If prompted for the original ZIP, select the file you downloaded. Sites that require signed PowerShell scripts need an IT-signed setup package.
@@ -24,7 +24,9 @@ The wizard pins the application ZIP and Python installer checksums. The current 
 
 ## Repair and configure
 
-Open **Start-PlateLog-Setup.cmd** and choose **Repair and configure**. Use the console to check or retry PlateLog startup, add scoped firewall rules, or reset the PlateLog Admin passphrase. Repair needs a complete installation configuration. If setup fails before writing it, keep the setup log and follow the IT recovery procedure.
+Open **Start-PlateLog-Setup.cmd** and choose **Repair and configure**. Use the console to check or retry PlateLog startup, add scoped firewall rules, reset the PlateLog Admin passphrase, or renew a PlateLog-generated HTTPS certificate. Repair needs a complete installation configuration. If setup fails before writing it, keep the setup log and follow the IT recovery procedure.
+
+Choose **5. Renew the PlateLog-generated HTTPS certificate**, confirm, and choose its lifetime. Distribute the replacement public certificate to staff workstations and cameras that trust the current certificate, then choose **2. Start or restart PlateLog**. If full backups are configured, re-register the recovery assets. For IT-managed certificates, ask IT to supply the renewal. [Certificate maintenance](../../../docs/CERTIFICATES.md).
 
 ## Uninstall PlateLog
 

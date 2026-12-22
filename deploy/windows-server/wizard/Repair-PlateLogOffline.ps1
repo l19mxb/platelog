@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
-    [ValidateSet('Status','Restart','Firewall','ResetAdmin')][string]$Operation,
+    [ValidateSet('Status','Restart','Firewall','ResetAdmin','RenewCertificate')][string]$Operation,
     [switch]$LoadOwnershipHelpers
 )
 
@@ -328,7 +328,7 @@ function Invoke-PlateLogRepairFirewall($State) {
         }
         $rule = @{Name='PlateLog-Camera-HTTPS';DisplayName='PlateLog camera HTTPS';Port=8766}
     }
-    $source = Read-Host 'Approved IPv4 addresses or subnets, separated by commas. Enter cancels'
+    $source = Read-Host 'Approved IPv4 addresses or subnets separated by commas, or Any. Enter cancels'
     if (!$source) { Write-Host 'Cancelled.'; return }
     $rule.Addresses = @(ConvertTo-PlateLogFirewallScope $source)
     Write-Host ("Allow {0} from {1}" -f $rule.DisplayName, ($rule.Addresses -join ', '))
@@ -337,6 +337,19 @@ function Invoke-PlateLogRepairFirewall($State) {
     if ($choice -eq '2') { Write-Host (Test-PlateLogRepairHealth $State -Camera) }
     Add-PlateLogFirewallRule @rule
     Write-Host "Windows Firewall rule $($rule.Name) created. Verify access from an approved device."
+}
+
+function Invoke-PlateLogRepairCertificateRenewal($State) {
+    if ($State.Certificate.Mode -cne 'PlateLogGenerated') {
+        throw 'This installation uses an IT-managed certificate. Ask IT to supply the renewal.'
+    }
+    $renew = Join-Path $State.Package 'Set-PlateLogCertificate.ps1'
+    Assert-PlateLogRepairProtected $renew
+    Write-Host 'The renewed certificate needs to be trusted by staff PCs and cameras before restarting PlateLog.'
+    if ((Read-Host 'Type RENEW CERTIFICATE to generate a replacement') -cne 'RENEW CERTIFICATE') { return }
+    & $renew -SettingsPath $State.SettingsPath -CertificateMode PlateLogGenerated | Out-Host
+    Write-Host 'Distribute the new public certificate, then choose Start or restart PlateLog.'
+    Write-Host 'If full backups are configured, re-register the updated recovery assets using IT-COMMANDS.md.'
 }
 
 function Invoke-PlateLogRepair([string]$Action) {
@@ -358,6 +371,7 @@ function Invoke-PlateLogRepair([string]$Action) {
         $state = Get-PlateLogRepairState
         if ($Action -eq 'Restart') { Invoke-PlateLogRepairRestart $state }
         elseif ($Action -eq 'Firewall') { Invoke-PlateLogRepairFirewall $state }
+        elseif ($Action -eq 'RenewCertificate') { Invoke-PlateLogRepairCertificateRenewal $state }
     } finally { $lock.Dispose() }
 }
 
@@ -376,10 +390,11 @@ while ($true) {
     Write-Host '2. Start or restart PlateLog'
     Write-Host '3. Add a firewall rule'
     Write-Host '4. Reset the PlateLog Admin passphrase'
+    Write-Host '5. Renew the PlateLog-generated HTTPS certificate'
     $choice = Read-Host 'Choose an action, or press Enter to close'
     if (!$choice) { return }
-    $action = switch ($choice) { '1' { 'Status' } '2' { 'Restart' } '3' { 'Firewall' } '4' { 'ResetAdmin' } }
-    if (!$action) { Write-Host 'Choose 1, 2, 3 or 4.'; continue }
+    $action = switch ($choice) { '1' { 'Status' } '2' { 'Restart' } '3' { 'Firewall' } '4' { 'ResetAdmin' } '5' { 'RenewCertificate' } }
+    if (!$action) { Write-Host 'Choose a number from 1 to 5.'; continue }
     try { Invoke-PlateLogRepair $action }
     catch { Write-Host $_.Exception.Message -ForegroundColor Red }
 }
