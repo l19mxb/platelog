@@ -2,6 +2,8 @@
 
 **[Download Windows Setup](https://github.com/l19mxb/platelog/releases/download/wizard-v3-single-download/PlateLog-Setup-Wizard-v3.zip)**
 
+For an offline install, save the [published ZIP checksum (SHA-256)](https://github.com/l19mxb/platelog/releases/tag/wizard-v3-single-download) in a text file on the USB alongside the ZIP. Paste that checksum if **Verify PlateLog Setup** appears.
+
 PlateLog records Axis licence-plate reads for live monitoring, historic search and reporting. The Windows Setup ZIP includes the wizard, application, Python installer, optional Windows Firewall rules and PDF install guide for Windows Server 2025 x64. Staff access uses HTTPS on TCP 443. The offline application passed a fresh install and reboot with Python 3.15.3 and SQLite 3.53.4. [Windows Server validation](docs/validation/windows-server-2026-12-22-tester-audio.json) · [Launcher validation](docs/validation/windows-setup-single-download-2026-12-22.json)
 
 ## Windows Server deployment
