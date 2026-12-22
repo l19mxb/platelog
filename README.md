@@ -1,16 +1,16 @@
 # <img src="platelog/assets/platelog-mark.png" alt="" width="40" height="40"> PlateLog
 
-**[Download Windows Setup](https://github.com/l19mxb/platelog/releases/download/wizard-v3-setup-launcher/PlateLog-Setup-Wizard-v3.zip)**
+**[Download Windows Setup](https://github.com/l19mxb/platelog/releases/download/wizard-v3-single-download/PlateLog-Setup-Wizard-v3.zip)**
 
-PlateLog records Axis licence-plate reads for live monitoring, historic search and reporting. Windows Setup includes the wizard, application, Python installer and optional Windows Firewall rules for Windows Server 2025 x64. Staff access uses HTTPS on TCP 443. The offline application passed a fresh install and reboot with Python 3.15.3 and SQLite 3.53.4. [Windows Server validation](docs/validation/windows-server-2026-12-22-tester-audio.json) · [Launcher validation](docs/validation/windows-setup-launcher-2026-12-22.json)
+PlateLog records Axis licence-plate reads for live monitoring, historic search and reporting. The Windows Setup ZIP includes the wizard, application, Python installer, optional Windows Firewall rules and PDF install guide for Windows Server 2025 x64. Staff access uses HTTPS on TCP 443. The offline application passed a fresh install and reboot with Python 3.15.3 and SQLite 3.53.4. [Windows Server validation](docs/validation/windows-server-2026-12-22-tester-audio.json) · [Launcher validation](docs/validation/windows-setup-single-download-2026-12-22.json)
 
 ## Windows Server deployment
 
-1. Verify the downloaded ZIP against the approved [SHA-256 checksum](https://github.com/l19mxb/platelog/releases/download/wizard-v3-setup-launcher/PlateLog-Setup-Wizard-v3.zip.sha256).
-2. Transfer both files to the server and extract the whole ZIP beside them.
-3. Double-click **Start-PlateLog-Setup.cmd**. If Windows marked the extracted files as downloaded, confirm the approved checksum when prompted. Choose **Install PlateLog**.
+1. Verify the downloaded ZIP against the SHA-256 shown on the [Windows Setup release page](https://github.com/l19mxb/platelog/releases/tag/wizard-v3-single-download) or supplied by IT.
+2. Transfer the ZIP to the server and extract all files into a folder beside it.
+3. Double-click **Start-PlateLog-Setup.cmd**. If **Verify PlateLog Setup** appears, paste the approved SHA-256 and choose **OK**. In the wizard, choose **Install PlateLog**.
 
-[IT install guide (PDF)](https://github.com/l19mxb/platelog/releases/download/wizard-v3-setup-launcher/PlateLog-IT-Install-Guide.pdf) · [Update an existing installation](docs/OFFLINE-UPDATES.md)
+[Windows Setup instructions](deploy/windows-server/wizard/README.md) · [Update an existing installation](docs/OFFLINE-UPDATES.md)
 
 <img src="docs/images/register.png" alt="PlateLog live vehicle log and activity chart" width="800">
 

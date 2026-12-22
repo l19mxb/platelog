@@ -1,6 +1,6 @@
 # PlateLog offline setup wizard
 
-[Download Windows Setup and SHA-256](https://github.com/l19mxb/platelog/releases/tag/wizard-v3-setup-launcher) · [IT install guide](https://github.com/l19mxb/platelog/releases/download/wizard-v3-setup-launcher/PlateLog-IT-Install-Guide.pdf)
+[Download Windows Setup and view its SHA-256](https://github.com/l19mxb/platelog/releases/tag/wizard-v3-single-download)
 
 1. Download the setup ZIP and keep the SHA-256 shown on the release page or supplied by IT. Verify the ZIP, transfer it to the Windows Server and extract the complete bundle beside the original ZIP.
 2. Double-click **Start-PlateLog-Setup.cmd**, approve the administrator prompt and select **Install PlateLog**. Enter the server address, a new data directory, the TLS certificate choice and the PlateLog Admin passphrase.
@@ -19,7 +19,7 @@ For an IT-managed certificate, use the protected certificate and key paths appro
 
 The wizard pins the application ZIP and Python installer checksums. The current application package uses commit `4be60f52c689e4aa0014d3f487b195ee29796141`, which includes the Tester interval, camera port and audible alert defaults. The offline wheels are hash-locked.
 
-[Manual deployment and maintenance commands](../../../IT-COMMANDS.md) · [Launcher tests](../../../docs/validation/windows-setup-launcher-2026-12-22.json) · [Windows Server install test](../../../docs/validation/windows-server-2026-12-22-tester-audio.json)
+[Manual deployment and maintenance commands](../../../IT-COMMANDS.md) · [Launcher tests](../../../docs/validation/windows-setup-single-download-2026-12-22.json) · [Windows Server install test](../../../docs/validation/windows-server-2026-12-22-tester-audio.json)
 
 
 ## Repair and configure

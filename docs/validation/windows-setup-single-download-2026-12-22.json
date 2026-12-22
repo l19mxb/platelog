@@ -1,0 +1,18 @@
+{
+  "result": "passed",
+  "test_date": "2026-12-22",
+  "launcher_source": "8438de624ceae8145077bd46cc89701911f60e5a",
+  "setup_zip_sha256": "21aa9196362252579803f7153c634b752e3cb633e8889efa9581f41208487022",
+  "launcher_sha256": "e04d133a40333a0c554eaa87748aac4d4e6590c5f85725f3f2b022ba9c1b3a39",
+  "application_source": "4be60f52c689e4aa0014d3f487b195ee29796141",
+  "inner_zip_sha256": "6198429c5fe233f31892b2f71bf01d02067db2adf42eb68e5db978b6d581f48d",
+  "windows_powershell": "5.1",
+  "launcher_regressions_passed": 8,
+  "checks": {
+    "marked_download": "The packaged launcher opened its SHA-256 dialog. Entering the approved digest verified the ZIP and launched an inert wizard fixture with only the ZIP present.",
+    "normal_launch": "Unmarked setup files started without a digest prompt. A ZIP with a renamed download filename was found beside its matching extraction folder.",
+    "failure_cases": "Invalid digests, altered archives, altered extracted files, cancellation and AllSigned kept the Windows download marks in place and prevented the unsigned fixture launch.",
+    "package": "Windows PowerShell VerifyMedia accepted the exact ZIP. The bundled Python setup had a valid Python Software Foundation signature. Both PDF guide pages rendered and were reviewed."
+  },
+  "scope": "The application, installer worker and Python installer are byte-identical to the offline Windows Server test in windows-server-2026-12-22-tester-audio.json. This refresh tests the launcher and setup media."
+}
