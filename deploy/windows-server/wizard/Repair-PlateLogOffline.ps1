@@ -58,7 +58,7 @@ function Assert-PlateLogRepairManifest([string]$Package) {
             throw "The installed package did not match its manifest: $name"
         }
     }
-    foreach ($required in 'Start-PlateLog.ps1','Install-PlateLogTask.ps1','setup/CertificateSetup.ps1',
+    foreach ($required in 'Start-PlateLog.ps1','Install-PlateLogTask.ps1','Set-PlateLogCertificate.ps1','setup/CertificateSetup.ps1',
         'setup/bootstrap_admin.py','setup/check_certificate.py','app/platelog/__main__.py','app/platelog/runtime_policy.py') {
         if (!$seen.ContainsKey($required)) { throw "The manifest is missing $required." }
     }
@@ -347,6 +347,7 @@ function Invoke-PlateLogRepairCertificateRenewal($State) {
     Assert-PlateLogRepairProtected $renew
     Write-Host 'The renewed certificate needs to be trusted by staff PCs and cameras before restarting PlateLog.'
     if ((Read-Host 'Type RENEW CERTIFICATE to generate a replacement') -cne 'RENEW CERTIFICATE') { return }
+    Assert-PlateLogRepairManifest $State.Package
     & $renew -SettingsPath $State.SettingsPath -CertificateMode PlateLogGenerated | Out-Host
     Write-Host 'Distribute the new public certificate, then choose Start or restart PlateLog.'
     Write-Host 'If full backups are configured, re-register the updated recovery assets using IT-COMMANDS.md.'

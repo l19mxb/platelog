@@ -1,6 +1,6 @@
 # PlateLog offline setup wizard
 
-[Download Windows Setup and view its SHA-256](https://github.com/l19mxb/platelog/releases/tag/wizard-v3-checksum-link)
+[Download Windows Setup and view its SHA-256](https://github.com/l19mxb/platelog/releases/tag/wizard-v3-firewall-renewal)
 
 1. Download the setup ZIP and keep the SHA-256 shown on the release page or supplied by IT. Verify the ZIP, transfer it to the Windows Server and extract the complete bundle beside the original ZIP.
 2. Double-click **Start-PlateLog-Setup.cmd**, approve the administrator prompt and select **Install PlateLog**. Enter the server address, a new data directory, the TLS certificate choice and the PlateLog Admin passphrase.

@@ -56,7 +56,7 @@ rem Keep this preflight in the launcher so it can verify marked setup files befo
     "            try {" ^
     "                $label = [Windows.Forms.Label]@{Text=$prompt;Left=16;Top=15;Width=530;Height=48};" ^
     "                $link = [Windows.Forms.LinkLabel]@{Text='View the published SHA-256';Left=16;Top=65;AutoSize=$true};" ^
-    "                $link.Add_LinkClicked({Start-Process 'https://github.com/l19mxb/platelog/releases/tag/wizard-v3-checksum-link'});" ^
+    "                $link.Add_LinkClicked({Start-Process 'https://github.com/l19mxb/platelog/releases/tag/wizard-v3-firewall-renewal'});" ^
     "                $entry = [Windows.Forms.TextBox]@{Left=16;Top=95;Width=530;AccessibleName='Approved SHA-256'};" ^
     "                $ok = [Windows.Forms.Button]@{Text='OK';Left=376;Top=134;DialogResult='OK'};" ^
     "                $cancel = [Windows.Forms.Button]@{Text='Cancel';Left=467;Top=134;DialogResult='Cancel'};" ^
