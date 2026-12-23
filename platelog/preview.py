@@ -156,6 +156,9 @@ header { margin-bottom: 28px; } header p, .muted, caption { color: #4b5d70; }
 .camera-table tbody tr:last-child > * { border-bottom: 0; }
 .camera-table .camera-post-path { min-width: 12ch; }
 .camera-table .camera-regstat { white-space: nowrap; }
+.camera-table .camera-tester-actions { min-width: 10rem; white-space: normal; }
+.camera-tester-actions > form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.camera-tester-actions label { display: flex; align-items: start; gap: 4px; white-space: normal; }
 .camera-table tr[data-selected] > * { background: #edf4fa; }
 .camera-scroll-hint { display: none; }
 @media (max-width: 74rem) { .camera-scroll-hint { display: block; font-size: .875rem; } }
@@ -1320,7 +1323,7 @@ def camera_table(rows: list[Row], selected: str | None, csrf: str = "", *, teste
                        '<button class="secondary" type="submit">Save Tester setting</button></form>')
             entries.append(f'''<tr><th scope="row">{TESTER_NAME}</th><td class="camera-post-path"><code>/api/axis/{TESTER_CAMERA}/events</code></td>
                 <td>{'Enabled' if enabled else 'Disabled'} · commissioning only</td><td>Paired automatically</td>
-                <td class="muted">Commissioning only</td>{kiosk_cell}<td>{control}{action}</td></tr>''')
+                <td class="muted">Commissioning only</td>{kiosk_cell}<td class="camera-tester-actions">{control}{action}</td></tr>''')
             continue
         camera_url = urlencode({"section": "axis-cameras", "camera": row["id"]})
         mode = row["mode"]
