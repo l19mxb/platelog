@@ -65,6 +65,8 @@ class OperationalWarningsTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(before["entry"]["overdue"])
         self.assertFalse(before["exit"]["overdue"])
         self.assertTrue(self.store.save("entry", self.event)["duplicate"])
+        self.assertEqual(camera_health.states(self.store, self.now, listener_online=True), before)
+        self.assertTrue(self.store.save("entry", self.event, camera_revision=self.store.camera("entry")["revision"])["duplicate"])
         after = camera_health.states(self.store, self.now, listener_online=True)
         self.assertGreater(after["entry"]["contact_ms"], before["entry"]["contact_ms"])
         self.assertEqual(after["entry"]["passage_ms"], before["entry"]["passage_ms"])

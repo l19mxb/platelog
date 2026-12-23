@@ -1250,7 +1250,9 @@ class Store:
                 if found is None:
                     found = archives.archived_packet(db, camera, event.fingerprint)
                 if found:
-                    if track_contact:
+                    # An authenticated repeat POST is contact evidence. Direct
+                    # Store replays still leave the entire snapshot untouched.
+                    if track_contact and camera_revision is not None:
                         camera_health.received(db, camera, received_ms, new_passage=False)
                     return {"packet_id": found["id"], "passage_id": found["passage_id"], "duplicate": True}
                 passage, new_passage = self._passage(db, camera, event)
