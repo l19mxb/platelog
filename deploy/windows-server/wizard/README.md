@@ -1,13 +1,13 @@
 # PlateLog offline setup wizard
 
-[Download Windows Setup and view its SHA-256](https://github.com/l19mxb/platelog/releases/tag/wizard-v3-firewall-renewal)
+[Download Windows Setup and its SHA-256](https://github.com/l19mxb/platelog/releases/tag/wizard-v3-operations-rehearsal)
 
 1. Download the setup ZIP and keep the SHA-256 shown on the release page or supplied by IT. Verify the ZIP, transfer it to the Windows Server and extract the complete bundle beside the original ZIP.
 2. Double-click **Start-PlateLog-Setup.cmd**, approve the administrator prompt and select **Install PlateLog**. Enter the server address, a new data directory, the TLS certificate choice and the PlateLog Admin passphrase.
 3. In the firewall-enabled wizard, optionally select **Allow staff HTTPS (443)** or **Enable camera HTTPS (8766)**. For each rule, select **Any** to allow every reachable source, or enter approved IPv4 addresses or subnets separated by commas. Hover over a setting or press **F1** for help.
 4. Select **Install** and follow the progress bar and live PowerShell output. Choose **Open setup log** for the transcript.
 
-If Windows marks the extracted files as downloaded, use **View the published SHA-256** in **Verify PlateLog Setup**, then paste the approved value and choose **OK**. The launcher checks the ZIP and the extracted setup files before opening the wizard. If prompted for the original ZIP, select the file you downloaded. Sites that require signed PowerShell scripts need an IT-signed setup package.
+If Windows marks the extracted files as downloaded, **Verify PlateLog Setup** asks for the approved SHA-256. Paste the 64-character hash from the separate checksum file and choose **OK**. The launcher checks the ZIP and the extracted setup files before opening the wizard. If prompted for the original ZIP, select the file you downloaded. Sites that require signed PowerShell scripts need an IT-signed setup package.
 
 The wizard checks the installer media and Python runtime, prepares the installation directories, and registers the Windows startup task. It checks local HTTPS after startup. Use the guide for workstation certificate trust and the HTTPS check from a staff PC.
 
@@ -17,7 +17,7 @@ To use the Tester, enable camera HTTPS and allow TCP 8766 from the commissioning
 
 For an IT-managed certificate, use the protected certificate and key paths approved by IT. Windows Local Service needs read access to the files used at startup.
 
-The wizard pins the application ZIP and Python installer checksums. The current application package uses commit `4be60f52c689e4aa0014d3f487b195ee29796141`, which includes the Tester interval, camera port and audible alert defaults. The offline wheels are hash-locked.
+The wizard pins the application ZIP and Python installer checksums. The current rehearsal package uses commit `b47ec8c75aa7d390f246c048fed0f0af451504c0` and passed 41 isolated tests on Windows Server 2025. The offline wheels are hash-locked. A clean wizard install, setup recovery and reboot still need rehearsal for this build.
 
 [Manual deployment and maintenance commands](../../../IT-COMMANDS.md) · [Previous launcher tests](../../../docs/validation/windows-setup-single-download-2026-12-22.json) · [Windows Server install test](../../../docs/validation/windows-server-2026-12-22-tester-audio.json)
 

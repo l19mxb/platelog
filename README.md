@@ -1,16 +1,18 @@
 # <img src="platelog/assets/platelog-mark.png" alt="" width="40" height="40"> PlateLog
 
-**[Download Windows Setup](https://github.com/l19mxb/platelog/releases/download/wizard-v3-firewall-renewal/PlateLog-Setup-Wizard-v3.zip)**
+**[Download Windows Setup](https://github.com/l19mxb/platelog/releases/download/wizard-v3-operations-rehearsal/PlateLog-Setup-Wizard-v3.zip)** · [SHA-256 checksum](https://github.com/l19mxb/platelog/releases/download/wizard-v3-operations-rehearsal/PlateLog-Setup-Wizard-v3.zip.sha256)
 
-For an offline install, save the [published ZIP checksum (SHA-256)](https://github.com/l19mxb/platelog/releases/tag/wizard-v3-firewall-renewal) in a text file on the USB alongside the ZIP. Paste that checksum if **Verify PlateLog Setup** appears.
+For an offline install, save the ZIP and its published checksum file together before transferring them. If **Verify PlateLog Setup** appears, paste the 64-character hash from the checksum file.
 
-PlateLog records Axis licence-plate reads for live monitoring, historic search and reporting. The Windows Setup ZIP includes the wizard, application, Python installer, optional Windows Firewall rules and PDF install guide for Windows Server 2025 x64. Staff access uses HTTPS on TCP 443. The offline application passed a fresh install and reboot with Python 3.15.3 and SQLite 3.53.4. [Windows Server validation](docs/validation/windows-server-2026-12-22-tester-audio.json) · [Previous launcher validation](docs/validation/windows-setup-single-download-2026-12-22.json)
+PlateLog records Axis licence-plate reads for live monitoring, historic search and reporting. The Windows Setup ZIP includes the wizard, application, Python installer, optional Windows Firewall rules and PDF install guide for Windows Server 2025 x64. Staff access uses HTTPS on TCP 443.
+
+This rehearsal ZIP passed 41 isolated Windows Server 2025 tests with Python 3.15.3 and SQLite 3.53.4. A full fresh install, setup recovery and reboot still need rehearsal for this build. [Release notes](https://github.com/l19mxb/platelog/releases/tag/wizard-v3-operations-rehearsal) · [Previous full install and reboot validation](docs/validation/windows-server-2026-12-22-tester-audio.json)
 
 ## Windows Server deployment
 
-1. Verify the downloaded ZIP against the SHA-256 shown on the [Windows Setup release page](https://github.com/l19mxb/platelog/releases/tag/wizard-v3-firewall-renewal) or supplied by IT.
+1. Verify the downloaded ZIP against the published checksum or the value supplied by IT.
 2. Transfer the ZIP to the server and extract all files into a folder beside it.
-3. Double-click **Start-PlateLog-Setup.cmd**. If **Verify PlateLog Setup** appears, use **View the published SHA-256** to find the checksum, then paste it and choose **OK**. In the wizard, choose **Install PlateLog**.
+3. Double-click **Start-PlateLog-Setup.cmd**. If **Verify PlateLog Setup** appears, paste the hash from the downloaded checksum file and choose **OK**. In the wizard, choose **Install PlateLog**.
 
 [Windows Setup instructions](deploy/windows-server/wizard/README.md) · [Update an existing installation](docs/OFFLINE-UPDATES.md)
 
