@@ -150,15 +150,15 @@ header { margin-bottom: 28px; } header p, .muted, caption { color: #4b5d70; }
 .camera-heading h3, .camera-editor h4 { margin: 0; }
 .camera-add { padding: 5px 10px; border-radius: 5px; background: #194b79; color: white; text-decoration: none; }
 .camera-table { border: 1px solid #d3dce5; border-radius: 6px; }
+.camera-table > table { min-width: 59rem; }
 .camera-table th, .camera-table td { padding: 8px 10px; font-size: .875rem; }
 .camera-table tbody th { font-weight: 650; }
 .camera-table tbody tr:last-child > * { border-bottom: 0; }
-.camera-table :is(th, td):last-child { position: sticky; inset-inline-end: 0; }
-.camera-table td:last-child { background: white; }
-.camera-table thead th:last-child { background: #e3ebf4; }
+.camera-table .camera-post-path { min-width: 12ch; }
+.camera-table .camera-regstat { white-space: nowrap; }
 .camera-table tr[data-selected] > * { background: #edf4fa; }
 .camera-scroll-hint { display: none; }
-@media (max-width: 44rem) { .camera-scroll-hint { display: block; font-size: .875rem; } }
+@media (max-width: 74rem) { .camera-scroll-hint { display: block; font-size: .875rem; } }
 .camera-editor { padding: 12px 14px; margin-top: 12px; background: #fff; border: 1px solid #d3dce5; border-radius: 6px; }
 .camera-editor code { overflow-wrap: anywhere; }
 .admin .camera-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
@@ -1305,7 +1305,7 @@ def camera_table(rows: list[Row], selected: str | None, csrf: str = "", *, teste
         kiosk_setup = '/admin?' + urlencode({'section': 'axis-cameras', 'camera': row['id']}) + '#regstat-settings'
         kiosk_link = (f'<a href="{regstat.screen_url(row["id"])}" target="_blank" rel="noopener">Open screen</a>'
                       if kiosk.get("enabled") and row["mode"] != "disabled" else '<span class="muted">Off</span>')
-        kiosk_cell = f'<td>{kiosk_link} · <a href="{escape(kiosk_setup)}" aria-label="REGSTAT settings for {camera_id}">Set up</a></td>'
+        kiosk_cell = f'<td class="camera-regstat">{kiosk_link} · <a href="{escape(kiosk_setup)}" aria-label="REGSTAT settings for {camera_id}">Set up</a></td>'
         if row["id"] == TESTER_CAMERA:
             enabled = row["mode"] != "disabled"
             action = (f'<form method="post" action="/admin/tester/download"><input type="hidden" name="csrf" value="{escape(csrf)}">'
@@ -1318,7 +1318,7 @@ def camera_table(rows: list[Row], selected: str | None, csrf: str = "", *, teste
             control = (f'<form method="post" action="/admin/tester-settings"><input type="hidden" name="csrf" value="{escape(csrf)}">'
                        f'<label><input type="checkbox" name="enabled" value="yes" {"checked" if enabled else ""}>Enable commissioning Tester</label> {tip}'
                        '<button class="secondary" type="submit">Save Tester setting</button></form>')
-            entries.append(f'''<tr><th scope="row">{TESTER_NAME}</th><td><code>/api/axis/{TESTER_CAMERA}/events</code></td>
+            entries.append(f'''<tr><th scope="row">{TESTER_NAME}</th><td class="camera-post-path"><code>/api/axis/{TESTER_CAMERA}/events</code></td>
                 <td>{'Enabled' if enabled else 'Disabled'} · commissioning only</td><td>Paired automatically</td>
                 <td class="muted">Commissioning only</td>{kiosk_cell}<td>{control}{action}</td></tr>''')
             continue
@@ -1332,7 +1332,7 @@ def camera_table(rows: list[Row], selected: str | None, csrf: str = "", *, teste
         passage = format_timestamp(camera_state.get("passage_ms"), zone, fallback="None recorded")
         health_class = "camera-health-warning" if camera_state.get("overdue") else "muted"
         entries.append(f'''<tr{active}><th scope="row">{camera_id}</th>
-            <td><code>/api/axis/{camera_id}/events</code></td><td>{authentication}</td>
+            <td class="camera-post-path"><code>/api/axis/{camera_id}/events</code></td><td>{authentication}</td>
             <td>{username}</td><td><div class="camera-health-date">Last contact: {escape(contact)}</div>
             <div class="camera-health-date">Last passage: {escape(passage)}</div>
             <small class="{health_class}">{escape(camera_state.get("status", ""))}</small></td>
