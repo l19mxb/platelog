@@ -43,7 +43,7 @@ For a gatehouse kiosk, opt the camera into [REGSTAT](REGSTAT.md). Its separate s
 
 ## Storage defaults
 
-**90 days live**, a **daily 02:00** archive job, quarter-grouped files and **90 days of photos** independently. Archives remain searchable and have no automatic expiry. Full backups default to **03:00 / 7 successful copies / disabled until configured**. Agree disposal and storage capacity for archives, reports, backups and imported identity records.
+**90 days live**, a **daily 02:00** archive job, quarter-grouped files and **90 days of photos** independently. Archives remain searchable and have no automatic expiry. New full-backup schedules default to **every 30 days at 03:00**, **7 successful copies**, and **disabled until configured**. Agree disposal and storage capacity for archives, reports, backups and imported identity records.
 
 For the proposed five-year profile, keep the 90-day live window and set **Keep photos (days)** to **1,827** only after its [backup and workload acceptance requirements](SERVER-SIZING.md#acceptance-before-five-year-retention) are resolved. This does not recover previously expired photos or introduce automatic five-year archive deletion.
 

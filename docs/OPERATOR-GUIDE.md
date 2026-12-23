@@ -14,6 +14,10 @@ Use **Columns** to hide or show Name, PSF, History, Camera, Direction, View, Mak
 
 Manage sources in **Admin → Axis cameras**. **Remove** asks for confirmation, removes the source's intake credentials and holds pending actions. The source's camera-specific rule goes to **Off**, and its historical passes and photos remain searchable. The built-in Tester remains available for commissioning.
 
+Camera activity shows the last event PlateLog accepted and the last new passage for each configured source. Set **Warn after no events** to a threshold longer than a normal traffic gap, or leave it at **0** to turn off that camera's silence warning. Event-only cameras can be quiet without a fault. The Tester never clears a warning for another source.
+
+The **!** beside the Live clock opens current warnings, including stale cameras, stale Live data, overdue reports and interrupted backups. Signed-in staff see the issue. Administrators can open the relevant settings from the panel.
+
 ![PlateLog Live vehicle log and activity chart](images/register.png)
 
 ## Sign-in and REGSTAT kiosks
@@ -71,7 +75,7 @@ Archives are retained indefinitely. Search, history and exports include matching
 
 Admin shows **Photo storage** in decimal GB. Archive status shows progress for the current phase and an **Archived files** count. A percentage appears when the phase has a reliable total.
 
-Use **Admin → Backups** to schedule full recovery sets to a protected destination. The default time is **03:00**, with retention set to **7 successful copies**. The schedule starts disabled. Register the exact deployment ZIP and approved Python installer before enabling it. Full backups include data, photos, archives, configuration, credentials and private keys. Protect them with site-approved encryption and permissions. Use the full recovery set to restore PlateLog. [Backup and restore](BACKUP-RESTORE.md)
+Use **Admin → Backups** to schedule full recovery sets to a protected destination. New schedules default to **every 30 days at 03:00** with **7 successful copies** retained. Adjust the interval and retention count independently. The schedule starts disabled. Register the exact deployment ZIP and approved Python installer before enabling it. Full backups include data, photos, archives, configuration, credentials and private keys. Protect them with site-approved encryption and permissions. Use the full recovery set to restore PlateLog. [Backup and restore](BACKUP-RESTORE.md)
 
 ## Alert rules and commissioning
 

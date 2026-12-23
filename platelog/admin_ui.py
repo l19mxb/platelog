@@ -24,7 +24,7 @@ SECTIONS = {
 # Only public setting names belong here. Never index rendered forms or stored
 # values: searching must not expose a configured username, path or credential.
 SEARCH_TERMS = {
-    "axis-cameras": "camera event receiver http https push authentication credentials username password address enabled tester commissioning disable download sender regstat kiosk registration status green red endpoint name psf",
+    "axis-cameras": "camera event receiver http https push authentication credentials username password address enabled tester commissioning disable download sender regstat kiosk registration status green red endpoint name psf silence freshness last contact last passage offline",
     "registered-vehicles": "csv xlsx excel import replace paste text manual add vehicle current list search directory registration authorised authorized offboarded name psf scheduled refresh duplicate skipped",
     "team-vehicles": "team shared fleet pool vehicle registration owner name override manual independent csv imports",
     "blacklisted-vehicles": "blacklist blocked vehicle registration reason instructions alert",
@@ -33,7 +33,7 @@ SEARCH_TERMS = {
     "audible-alerts": "audio sound chime ding tone siren volume registered unregistered offboarded blacklist mute",
     "csv-reports": "csv export report reports schedule scheduled daily nightly destination folder path read write permissions test previous day",
     "archives": "archive archiving ninety 90 days live window nightly quarterly quarter history storage folder search older preserve restore",
-    "backups": "backup recovery restore rebuild full zip schedule nightly destination folder path read write permissions test keep copies",
+    "backups": "backup recovery restore rebuild full zip schedule interval frequency nightly destination folder path read write permissions test keep copies",
     "retention": "retention photo image cleanup purge delete expiry expiration days age storage",
     "access": "login sign in security authentication administrator admin password change required",
     "post-accounts": "user users account accounts post operator team username password reset enable disable active sessions revoke audit activity login sign in main gate reception",
@@ -520,20 +520,29 @@ JS = r"""
         const backupPath = panel.querySelector('[data-restore-path]');
         const backupHash = panel.querySelector('[data-restore-hash]');
         const remove = panel.querySelector('[data-restore-discard]');
+        const interruptedPanel = document.querySelector('[data-restore-interrupted]');
+        const interruptedMessage = interruptedPanel.querySelector('[data-restore-interrupted-message]');
+        const clearInterrupted = interruptedPanel.querySelector('[data-restore-clear-interrupted]');
         const send = restore.querySelector('[data-restore-upload-button]');
         const cancel = restore.querySelector('[data-restore-cancel]');
         const progress = restore.querySelector('[data-restore-progress]');
         const meter = progress.querySelector('progress');
         const fileInput = restore.elements.backup;
         const checksum = restore.elements.sha256;
-        let staged = null, xhr = null;
+        let staged = null, interrupted = null, xhr = null;
 
         function showStaged(result) {
             staged = result.staged;
+            interrupted = result.interrupted || null;
             panel.hidden = !staged;
+            interruptedPanel.hidden = !interrupted;
+            clearInterrupted.hidden = interrupted?.state !== 'interrupted';
+            interruptedMessage.textContent = interrupted?.state === 'interrupted'
+                ? 'The previous upload was interrupted. Clear it before uploading another ZIP.'
+                : 'Restore storage needs review. Use a local backup ZIP in Windows Setup or ask IT to check the restore inbox.';
             backupPath.textContent = staged ? staged.path : '';
             backupHash.textContent = staged ? staged.sha256 : '';
-            send.disabled = Boolean(xhr || staged);
+            send.disabled = Boolean(xhr || staged || interrupted);
         }
 
         async function loadInbox() {
@@ -548,7 +557,7 @@ JS = r"""
         restore.addEventListener('submit', (event) => {
             event.preventDefault();
             const file = fileInput.files[0];
-            if (!file || xhr || staged) return;
+            if (!file || xhr || staged || interrupted) return;
             xhr = new XMLHttpRequest();
             send.disabled = true;
             cancel.hidden = false;
@@ -583,7 +592,8 @@ JS = r"""
                 xhr = null;
                 cancel.hidden = true;
                 progress.hidden = true;
-                send.disabled = Boolean(staged);
+                send.disabled = Boolean(staged || interrupted);
+                void loadInbox();
             });
             xhr.send(file);
         });
@@ -601,6 +611,19 @@ JS = r"""
                 message.textContent = 'Staged upload removed.';
             } catch (error) { message.textContent = error.message; }
             finally { remove.disabled = false; }
+        });
+        clearInterrupted.addEventListener('click', async () => {
+            if (!interrupted?.id || clearInterrupted.disabled || !confirm('Clear the incomplete restore upload?')) return;
+            clearInterrupted.disabled = true;
+            try {
+                const body = new URLSearchParams({csrf:restore.elements.csrf.value, upload_id:interrupted.id});
+                const response = await fetch(inbox + '/clear-interrupted', {method:'POST', credentials:'same-origin', body});
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.detail || 'Could not clear the interrupted upload.');
+                message.textContent = 'Interrupted upload cleared. You can upload the ZIP again.';
+                await loadInbox();
+            } catch (error) { message.textContent = error.message; }
+            finally { clearInterrupted.disabled = false; }
         });
         loadInbox();
     }

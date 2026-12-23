@@ -19,7 +19,7 @@ rem Keep this preflight in the launcher so it can verify marked setup files befo
     "try {" ^
     "    $root = $env:PLATELOG_SETUP_ROOT;" ^
     "    $wizard = Join-Path $root 'Setup-PlateLog-Wizard.ps1';" ^
-    "    $names = @('Setup-PlateLog-Wizard.ps1', 'Install-PlateLogOffline.ps1', 'PlateLogFirewall.ps1', 'Repair-PlateLogOffline.ps1', 'Restore-PlateLog.ps1', 'Reset-PlateLogAdmin.ps1', 'Uninstall-PlateLog.ps1', 'Start-PlateLog-Setup.cmd', 'Uninstall PlateLog.cmd', 'PlateLog-Windows-Offline.zip');" ^
+    "    $names = @('Setup-PlateLog-Wizard.ps1', 'Install-PlateLogOffline.ps1', 'PlateLogFirewall.ps1', 'PlateLogSetupRecovery.ps1', 'Repair-PlateLogOffline.ps1', 'Restore-PlateLog.ps1', 'Reset-PlateLogAdmin.ps1', 'Uninstall-PlateLog.ps1', 'Start-PlateLog-Setup.cmd', 'Uninstall PlateLog.cmd', 'PlateLog-Windows-Offline.zip');" ^
     "    $files = foreach ($name in $names) {" ^
     "        $path = Join-Path $root $name;" ^
     "        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw 'Extract the whole PlateLog Setup ZIP into a local folder, then open Start-PlateLog-Setup.cmd again.'; }" ^

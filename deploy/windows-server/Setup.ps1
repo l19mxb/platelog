@@ -21,6 +21,7 @@ param(
     [string]$OfflinePackagePath,
     [string]$PythonInstallerPath,
     [SecureString]$AdminPassword,
+    [ValidatePattern('^[0-9a-f]{32}$')][string]$SetupAttemptId,
     [switch]$NonInteractive,
     [switch]$VerifyOnly
 )
@@ -83,6 +84,7 @@ if ($AdminPassword) {
 $certArguments = @{ConfigurationDirectory=$configuration;PythonPath=$python;Validator=(Join-Path $package 'setup\check_certificate.py');
     ServerName=$SiteName;RuntimeSid=$runtimeSid;Mode=$CertificateMode;AdditionalName=$AdditionalCertificateName;
     CertificatePath=$CertificatePath;PrivateKeyPath=$PrivateKeyPath;TrustBundlePath=$TrustBundlePath;DisallowedDirectory=@($package,$data);NonInteractive=$NonInteractive}
+if ($SetupAttemptId) { $certArguments.SetupAttemptId = $SetupAttemptId }
 if ($PSBoundParameters.ContainsKey('CertificateDays')) { $certArguments.Days = $CertificateDays }
 # A completed installation is rejected above. An interrupted fresh setup may
 # replace its own pending certificate configuration without resetting any data.
@@ -122,6 +124,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Dependency check failed.' }
 if ($LASTEXITCODE -ne 0) { throw 'The configured timezone or production runtime is invalid.' }
 
 $null = New-PlateLogOwnedDirectory $data $runtimeSid -Modify
+if ($SetupAttemptId) { Write-PlateLogJson (Join-Path $data 'setup-attempt.json') @{Id=$SetupAttemptId} }
 $bootstrap = Join-Path $package 'setup\bootstrap_admin.py'
 $app = Join-Path $package 'app'
 # ProcessStartInfo has no ArgumentList in Windows PowerShell 5.1. Paths cannot

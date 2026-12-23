@@ -27,6 +27,15 @@ def refresh_status(store: Store) -> dict:
     return json.loads(saved) if saved else {}
 
 
+def refresh_warning(schedule: dict, status: dict) -> str | None:
+    attempt = status.get("last_attempt", {})
+    if not schedule.get("enabled") or attempt.get("revision") != schedule.get("revision") or not attempt.get("error"):
+        return None
+    if attempt.get("review_required"):
+        return "Scheduled vehicle list needs review. The current list is still in use."
+    return "Scheduled vehicle list refresh failed. The current list is still in use."
+
+
 def csv_source(value: str) -> Path:
     path = Path(value)
     if (len(value) > 1024 or any(ord(char) < 32 for char in value)
@@ -100,10 +109,13 @@ def refresh_due_registrations(store: Store, display_zone: timezone | ZoneInfo, n
             record_event(store.database.parent, "registration.refresh_failed", "registered_list", level="warning", error=exc)
             error = str(exc)
             imported = getattr(exc, "imported", None)
-        store.finish_registered_refresh(revision, day, current.isoformat(timespec="seconds"), plates, error,
-                                        import_report=report, imported=imported)
-        if plates:
+        result = store.finish_registered_refresh(revision, day, current.isoformat(timespec="seconds"), plates, error,
+                                                 import_report=report, imported=imported)
+        if result and not result["error"]:
             record_event(store.database.parent, "registration.refresh_completed", "registered_list", total=len(plates),
+                         skipped=imported.skipped_entries if imported else 0)
+        elif result and result.get("review_required"):
+            record_event(store.database.parent, "registration.refresh_failed", "registered_list", level="warning",
                          skipped=imported.skipped_entries if imported else 0)
     finally:
         _refresh_lock.release()

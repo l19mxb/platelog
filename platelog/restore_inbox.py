@@ -8,10 +8,11 @@ import os
 from pathlib import Path
 import re
 import shutil
+from uuid import uuid4
 from zipfile import BadZipFile, ZipFile
 from zlib import error as ZlibError
 
-from .backups import BackupUnavailable, _file_lock, _manifest, _path, _plain, _private_directory
+from .backups import BackupUnavailable, _file_lock, _manifest, _path, _plain, _private_directory, _scratch_identity
 
 
 MAX_UPLOAD_BYTES = 16 * 1024**4
@@ -20,6 +21,7 @@ MAX_METADATA_BYTES = 64 * 1024**2
 _ZIP_NAME = re.compile(r"platelog-full-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{32}\.zip")
 _SHA256 = re.compile(r"[a-fA-F0-9]{64}")
 _COMMIT = re.compile(r"[a-f0-9]{40}")
+_UPLOAD_ID = re.compile(r"[a-f0-9]{32}")
 
 
 class RestoreUploadError(ValueError):
@@ -118,6 +120,14 @@ class _Upload:
         self.path = self.pending / ".partial.zip"
         self.output = self.path.open("xb")
         self.files.append(self.path)
+        self.marker = self.pending / ".upload.json"
+        record = {"id": uuid4().hex, "directory": _scratch_identity(self.pending, directory=True),
+                  "partial": _scratch_identity(self.path)}
+        with self.marker.open("x", encoding="utf-8") as marker:
+            self.files.append(self.marker)
+            json.dump(record, marker, separators=(",", ":"))
+            marker.flush()
+            os.fsync(marker.fileno())
 
     def write(self, block):
         if self.received + len(block) > self.size:
@@ -159,6 +169,7 @@ class _Upload:
             os.fsync(output.fileno())
         if ready.exists() or ready.is_symlink():
             raise RestoreInboxBusy("Discard the staged backup before uploading another one.")
+        self.marker.unlink()
         self.pending.rename(ready)
         self.created = False
         return {**metadata, 'path': str(ready / name)}
@@ -192,7 +203,7 @@ def open_upload(data_dir, expected_size, expected_sha256):
                 raise RestoreInboxBusy("Discard the staged backup before uploading another one.")
             upload = _Upload(folder, expected_size, digest)
             if upload.pending.exists() or upload.pending.is_symlink():
-                raise RestoreInboxBusy("An interrupted upload remains in the restore inbox. Ask IT to inspect it.")
+                raise RestoreInboxBusy("An interrupted upload remains in the restore inbox. Check Backups to discard it or ask IT to inspect it.")
             if shutil.disk_usage(folder).free < expected_size + MIN_FREE_AFTER_UPLOAD:
                 raise RestoreInboxBusy("This drive cannot hold the backup ZIP and leave 2 GB free. Free space or use Windows Setup with a local backup file.")
             try:
@@ -202,6 +213,71 @@ def open_upload(data_dir, expected_size, expected_sha256):
                 upload.close()
     except (OSError, BackupUnavailable) as error:
         raise RestoreInboxBusy("PlateLog could not read or write the private restore inbox. Check available space and access.") from error
+
+
+def _interrupted_upload(folder):
+    pending = folder / ".incoming"
+    if not pending.exists() and not pending.is_symlink():
+        return None
+    try:
+        _path(pending, directory=True)
+        if {item.name for item in pending.iterdir()} != {".upload.json", ".partial.zip"}:
+            return {"state": "review"}
+        marker = pending / ".upload.json"
+        marker_identity = _file_info(marker)
+        with marker.open("rb") as incoming:
+            raw = incoming.read(257)
+        if len(raw) > 256 or _file_info(marker) != marker_identity:
+            return {"state": "review"}
+        metadata = json.loads(raw)
+        if (not isinstance(metadata, dict) or set(metadata) != {"id", "directory", "partial"}
+                or not isinstance(metadata["id"], str) or not _UPLOAD_ID.fullmatch(metadata["id"])
+                or metadata["directory"] != _scratch_identity(pending, directory=True)
+                or metadata["partial"] != _scratch_identity(pending / ".partial.zip")):
+            return {"state": "review"}
+        return {"state": "interrupted", "id": metadata["id"]}
+    except (OSError, ValueError):
+        return {"state": "review"}
+
+
+def interrupted_upload(data_dir):
+    """Identify a stopped partial upload, with no paths in the returned status."""
+    try:
+        folder = _folder(data_dir)
+        pending = folder / ".incoming"
+        if not (pending.exists() or pending.is_symlink()):
+            return None
+        _private_directory(folder)
+        with _file_lock(folder, job=True) as acquired:
+            return _interrupted_upload(folder) if acquired else None
+    except (OSError, BackupUnavailable):
+        return {"state": "review"}
+
+
+def discard_interrupted(data_dir, upload_id):
+    """Discard only the interrupted partial identified by the confirmed token."""
+    if not isinstance(upload_id, str) or not _UPLOAD_ID.fullmatch(upload_id):
+        raise RestoreUploadError("Reload Backups before discarding the interrupted upload.")
+    try:
+        folder = _folder(data_dir)
+        if not folder.exists():
+            return False
+        _private_directory(folder)
+        with _file_lock(folder, job=True) as acquired:
+            if not acquired:
+                raise RestoreInboxBusy("Another restore inbox operation is in progress.")
+            interrupted = _interrupted_upload(folder)
+            if interrupted is None:
+                return False
+            if interrupted.get("id") != upload_id:
+                raise RestoreInboxBusy("The interrupted upload has changed or needs IT review.")
+            pending = folder / ".incoming"
+            (pending / ".partial.zip").unlink()
+            (pending / ".upload.json").unlink()
+            pending.rmdir()
+            return True
+    except (OSError, BackupUnavailable) as error:
+        raise RestoreInboxBusy("PlateLog could not discard the interrupted upload. Ask IT to inspect the inbox.") from error
 
 
 def _staged_receipt(folder):

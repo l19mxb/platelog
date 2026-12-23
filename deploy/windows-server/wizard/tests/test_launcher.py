@@ -122,6 +122,18 @@ class SetupLauncherTests(unittest.TestCase):
         self.assertFalse(self.receipt.exists())
         self.assertTrue(self.has_mark(WIZARD))
 
+    def test_tampered_recovery_helper_blocks_setup(self):
+        self.prepare_media(mock_prompt=True)
+        helper = "PlateLogSetupRecovery.ps1"
+        self.mark(helper)
+        with (self.extracted / helper).open("ab") as stream:
+            stream.write(b"# edited recovery helper\r\n")
+        result = self.launch()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"{helper} differs from the approved ZIP", result.stderr)
+        self.assertFalse(self.receipt.exists())
+        self.assertTrue(self.has_mark(helper))
+
     def test_declining_verification_keeps_the_marker(self):
         self.prepare_media(mock_prompt=True)
         self.mark(WIZARD)

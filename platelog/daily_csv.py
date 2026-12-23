@@ -6,9 +6,10 @@ import os
 import stat
 import tempfile
 from contextlib import closing
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from threading import Lock
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from .store import Store
@@ -19,16 +20,72 @@ from .report_identity import team_report_identity
 
 
 DEFAULT_SCHEDULE = {"enabled": False, "run_time": "00:05", "folder": "", "include_ignored": False}
+REPORT_CATCHUP_DAYS = 7
+REPORT_WARNING_GRACE = timedelta(minutes=10)
 HEADERS = ("Plate", "Device capture time", "Server received time", "Camera", "Direction", "Make", "Model", "Colour",
            "Event count", "Photo count", "Passage ID", "Site status", "Status at read", "Name", "PSF #",
            "Ignored", "Ignore reason", "View")
 _export_lock = Lock()
+_schedule_lock = Lock()
 _folder_check_lock = Lock()
 
 
 def report_schedule(store: Store) -> dict:
     saved = store.setting("daily_csv_schedule")
     return {**DEFAULT_SCHEDULE, **json.loads(saved)} if saved else DEFAULT_SCHEDULE.copy()
+
+
+def save_report_schedule(store: Store, *, enabled: bool, run_time: str, folder: str,
+                         include_ignored: bool, now: datetime | None = None) -> None:
+    config = {"enabled": enabled, "run_time": run_time, "folder": folder, "include_ignored": include_ignored}
+    with _schedule_lock:
+        current = report_schedule(store)
+        if all(current[key] == value for key, value in config.items()):
+            return
+        # Editing time or ignored-read filtering at the same active destination
+        # keeps its report calendar. Enabling a new destination starts a new one.
+        if enabled and current["enabled"] and folder == current["folder"] and current.get("revision"):
+            config.update(revision=current["revision"], configured_at=current["configured_at"])
+        else:
+            config.update(revision=uuid4().hex, configured_at=(now or datetime.now(timezone.utc)).isoformat())
+        activity = "Daily CSV schedule enabled" if enabled else "Daily CSV schedule disabled"
+        store.set_setting("daily_csv_schedule", json.dumps(config), activity)
+
+
+def _report_target(schedule: dict, day: date) -> Path:
+    return report_folder(schedule["folder"]) / f"platelog-{day.isoformat()}.csv"
+
+
+def _report_progress(schedule: dict, status: dict, current: datetime) -> tuple[dict, date, date]:
+    cutoff = time.fromisoformat(schedule["run_time"])
+    due = datetime.combine(current.date(), cutoff, current.tzinfo)
+    latest = current.date() - timedelta(days=1 if current >= due else 2)
+    if status.get("date") and status.get("file") and schedule.get("revision", "") == status.get("revision", ""):
+        last_day = date.fromisoformat(status["date"])
+        if Path(status["file"]) == _report_target(schedule, last_day):
+            next_day = last_day + timedelta(days=1) if status.get("result") in {"written", "exists"} else last_day
+            return status, next_day, latest
+
+    configured = schedule.get("configured_at")
+    first = (datetime.fromisoformat(configured).astimezone(current.tzinfo).date() - timedelta(days=1)
+             if configured else current.date() - timedelta(days=1))
+    return {}, first, latest
+
+
+def report_warning(schedule: dict, status: dict, zone: timezone | ZoneInfo, now: datetime) -> str | None:
+    if not schedule.get("enabled"):
+        return None
+    current = now.astimezone(zone)
+    last, pending, latest = _report_progress(schedule, status, current)
+    if last.get("result") == "error":
+        return f"Scheduled day report for {pending.isoformat()} failed."
+    if pending <= latest:
+        due = datetime.combine(pending + timedelta(days=1), time.fromisoformat(schedule["run_time"]), zone)
+        if current >= due + REPORT_WARNING_GRACE:
+            return f"Scheduled day reports are overdue from {pending.isoformat()}."
+    if last.get("missed_from"):
+        return f"Older scheduled day reports may be missing from {last['missed_from']}. Check Reports."
+    return None
 
 
 def report_folder(value: str) -> Path:
@@ -123,9 +180,7 @@ def write_report(store: Store, target: Path, start: datetime, end: datetime, *, 
         if os.name == "nt":
             temporary.rename(target)  # Windows rename fails if the report exists.
         else:
-            if target.exists():
-                raise FileExistsError(str(target))
-            os.replace(temporary, target)
+            os.link(temporary, target)  # Atomically publish without replacing an existing report.
         return count
     finally:
         if temporary is not None:
@@ -149,31 +204,54 @@ def _export_due_report(store: Store, display_zone: timezone | ZoneInfo, now: dat
     saved_zone = store.setting("display_timezone")
     zone = ZoneInfo(saved_zone) if saved_zone else display_zone
     current = (now or datetime.now(timezone.utc)).astimezone(zone)
-    if current.time() < time.fromisoformat(schedule["run_time"]):
-        return
-    day = current.date() - timedelta(days=1)
-    target = report_folder(schedule["folder"]) / f"platelog-{day.isoformat()}.csv"
     saved = store.setting("daily_csv_status")
-    last = json.loads(saved) if saved else {}
-    if last.get("file") == str(target) and last.get("result") in {"written", "exists"}:
+    previous = json.loads(saved) if saved else {}
+    last, pending, latest = _report_progress(schedule, previous, current)
+    if pending > latest:
         return
-    status = {"file": str(target), "date": day.isoformat(), "attempted_at": current.isoformat(timespec="seconds")}
-    try:
-        if target.is_file():
-            status.update(result="exists", message="A report file already exists for this date.")
+    day = max(pending, latest - timedelta(days=REPORT_CATCHUP_DAYS - 1))
+    target = _report_target(schedule, day)
+    status = {"file": str(target), "date": day.isoformat(), "attempted_at": current.isoformat(timespec="seconds"),
+              "revision": schedule.get("revision", "")}
+    if last.get("missed_from") or day > pending:
+        status["missed_from"] = last.get("missed_from") or pending.isoformat()
+
+    def record_existing_report():
+        # Validate the expected headers without reading an existing report's
+        # data or claiming it was created by the current run.
+        info = target.stat(follow_symlinks=False)
+        if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            status.update(result="error", message="An existing report path is not a regular file. It was kept.")
+            return
+        with target.open("rb") as existing:
+            first_line = existing.readline(1024).rstrip(b"\r\n")
+        headers = b",".join(header.encode("utf-8") for header in HEADERS)
+        if first_line.removeprefix(b"\xef\xbb\xbf") == headers:
+            status.update(result="exists", message="A report file with the expected headers already exists for this date.")
         else:
+            status.update(result="error", message="An existing file has unexpected headers. It was kept. Check the report folder.")
+
+    try:
+        try:
+            record_existing_report()
+        except FileNotFoundError:
             start = datetime.combine(day, time.min, zone)
-            end = datetime.combine(current.date(), time.min, zone)
-            count = write_report(store, target, start, end, include_ignored=schedule["include_ignored"] is True)
-            unit = "passage" if count == 1 else "passages"
-            status.update(result="written", message=f"Wrote {count:,} {unit}.")
-    except FileExistsError:
-        status.update(result="exists", message="A report file already exists for this date.")
+            end = datetime.combine(day + timedelta(days=1), time.min, zone)
+            try:
+                count = write_report(store, target, start, end, include_ignored=schedule["include_ignored"] is True)
+            except FileExistsError:
+                record_existing_report()
+                count = None
+            if count is not None:
+                unit = "passage" if count == 1 else "passages"
+                status.update(result="written", message=f"Wrote {count:,} {unit}.")
     except (OSError, ArchiveUnavailable) as exc:
         record_event(store.database.parent, "csv.failed", "csv", level="error", error=exc)
         status.update(result="error", message=(exc.strerror or str(exc)) if isinstance(exc, OSError) else str(exc))
     activity = f"Daily CSV for {day} · {status['message']}"
     if status["result"] == "error" and all(last.get(key) == status[key] for key in ("file", "result", "message")):
         return
-    store.set_setting("daily_csv_status", json.dumps(status), activity)
-    record_event(store.database.parent, "csv.completed", "csv", outcome=status["result"])
+    with _schedule_lock:
+        if report_schedule(store) == schedule:
+            store.set_setting("daily_csv_status", json.dumps(status), activity)
+            record_event(store.database.parent, "csv.completed", "csv", outcome=status["result"])

@@ -21,7 +21,7 @@ import subprocess
 import tempfile
 import time
 from contextlib import closing, contextmanager
-from datetime import datetime, time as clock_time, timezone
+from datetime import date, datetime, time as clock_time, timezone
 from pathlib import Path, PurePosixPath
 from threading import Lock
 from uuid import uuid4
@@ -32,7 +32,7 @@ from . import archives, backup_photos, backup_receipts
 from .diagnostics import record_event
 
 
-DEFAULT_SCHEDULE = {"enabled": False, "run_time": "03:00", "folder": "", "keep_count": 7}
+DEFAULT_SCHEDULE = {"enabled": False, "run_time": "03:00", "folder": "", "keep_count": 7, "interval_days": 30}
 KIND = "platelog-full-recovery"
 FORMAT = 2
 MAX_MANIFEST_BYTES = 256 * 1024 * 1024
@@ -297,7 +297,8 @@ def _record_completed_backup(store, status, scheduled_attempt):
 
 def backup_schedule(store):
     saved = store.setting('backup_schedule')
-    return {**DEFAULT_SCHEDULE, **json.loads(saved)} if saved else DEFAULT_SCHEDULE.copy()
+    # Schedules saved before intervals were added ran daily.
+    return {**DEFAULT_SCHEDULE, 'interval_days': 1, **json.loads(saved)} if saved else DEFAULT_SCHEDULE.copy()
 
 
 def backup_status(store):
@@ -356,16 +357,21 @@ def check_backup_folder(store, value, recovery_config=None):
     record_event(store.database.parent, 'backup.folder_test', 'backup', outcome='passed')
 
 
-def save_backup_schedule(store, *, enabled, run_time, folder, keep_count, recovery_config=None):
+def save_backup_schedule(store, *, enabled, run_time, folder, keep_count, interval_days=None, recovery_config=None):
     if type(enabled) is not bool or type(keep_count) is not int or not 1 <= keep_count <= 365:
         raise BackupUnavailable("Keep between 1 and 365 completed backups.")
+    if interval_days is None:
+        interval_days = backup_schedule(store)['interval_days']
+    if type(interval_days) is not int or not 1 <= interval_days <= 365:
+        raise BackupUnavailable("Run full backups every 1 to 365 days.")
     if not isinstance(run_time, str) or not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]', run_time):
         raise BackupUnavailable("Enter a full-backup time in HH:MM format.")
     if enabled or folder:
         destination = backup_folder(folder)
         _no_overlap(store, destination, recovery_config)
         _destination_storage(recovery_config, destination)
-    config = dict(enabled=enabled, run_time=run_time, folder=folder, keep_count=keep_count, revision=uuid4().hex)
+    config = dict(enabled=enabled, run_time=run_time, folder=folder, keep_count=keep_count,
+                  interval_days=interval_days, revision=uuid4().hex)
     store.set_setting('backup_schedule', json.dumps(config), 'Full recovery backup schedule saved.')
     return config
 
@@ -404,6 +410,7 @@ def request_backup(store, recovery_config):
     with _file_lock(store.database.parent, job=True) as available_job:
         if not available_job:
             raise BackupUnavailable('A full backup is already running.')
+        _reconcile_interrupted_backup(store)
         return _queue_request(store, config)
 
 
@@ -810,8 +817,8 @@ def extract_backup(path, destination):
         raise BackupUnavailable('Recovery extraction did not complete. The original backup was not modified.')
 
 
-def _write_zip(temporary, inventory, manifest, progress):
-    with ZipFile(temporary, 'x', compression=ZIP_STORED, allowZip64=True) as archive:
+def _write_zip(output_file, inventory, manifest, progress):
+    with ZipFile(output_file, 'w', compression=ZIP_STORED, allowZip64=True) as archive:
         for source, member, role, expected, expected_size in inventory:
             before = _plain(source)
             digest, count = hashlib.sha256(), 0
@@ -838,8 +845,8 @@ def _write_zip(temporary, inventory, manifest, progress):
                 (len(encoded) > MAX_FORMAT2_MANIFEST_BYTES or len(manifest['files']) + 1 > MAX_FORMAT2_MEMBERS)):
             raise BackupUnavailable('The complete recovery manifest exceeds the supported size.')
         archive.writestr('manifest.json', encoded, compress_type=ZIP_DEFLATED)
-    with temporary.open('r+b') as output:
-        os.fsync(output.fileno())
+    output_file.flush()
+    os.fsync(output_file.fileno())
 
 
 def _retention(folder, source_id, keep_count, *, receipt_root, completed_manifest, completed_sha256,
@@ -864,10 +871,93 @@ def _file_identity(info):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
+def _scratch_identity(path, *, directory=False):
+    info = _plain(path, directory=directory)
+    if not info.st_ino or not directory and info.st_nlink != 1:
+        raise BackupUnavailable('Temporary file ownership could not be confirmed.')
+    return [info.st_dev, info.st_ino]
+
+
+def _remove_backup_scratch(store, status):
+    """Remove only recorded files for the job while the caller holds its lock."""
+    scratch = status.get('scratch')
+    job = status.get('job_id')
+    if not isinstance(scratch, dict) or not isinstance(job, str) or not re.fullmatch(r'[a-f0-9]{32}', job):
+        return False
+    data_dir = store.database.parent
+    try:
+        if scratch.get('data_dir') != str(data_dir) or scratch.get('data_identity') != _scratch_identity(data_dir, directory=True):
+            return False
+    except BackupUnavailable:
+        return False
+    stage = data_dir / '.backup-staging' / job
+    review = False
+    try:
+        if stage.exists() or stage.is_symlink():
+            _path(stage, directory=True)
+            if _scratch_identity(stage, directory=True) != scratch.get('stage'):
+                raise BackupUnavailable('The temporary backup folder changed.')
+            files = {path: _scratch_identity(path) for path in stage.iterdir()}
+            allowed = {'secrets.json', 'profile.json', 'tester.json'}
+            allowed.update('asset-' + role for role in REQUIRED_ASSETS | OPTIONAL_ASSETS)
+            for path in files:
+                if path.name not in allowed and not re.fullmatch(
+                        r'(?:database|[0-9]{4}-Q[1-4])\.sqlite3(?:-journal|-wal|-shm)?', path.name):
+                    raise BackupUnavailable('The temporary backup folder has unexpected contents.')
+            for path, identity in files.items():
+                if _scratch_identity(path) != identity:
+                    raise BackupUnavailable('A temporary backup file changed.')
+                path.unlink()
+            stage.rmdir()
+    except (OSError, BackupUnavailable):
+        review = True
+    if 'partial' in scratch:
+        try:
+            destination = backup_folder(backup_schedule(store)['folder'])
+            source_id = store.setting('archive_source_id')
+            if str(destination) != scratch.get('destination') or not re.fullmatch(r'[a-f0-9]{32}', source_id or ''):
+                raise BackupUnavailable('The temporary backup destination changed.')
+            temp = destination / ('platelog-full-' + source_id) / ('.partial-' + job + '.zip')
+            if temp.exists() or temp.is_symlink():
+                _path(temp)
+                if _scratch_identity(temp) != scratch['partial']:
+                    raise BackupUnavailable('The temporary backup ZIP changed.')
+                temp.unlink()
+        except (OSError, BackupUnavailable):
+            review = True
+    return not review
+
+
+def _reconcile_interrupted_backup(store):
+    saved = store.setting('backup_request')
+    request = json.loads(saved) if saved else {}
+    previous = backup_status(store)
+    interrupted = previous.get('result') in {'running', 'verifying'} or (
+        request.get('state') == 'running' and previous.get('result') not in {'written', 'error'})
+    if interrupted:
+        cleaned = _remove_backup_scratch(store, previous)
+        message = 'The previous full backup was interrupted. Earlier verified backups were preserved.'
+        if not cleaned:
+            message += ' Temporary files may need IT review.'
+        _save(store, 'backup_status', {'result': 'error', 'phase': 'interrupted', 'message': message,
+                                      'started_at': previous.get('started_at'), 'completed_at': _utc(),
+                                      'last_success': previous.get('last_success')})
+        record_event(store.database.parent, 'backup.failed', 'backup', level='error', outcome='failed')
+    elif previous.get('scratch'):
+        if not _remove_backup_scratch(store, previous):
+            previous['message'] = str(previous.get('message') or '') + ' Private temporary-file cleanup needs review.'
+        previous.pop('scratch')
+        _save(store, 'backup_status', previous)
+    if request.get('state') == 'running':
+        _save(store, 'backup_request', {**request, 'state': 'finished'})
+    return interrupted
+
+
 def backup_now(store, recovery_config, *, now_ms=None):
     with _file_lock(store.database.parent, job=True) as acquired:
         if not acquired:
             raise BackupUnavailable('Another full backup is already running.')
+        _reconcile_interrupted_backup(store)
         return _perform_backup(store, recovery_config, now_ms=now_ms)
 
 
@@ -913,10 +1003,14 @@ def _perform_backup(store, recovery_config, *, now_ms=None, scheduled_attempt=No
     begin_phase('snapshot', 'Creating a complete recovery snapshot.')
     staging_parent = store.database.parent / '.backup-staging'
     stage = staging_parent / job
-    temporary = None
     try:
         _private_directory(staging_parent)
-        _private_directory(stage)
+        stage.mkdir(mode=0o700)
+        _private_directory(stage, fresh=True)
+        status['scratch'] = {'stage': _scratch_identity(stage, directory=True),
+                             'data_dir': str(store.database.parent),
+                             'data_identity': _scratch_identity(store.database.parent, directory=True)}
+        save_progress()
         with _file_lock(store.database.parent) as acquired:
             if not acquired:
                 raise BackupUnavailable('Another full backup is already running.')
@@ -953,7 +1047,10 @@ def _perform_backup(store, recovery_config, *, now_ms=None, scheduled_attempt=No
                 advance(size)
 
             temporary = folder / ('.partial-' + job + '.zip')
-            _write_zip(temporary, inventory, manifest, progress)
+            with temporary.open('xb') as output:
+                status['scratch'].update(partial=_scratch_identity(temporary), destination=str(destination))
+                save_progress()
+                _write_zip(output, inventory, manifest, progress)
         # Snapshot photos have been read; normal physical cleanup can now resume.
         status['result'] = 'verifying'
         begin_phase('validating', 'Verifying every recovery file before publishing the backup.',
@@ -963,7 +1060,6 @@ def _perform_backup(store, recovery_config, *, now_ms=None, scheduled_attempt=No
         if checked != manifest or target.exists() or _file_identity(_plain(temporary)) != written_identity:
             raise BackupUnavailable('The completed recovery verification or destination identity differs.')
         temporary.rename(target)
-        temporary = None
         hash_identity = _file_identity(_plain(target))
         if hash_identity[:4] != written_identity[:4]:
             raise BackupUnavailable('The completed recovery file changed before its checksum.')
@@ -1002,16 +1098,10 @@ def _perform_backup(store, recovery_config, *, now_ms=None, scheduled_attempt=No
         record_event(store.database.parent, 'backup.failed', 'backup', level='error', error=error)
         return status
     finally:
-        try:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
-            if stage.exists():
-                _path(stage, directory=True)
-                if stage.parent != staging_parent or stage.name != job:
-                    raise BackupUnavailable('A temporary backup path changed; cleanup needs review.')
-                shutil.rmtree(stage)
-        except (OSError, BackupUnavailable):
-            status['message'] += ' Private temporary-file cleanup needs review.'
+        if status.get('scratch'):
+            if not _remove_backup_scratch(store, status):
+                status['message'] += ' Private temporary-file cleanup needs review.'
+            status.pop('scratch')
             _save(store, 'backup_status', status)
 
 
@@ -1030,15 +1120,8 @@ def backup_due(store, display_zone, recovery_config, now=None):
 def _backup_due_locked(store, display_zone, recovery_config, now):
     # The OS job lock is the authority: a stale persisted running claim can be
     # recovered only after the old process has released that lock or died.
-    saved = store.setting('backup_request')
-    request = json.loads(saved) if saved else {}
-    if request.get('state') == 'running':
-        request['state'] = 'finished'
-        _save(store, 'backup_request', request)
-        previous = backup_status(store)
-        if previous.get('result') != 'written':
-            _save(store, 'backup_status', {'result': 'error', 'message': 'The previous full backup was interrupted. No new completed backup was confirmed.',
-                                          'last_success': previous.get('last_success')})
+    if _reconcile_interrupted_backup(store):
+        return None
     try:
         config = backup_schedule(store)
         current = (now or datetime.now(timezone.utc)).astimezone(
@@ -1054,20 +1137,21 @@ def _backup_due_locked(store, display_zone, recovery_config, now):
             day = current.date().isoformat()
             last = store.setting('backup_last_attempt')
             last = json.loads(last) if last else {}
-            if last.get('date', '') > day:
+            last_day = last.get('date', '')
+            if last_day > day:
                 return None
             previous = backup_status(store)
             revision = config.get('revision', '')
-            if last.get('date') == day and last.get('revision', '') == revision:
-                if last.get('completed') is True:
-                    return None
+            if last_day and last.get('revision', '') == revision:
                 last_ms = last.get('at_ms')
-                if type(last_ms) is int:
-                    if ('completed' not in last and previous.get('result') == 'written'
-                            and previous.get('started_at') == _utc(last_ms)):
+                completed = last.get('completed') is True or (
+                    'completed' not in last and type(last_ms) is int and previous.get('result') == 'written'
+                    and previous.get('started_at') == _utc(last_ms))
+                if completed:
+                    if (current.date() - date.fromisoformat(last_day)).days < config['interval_days']:
                         return None
-                    if now_ms - last_ms < RETRY_MS:
-                        return None
+                if last_day == day and type(last_ms) is int and now_ms - last_ms < RETRY_MS:
+                    return None
             if not archives.scheduled_archive_complete(store, current):
                 if previous.get('result') != 'waiting_for_archive':
                     _save(store, 'backup_status', {'result': 'waiting_for_archive',

@@ -24,7 +24,13 @@ The wizard pins the application ZIP and Python installer checksums. The current 
 
 ## Repair and configure
 
-Open **Start-PlateLog-Setup.cmd** and choose **Repair and configure**. Use the console to check or retry PlateLog startup, add scoped firewall rules, reset the PlateLog Admin passphrase, or renew a PlateLog-generated HTTPS certificate. Repair needs a complete installation configuration. If setup fails before writing it, keep the setup log and follow the IT recovery procedure.
+If an installation stops before completion, reopen **Start-PlateLog-Setup.cmd** from the original approved ZIP. Choose **Resume setup** when available. Setup rechecks the staged files. It asks for the setup details and Admin passphrase again if the app was staged before Python or configuration finished, or retries startup if configuration already completed.
+
+Choose **Clean up failed setup** when the failed step cannot resume. Review the folders and type `CLEAN FAILED SETUP` to move the verified folders aside and remove the failed startup task if it belongs to that attempt. Python, external IT-managed certificates and existing backup ZIPs stay in place. Run Setup again afterwards. Keep the setup log and ask IT to review any folder that Setup cannot identify safely, or a partial Python install that still needs repair.
+
+Setup recovery needs the journal written by this wizard. Keep the logs for failures from earlier installer versions and have IT review those files before reinstalling.
+
+For a completed installation, choose **Repair and configure**. Use the console to check or retry PlateLog startup, add scoped firewall rules, reset the PlateLog Admin passphrase, or renew a PlateLog-generated HTTPS certificate.
 
 Choose **5. Renew the PlateLog-generated HTTPS certificate**, confirm, and choose its lifetime. Distribute the replacement public certificate to staff workstations and cameras that trust the current certificate, then choose **2. Start or restart PlateLog**. If full backups are configured, re-register the recovery assets. For IT-managed certificates, ask IT to supply the renewal. [Certificate maintenance](../../../docs/CERTIFICATES.md).
 

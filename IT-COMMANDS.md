@@ -215,7 +215,7 @@ Open **Admin → Ignored registrations** to add an exact registration and reason
 ## Schedule full recovery backups
 
 1. Keep the approved installation ZIP and Python installer at their registered paths. Setup's `-OfflinePackagePath` and `-PythonInstallerPath` options register them for recovery; the application must match that ZIP.
-2. Open **Admin → Backups**. Enter an approved destination, select **Test folder**, choose the nightly time and retained-copy count, then enable and save. Defaults: **03:00**, **7 successful full copies**, **Off until configured**.
+2. Open **Admin → Backups**. Enter an approved destination, select **Test folder**, choose the interval, run time and retained-copy count, then enable and save. New schedules default to **every 30 days at 03:00**, **7 successful full copies**, and **Off until configured**.
 3. Confirm **verified and saved**. Enabling after today's run time starts one catch-up backup; otherwise select **Back up now** for a test. Wait for an active job to finish. Keep a trusted copy of its SHA-256 separately. Protect backups: they include personal data, notification credentials and TLS private keys; PlateLog does not encrypt them.
 
 Use a separate protected volume or backup server. For UNC shares the runtime identity needs share/NTFS access; Local Service normally cannot authenticate remotely. CSV reports and quarterly archives are not complete recovery backups.

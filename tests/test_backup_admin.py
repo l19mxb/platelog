@@ -88,6 +88,7 @@ class BackupAdminTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         self.assertIn(b'Full recovery backups', page)
         self.assertIn(b'value="03:00"', page)
+        self.assertIn(b'name="interval_days" min="1" max="365" value="30"', page)
         self.assertIn(b'name="keep_count" min="1" max="365" value="7"', page)
         self.assertIn(b'name="enabled" value="yes" >', page)
         for label in (b'Test folder', b'Back up now', b'TLS private keys', b'uses the saved settings',
@@ -114,13 +115,16 @@ class BackupAdminTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.store.setting('backup_schedule'))
 
     async def test_save_schedule_validates_and_preserves_user_drafts(self):
-        status, headers, _ = await self.post(fields={'enabled': 'yes', 'keep_count': '12', 'run_time': '03:15'})
+        status, headers, _ = await self.post(fields={'enabled': 'yes', 'interval_days': '14', 'keep_count': '12',
+                                                     'run_time': '03:15'})
         self.assertEqual(status, 303)
         self.assertIn(b'section=backups', headers[b'location'])
         saved = backup_schedule(self.store)
         self.assertTrue(saved['enabled'])
+        self.assertEqual(saved['interval_days'], 14)
         self.assertEqual((saved['keep_count'], saved['run_time'], saved['folder']), (12, '03:15', str(self.folder)))
         for invalid in ({'keep_count': '0'}, {'keep_count': '366'}, {'keep_count': 'bad'},
+                        {'interval_days': '0'}, {'interval_days': '366'}, {'interval_days': '1.5'},
                         {'run_time': '25:00'}, {'folder': 'relative-folder'}, {'enabled': 'maybe'},
                         {'enabled': 'yes', 'folder': ''}):
             with self.subTest(invalid=invalid):
@@ -128,6 +132,16 @@ class BackupAdminTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(status, 400)
                 self.assertIn(b'Full recovery backups', page)
                 self.assertEqual(backup_schedule(self.store), saved)
+
+    async def test_existing_daily_schedule_survives_a_save_without_interval(self):
+        self.store.set_setting('backup_schedule', json.dumps({
+            'enabled': True, 'run_time': '04:00', 'folder': str(self.folder), 'keep_count': 6,
+            'revision': 'legacy',
+        }), 'Existing daily full backup')
+        _, _, page = await request(self.app, 'GET', ADMIN, cookie=self.cookie)
+        self.assertIn(b'name="interval_days" min="1" max="365" value="1"', page)
+        self.assertEqual((await self.post(fields={'enabled': 'yes', 'keep_count': '6'}))[0], 303)
+        self.assertEqual(backup_schedule(self.store)['interval_days'], 1)
 
     async def test_missing_recovery_assets_prevent_enable_and_queue_with_clear_reason(self):
         self.available.return_value = {'available': False, 'message': 'The registered TLS private key cannot be read by the service.'}

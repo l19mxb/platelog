@@ -96,6 +96,39 @@ class RestoreInboxTests(unittest.TestCase):
                 raise RuntimeError("disconnect")
         self.assertFalse((self.data / ".restore-inbox" / ".incoming").exists())
 
+    def test_interrupted_upload_discard_is_locked_and_requires_current_id(self):
+        with patch.object(restore_inbox._Upload, "close"):
+            with restore_inbox.open_upload(self.data, 30, '0' * 64) as upload:
+                upload.write(b"partial")
+                upload.output.close()
+                self.assertIsNone(restore_inbox.interrupted_upload(self.data))
+                with self.assertRaisesRegex(restore_inbox.RestoreInboxBusy, "operation is in progress"):
+                    restore_inbox.discard_interrupted(self.data, "0" * 32)
+        interrupted = restore_inbox.interrupted_upload(self.data)
+        self.assertEqual(interrupted["state"], "interrupted")
+        with self.assertRaisesRegex(restore_inbox.RestoreInboxBusy, "has changed"):
+            restore_inbox.discard_interrupted(self.data, "0" * 32)
+        self.assertTrue(restore_inbox.discard_interrupted(self.data, interrupted["id"]))
+        self.assertIsNone(restore_inbox.interrupted_upload(self.data))
+        with restore_inbox.open_upload(self.data, 30, '0' * 64):
+            self.assertIsNone(restore_inbox.interrupted_upload(self.data))
+        self.assertTrue(self.marker.is_file())
+
+    def test_replaced_partial_remains_for_review(self):
+        with patch.object(restore_inbox._Upload, "close"):
+            with restore_inbox.open_upload(self.data, 30, '0' * 64) as upload:
+                upload.write(b"partial")
+                upload.output.close()
+        interrupted = restore_inbox.interrupted_upload(self.data)
+        partial = self.data / ".restore-inbox" / ".incoming" / ".partial.zip"
+        replacement = self.root / "replacement.zip"
+        replacement.write_bytes(b"preserve")
+        replacement.replace(partial)
+        self.assertEqual(restore_inbox.interrupted_upload(self.data), {"state": "review"})
+        with self.assertRaisesRegex(restore_inbox.RestoreInboxBusy, "needs IT review"):
+            restore_inbox.discard_interrupted(self.data, interrupted["id"])
+        self.assertEqual(partial.read_bytes(), b"preserve")
+
     def test_refuses_overlarge_zip_metadata_without_publishing(self):
         source = self.root / "oversized-manifest.zip"
         with ZipFile(source, "w", compression=ZIP_DEFLATED) as archive:

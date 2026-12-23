@@ -26,7 +26,7 @@ from .directory import (SCHEMA as DIRECTORY_SCHEMA, STATUS_LABELS, REGISTRATION_
                         changes as directory_changes, details as directory_details, status_sql,
                         status_for_key_sql, registered_sql, has_directory, ensure_initial_authorisation)
 from .tester import TESTER_CAMERA, TesterDisabledError, tester_credentials
-from . import archives, post_accounts, team_vehicles
+from . import archives, camera_health, post_accounts, team_vehicles
 
 TRACK_WINDOW_MS = 60_000
 DEFAULT_RETENTION = {"enabled": True, "passage_days": 360, "photo_days": 90}
@@ -485,12 +485,13 @@ class Store:
                                  FROM camera_settings WHERE id=?""",
                               ("camera_revision:" + camera_id, camera_id)).fetchone()
 
-    def save_camera(self, camera_id: str, mode: str, username: str, verifier: str) -> None:
+    def save_camera(self, camera_id: str, mode: str, username: str, verifier: str, *,
+                    silence_minutes: int | None = None) -> None:
         if camera_id == TESTER_CAMERA:
             raise ValueError("Tester is a built-in camera. It stays enabled and cannot be deleted or reconfigured. Download its paired sender instead.")
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            current = db.execute("SELECT username, verifier FROM camera_settings WHERE id=?", (camera_id,)).fetchone()
+            current = db.execute("SELECT mode, username, verifier FROM camera_settings WHERE id=?", (camera_id,)).fetchone()
             if mode == "basic":
                 verifier = verifier or (current["verifier"] if current and current["username"] == username else "")
                 if not verifier:
@@ -502,6 +503,8 @@ class Store:
                           verifier=excluded.verifier""", (camera_id, mode, username, verifier))
             db.execute("INSERT INTO settings VALUES (?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
                        ("camera_revision:" + camera_id, uuid4().hex))
+            camera_health.configure(db, camera_id, silence_minutes, time.time_ns() // 1_000_000,
+                                    reenabled=mode != "disabled" and (current is None or current["mode"] == "disabled"))
             self._audit(db, f"Camera {camera_id} configured ({mode})")
 
     def remove_camera(self, camera_id: str, *, expected_revision: str) -> dict:
@@ -532,6 +535,7 @@ class Store:
             db.execute("DELETE FROM camera_settings WHERE id=?", (camera_id,))
             # Re-adding a camera must not inherit a previously public kiosk URL.
             db.execute("DELETE FROM settings WHERE name=?", ("regstat:" + camera_id,))
+            db.execute("DELETE FROM settings WHERE name=?", (camera_health.PREFIX + camera_id,))
             # Reject authenticated requests still reading their bodies. A later
             # configuration of this ID receives a different revision.
             db.execute("INSERT INTO settings VALUES (?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
@@ -1050,7 +1054,7 @@ class Store:
 
     def finish_registered_refresh(self, revision: str, day: str, attempted_at: str,
                                   plates: dict[str, str] | None, error: str = "", *,
-                                  import_report: dict | None = None, imported: PlateImport | None = None) -> None:
+                                  import_report: dict | None = None, imported: PlateImport | None = None) -> dict | None:
         """Commit the replacement and its status together if the schedule is still current."""
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -1062,7 +1066,23 @@ class Store:
             attempt = status.get("last_attempt", {})
             if attempt.get("revision") == revision and attempt.get("day", "") >= day:
                 return
+            total = db.execute("SELECT count(*) FROM vehicle_directory").fetchone()[0]
+            review_required = False
+            if plates:
+                reduction = total - len(plates)
+                skipped = imported.skipped_entries if imported is not None else 0
+                entries = len(plates) + skipped + (imported.duplicates if imported is not None else 0)
+                if reduction >= 5 and reduction * 5 >= total:
+                    error = f"The new list has {len(plates):,} registrations, down from {total:,}."
+                elif skipped >= 3 and skipped * 10 > entries:
+                    error = f"The CSV has {skipped:,} invalid or empty registration entries out of {entries:,}."
+                if error:
+                    error += " Check the source file. If the change is intentional, preview and apply it under Import list."
+                    review_required = True
+                    plates = None
             latest = {"revision": revision, "day": day, "attempted_at": attempted_at, "error": error}
+            if review_required:
+                latest["review_required"] = True
             if plates:
                 result = self._registration_changes(db, plates, True, apply=True, imported=imported)
                 latest.update({key: result[key] for key in ("added", "removed", "total")})
@@ -1076,11 +1096,12 @@ class Store:
                 activity = f"Scheduled registered list refresh failed: {error}"
             latest["import_run"] = self._record_registration_import(
                 db, "scheduled", json.loads(schedule[0])["source"], "replace", imported,
-                latest if plates else {"total": db.execute("SELECT count(*) FROM registered_plates").fetchone()[0]}, error)
+                latest if plates else {"total": total}, error)
             status["last_attempt"] = latest
             db.execute("""INSERT INTO settings VALUES ('registered_refresh_status',?)
                           ON CONFLICT(name) DO UPDATE SET value=excluded.value""", (json.dumps(status),))
             self._audit(db, activity)
+            return latest
 
     def passage_activity(self, start_ms: int, end_ms: int, camera: str) -> list[sqlite3.Row]:
         """Read each passage's effective plate and current directory/blacklist matches in one snapshot."""
@@ -1213,28 +1234,33 @@ class Store:
                 db.execute("BEGIN IMMEDIATE")
                 if camera == TESTER_CAMERA and not self._tester_enabled(db):
                     raise TesterDisabledError("Commissioning Tester is disabled.")
+                track_contact = False
                 if camera != TESTER_CAMERA:
                     revision = db.execute("SELECT value FROM settings WHERE name=?", ("camera_revision:" + camera,)).fetchone()
                     source = db.execute("SELECT mode FROM camera_settings WHERE id=?", (camera,)).fetchone()
                     if ((revision is not None and source is None) or (camera_revision is not None and
                             (source is None or source["mode"] == "disabled" or camera_revision != (revision[0] if revision else "")))):
                         raise CameraUnavailableError("The camera was removed, disabled or changed before the event could be stored.")
+                    track_contact = source is not None and source["mode"] != "disabled"
+                received_ms = time.time_ns() // 1_000_000
                 found = db.execute(
                     "SELECT id, passage_id FROM packets WHERE camera=? AND fingerprint=?",
                     (camera, event.fingerprint),
                 ).fetchone()
+                if found is None:
+                    found = archives.archived_packet(db, camera, event.fingerprint)
                 if found:
-                    return {"packet_id": found["id"], "passage_id": found["passage_id"], "duplicate": True}
-                found = archives.archived_packet(db, camera, event.fingerprint)
-                if found:
+                    if track_contact:
+                        camera_health.received(db, camera, received_ms, new_passage=False)
                     return {"packet_id": found["id"], "passage_id": found["passage_id"], "duplicate": True}
                 passage, new_passage = self._passage(db, camera, event)
+                if track_contact:
+                    camera_health.received(db, camera, received_ms, new_passage=new_passage)
                 prior = db.execute(f"""SELECT p.ignore_notification_held,
                                            (SELECT plate_key FROM packets WHERE passage_id=p.id
                                             ORDER BY {PACKET_ORDER} LIMIT 1) AS plate_key
                                         FROM passages p WHERE p.id=?""", (passage,)).fetchone()
                 packet = uuid4().hex
-                received_ms = time.time_ns() // 1_000_000
                 db.execute(
                     """INSERT INTO packets(rowid,id,passage_id,camera,fingerprint,capture_ms,received_ms,
                                             counter,plate,plate_key,direction,state,metadata)

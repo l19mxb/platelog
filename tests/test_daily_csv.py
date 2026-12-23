@@ -3,12 +3,13 @@ import csv
 import json
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
-from platelog.daily_csv import DEFAULT_SCHEDULE, HEADERS, export_due_report, report_schedule, write_report
+from platelog.daily_csv import (DEFAULT_SCHEDULE, HEADERS, export_due_report, report_schedule,
+                                report_warning, save_report_schedule, write_report)
 
 ZONE = ZoneInfo('Australia/Sydney')
 
@@ -129,6 +130,55 @@ class DailyCSVTests(unittest.TestCase):
         self.assertEqual(write_report(self.store, target, self.start, self.end), 0)
         with target.open(encoding='utf-8', newline='') as stream:
             self.assertEqual(next(csv.reader(stream)), list(HEADERS))
+
+    def test_warnings_track_overdue_reports_and_clear_after_catchup(self):
+        first = datetime(2026, 10, 5, 0, 5, tzinfo=ZONE)
+        save_report_schedule(self.store, enabled=True, run_time="00:05", folder=str(self.folder),
+                             include_ignored=False, now=first - timedelta(minutes=2))
+        schedule = report_schedule(self.store)
+        self.assertIsNone(report_warning(schedule, {}, ZONE, first - timedelta(seconds=1)))
+        self.assertIsNone(report_warning(schedule, {}, ZONE, first + timedelta(minutes=2)))
+        export_due_report(self.store, ZONE, first)
+        resumed = first + timedelta(days=3, minutes=20)
+
+        def warning():
+            status = json.loads(self.store.settings["daily_csv_status"])
+            return report_warning(schedule, status, ZONE, resumed)
+
+        self.assertIn("overdue from 2026-10-05", warning())
+        for expected in ("2026-10-05", "2026-10-06", "2026-10-07"):
+            export_due_report(self.store, ZONE, resumed)
+            self.assertTrue((self.folder / f"platelog-{expected}.csv").is_file())
+        self.assertIsNone(warning())
+        self.assertEqual(len(self.store.calls), 4)
+        for (_, previous_end, _), (next_start, _, _) in zip(self.store.calls, self.store.calls[1:]):
+            self.assertEqual(previous_end, next_start)
+
+    def test_long_outage_limits_backfill_and_keeps_warning_for_missed_dates(self):
+        first = datetime(2026, 10, 5, 1, 10, tzinfo=ZONE)
+        save_report_schedule(self.store, enabled=True, run_time="01:10", folder=str(self.folder),
+                             include_ignored=False, now=first - timedelta(minutes=2))
+        resumed = first + timedelta(days=40)
+        for _ in range(9):
+            export_due_report(self.store, ZONE, resumed)
+        self.assertEqual(len(list(self.folder.glob("platelog-*.csv"))), 7)
+        status = json.loads(self.store.settings["daily_csv_status"])
+        warning = report_warning(report_schedule(self.store), status, ZONE, resumed)
+        self.assertIn("may be missing from 2026-10-04", warning)
+
+    def test_malformed_existing_report_is_kept_and_flags_failure(self):
+        current = datetime(2026, 10, 5, 1, 20, tzinfo=ZONE)
+        save_report_schedule(self.store, enabled=True, run_time="01:10", folder=str(self.folder),
+                             include_ignored=False, now=current - timedelta(minutes=20))
+        path = self.folder / "platelog-2026-10-04.csv"
+        path.write_bytes(b"External file,leave it alone\n")
+        export_due_report(self.store, ZONE, current)
+        status = json.loads(self.store.settings["daily_csv_status"])
+        self.assertEqual(status["result"], "error")
+        self.assertIn("expected headers", status["message"])
+        self.assertIn("failed", report_warning(report_schedule(self.store), status, ZONE, current))
+        self.assertEqual(path.read_bytes(), b"External file,leave it alone\n")
+        self.assertEqual(self.store.calls, [])
 
     def test_real_store_report_excludes_ignored_by_default_and_exports_both_times(self):
         from platelog.axis import parse_event

@@ -53,7 +53,7 @@ from .credentials import (
     password_matches,
     password_verifier,
 )
-from .daily_csv import check_report_folder, export_due_report, report_folder, report_schedule
+from .daily_csv import check_report_folder, export_due_report, report_folder, report_schedule, report_warning, save_report_schedule
 from .diagnostics import DOWNLOAD_LOCK, RANGES as DIAGNOSTIC_RANGES, build_support_bundle, record_event, route_category
 from .email_alerts import DEFAULT_SMTP, SMTP_SECRET_PREFIX, parse_smtp_settings, test_smtp_connection
 from .import_review import review_content, review_url, skipped_csv
@@ -63,7 +63,7 @@ from .tester import TESTER_CAMERA, TESTER_NAME, build_tester_bundle, tester_uri
 from .register_stats import render_stats
 from .registered_refresh import refresh_due_registrations, refresh_schedule, refresh_status, save_refresh_schedule
 from .recovery import RecoveryError, RecoveryProfile
-from . import restore_inbox, update_admin
+from . import camera_health, operational_warnings, restore_inbox, update_admin
 from .updates import application_identity
 from .store import CameraChangedError, RegistrationChanged, Store
 from .vapix_credentials import validate_vapix_password
@@ -71,7 +71,7 @@ from .time_ranges import form_controls as time_range_controls, resolve_window, t
 from .vehicle_import import IMPORT_BYTES, parse_plate_import
 from .directory import STATUS_LABELS, REGISTRATION_FILTER_LABELS, REGISTRATION_FILTER_ERROR
 from .report_identity import team_report_identity
-from .display_time import DISPLAY_TIME_JS, format_time, format_datetime, format_timestamp
+from .display_time import DISPLAY_TIME_JS, format_time, format_datetime, format_timestamp, resolve_zone
 from .export_media import export_thumbnail, prepare_photos, PhotoPreparationCancelled
 from .export_bundle import build_export, ExportLimitError
 from .vehicle_history_ui import CSS as VEHICLE_HISTORY_CSS, render_history
@@ -264,7 +264,8 @@ input[type="datetime-local"] { font-size: .9rem; }
 .plate-log-page header p { font-size: .75rem; }
 .plate-log-page .tabs { grid-column: 2; grid-row: 1; margin: 0; border: 0; justify-self: start; }
 .plate-log-page .tabs .creator-tooltip { left: auto; right: 0; }
-.plate-log-page .register-clock { grid-column: 3; grid-row: 1; font-size: .75rem; }
+.plate-log-page .clock-and-warnings { grid-column: 3; grid-row: 1; }
+.plate-log-page .register-clock { font-size: .75rem; }
 .plate-log-page .register-signout { grid-column: 4; grid-row: 1; margin: 0; }
 .plate-log-page .register-audio { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 12px; }
 .plate-log-page .audio-channel { flex: 1 1 15rem; padding: 6px 10px; gap: 8px; min-width: 0; min-height: 44px; }
@@ -325,9 +326,9 @@ input[type="datetime-local"] { font-size: .9rem; }
 @media(max-width: 800px) {
     .plate-log-page header { grid-template-columns: 1fr auto; gap: 6px 12px; }
     .plate-log-page .tabs { grid-column: 2; }
-    .plate-log-page .register-clock { grid-column: 1 / -1; grid-row: 2; }
+    .plate-log-page .clock-and-warnings { grid-column: 1 / -1; grid-row: 2; }
     .plate-log-page .register-signout { grid-column: 2; grid-row: 2; justify-self: end; }
-    .plate-log-page header:has(.register-signout) .register-clock { grid-column: 1; min-width: 0; }
+    .plate-log-page header:has(.register-signout) .clock-and-warnings { grid-column: 1; min-width: 0; }
     .plate-log-page header:has(.register-signout) .register-clock div { grid-template-columns: max-content minmax(0,1fr); }
     .plate-log-page #register-search { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .plate-log-page #register-search > label:first-child { grid-column: 1 / -1; }
@@ -426,7 +427,7 @@ main:has(#show-colour:not(:checked)) [data-column="colour"] { display: none; }
 .account-menu button { width: 100%; font-size: .875rem; }
 @media (max-width: 420px) { .signin-card { padding: 32px 24px; } }
 """
-JS = DISPLAY_TIME_JS + """
+JS = DISPLAY_TIME_JS + operational_warnings.JS + """
 for (const checkbox of document.querySelectorAll('[data-column-toggle]')) {
     const key = `platelog.column.${checkbox.dataset.columnToggle}`;
     try { checkbox.checked = localStorage.getItem(key) !== 'hidden'; } catch {}
@@ -452,15 +453,17 @@ if (clock) {
     }
 
     function tick() {
-        showTime(systemTime, serverMs + performance.now() - syncedAt);
+        if (performance.now() - syncedAt < 15000) {
+            showTime(systemTime, serverMs + performance.now() - syncedAt);
+        }
     }
 
     async function syncClock() {
         if (syncing || document.hidden) return;
         syncing = true;
         try {
-            const response = await fetch('/register/status');
-            if (!response.ok) return;
+            const response = await fetch('/register/status', {signal: AbortSignal.timeout(4500)});
+            if (!response.ok) throw Error('Clock unavailable');
             const status = await response.json();
             serverMs = status.server_ms;
             syncedAt = performance.now();
@@ -473,8 +476,11 @@ if (clock) {
             if (!lastRead.hidden) {
                 showTime(lastRead, status.last_read_ms);
             }
+            updateLiveWarnings('clock');
             tick();
-        } catch {} finally {
+        } catch {
+            updateLiveWarnings('clock', 'Connection lost. The displayed time and last read may be out of date.');
+        } finally {
             syncing = false;
         }
     }
@@ -593,7 +599,8 @@ if (form) {
         if (searchProgress) searchProgress.hidden = automatic;
         results.setAttribute('aria-busy', 'true');
         try {
-            const response = await fetch(`/register/results${query}`, { signal: request.signal });
+            const signal = automatic ? AbortSignal.any([request.signal, AbortSignal.timeout(15000)]) : request.signal;
+            const response = await fetch(`/register/results${query}`, {signal});
             if (response.status === 401 && request === pending) {
                 window.location.assign(`/login?${new URLSearchParams({ next: `${pagePath}${query}` })}`);
                 return;
@@ -620,6 +627,7 @@ if (form) {
             }
             syncSnapshot();
             monitor?.applied(requestedCamera, 'results');
+            updateLiveWarnings('rows');
             if (!automatic) {
                 filtersApplied = true;
                 if (!liveMode && snapshot.value) params.set('as_of', snapshot.value);
@@ -636,6 +644,9 @@ if (form) {
                 }
             }
         } catch (error) {
+            if (automatic && request === pending && error.name !== 'AbortError') {
+                updateLiveWarnings('rows', 'Live rows could not refresh. Showing the last available results.');
+            }
             if (!automatic && request === pending && error.name !== 'AbortError') {
                 status.textContent = error.message;
                 monitor?.failed(requestedCamera);
@@ -1283,7 +1294,8 @@ class CameraFormError:
 
 
 def camera_table(rows: list[Row], selected: str | None, csrf: str = "", *, tester_available: bool = False,
-                 production: bool = False, kiosk_settings: dict | None = None) -> str:
+                 production: bool = False, kiosk_settings: dict | None = None,
+                 health: dict | None = None, zone: timezone | ZoneInfo = timezone.utc) -> str:
     if not rows:
         return '<p class="muted">No cameras have been added.</p>'
     entries = []
@@ -1307,26 +1319,35 @@ def camera_table(rows: list[Row], selected: str | None, csrf: str = "", *, teste
                        f'<label><input type="checkbox" name="enabled" value="yes" {"checked" if enabled else ""}>Enable commissioning Tester</label> {tip}'
                        '<button class="secondary" type="submit">Save Tester setting</button></form>')
             entries.append(f'''<tr><th scope="row">{TESTER_NAME}</th><td><code>/api/axis/{TESTER_CAMERA}/events</code></td>
-                <td>{'Enabled' if enabled else 'Disabled'} · commissioning only</td><td>Paired automatically</td>{kiosk_cell}<td>{control}{action}</td></tr>''')
+                <td>{'Enabled' if enabled else 'Disabled'} · commissioning only</td><td>Paired automatically</td>
+                <td class="muted">Commissioning only</td>{kiosk_cell}<td>{control}{action}</td></tr>''')
             continue
         camera_url = urlencode({"section": "axis-cameras", "camera": row["id"]})
         mode = row["mode"]
         username = escape(row["username"]) if mode == "basic" and row["username"] else "—"
         active = " data-selected" if row["id"] == selected else ""
         authentication = "No credentials · not permitted" if production and mode == "none" else CAMERA_AUTH_LABELS[mode]
+        camera_state = (health or {}).get(row["id"], {})
+        contact = format_timestamp(camera_state.get("contact_ms"), zone, fallback="None recorded")
+        passage = format_timestamp(camera_state.get("passage_ms"), zone, fallback="None recorded")
+        health_class = "camera-health-warning" if camera_state.get("overdue") else "muted"
         entries.append(f'''<tr{active}><th scope="row">{camera_id}</th>
             <td><code>/api/axis/{camera_id}/events</code></td><td>{authentication}</td>
-            <td>{username}</td>{kiosk_cell}<td><a href="/admin?{camera_url}#camera-editor" aria-label="Edit {camera_id}">Edit</a>
+            <td>{username}</td><td><div class="camera-health-date">Last contact: {escape(contact)}</div>
+            <div class="camera-health-date">Last passage: {escape(passage)}</div>
+            <small class="{health_class}">{escape(camera_state.get("status", ""))}</small></td>
+            {kiosk_cell}<td><a href="/admin?{camera_url}#camera-editor" aria-label="Edit {camera_id}">Edit</a>
             <a class="camera-remove" href="/admin/cameras/remove?{urlencode({'camera': row['id']})}" aria-label="Remove {camera_id}">Remove</a></td></tr>''')
     return f'''<p class="camera-scroll-hint muted">Scroll sideways to see all columns.</p>
         <div class="scroll camera-table" role="region" aria-label="Saved Axis cameras" tabindex="0">
         <table aria-label="Axis cameras"><thead><tr><th scope="col">Camera</th><th scope="col">POST path</th>
-        <th scope="col">Authentication</th><th scope="col">Username</th><th scope="col">REGSTAT</th><th scope="col">Actions</th></tr></thead>
+        <th scope="col">Authentication</th><th scope="col">Username</th><th scope="col">Camera activity</th>
+        <th scope="col">REGSTAT</th><th scope="col">Actions</th></tr></thead>
         <tbody>{"".join(entries)}</tbody></table></div>'''
 
 
 def camera_form(csrf: str, camera_id: str = "", mode: str = "disabled", username: str = "", *,
-                error: CameraFormError | None = None, production: bool = False) -> str:
+                error: CameraFormError | None = None, production: bool = False, silence_minutes: int = 0) -> str:
     if camera_id == TESTER_CAMERA:
         return '<section id="camera-editor"><h4>Commissioning Tester</h4><p>This built-in camera cannot be deleted or reconfigured as a physical camera. Use its commissioning toggle to enable or disable it. Explicitly included Tester events can operate live relay or email rules.</p></section>'
     if error:
@@ -1357,6 +1378,9 @@ def camera_form(csrf: str, camera_id: str = "", mode: str = "disabled", username
     user = field("camera-user", "Username", f'<input name="username" maxlength="128" autocomplete="off" value="{escape(username)}">',
                  "Enter the same username in the camera's push event settings. Do not use spaces or colons.")
     password_tip = help_tip("camera-password", "Password", "Use at least 14 characters. Set the same password on the source camera. Leave blank to retain the saved password for the same username.")
+    silence = field("camera-silence", "Warn after no events (minutes)",
+                    f'<input type="number" name="silence_minutes" min="0" max="{camera_health.MAX_SILENCE_MINUTES}" value="{silence_minutes}" required>',
+                    "Use 0 to turn off this warning. Set a threshold longer than normal quiet periods. Axis sends vehicle events, so a quiet road can also trigger this warning.")
     return f'''<div id="camera-editor" class="camera-editor"><h4>{title}</h4>{path}{alert}
     <form class="camera-form" method="post" action="/admin/cameras#camera-editor"><input type="hidden" name="csrf" value="{csrf}">
         {identity}{auth}
@@ -1366,6 +1390,7 @@ def camera_form(csrf: str, camera_id: str = "", mode: str = "disabled", username
                 minlength="{MIN_PASSWORD_LENGTH}" aria-describedby="{hint_id}"{invalid}>
             {hint}</div>
         </div>
+        {silence}
         <div class="camera-actions"><button type="submit">{'Save camera' if camera_id else 'Add camera'}</button>
         <a href="/admin?section=axis-cameras">Cancel</a></div></form></div>'''
 
@@ -1380,6 +1405,8 @@ def csv_schedule_form(store: Store, csrf: str, zone: str, *, draft: dict | None 
         label = "Last export failed" if last["result"] == "error" else "Last successful export"
         result = (f'<p>{label} on {escape(format_timestamp(last["attempted_at"], zone))}. {escape(last["message"])}</p>'
                   f'<p><code>{escape(last["file"])}</code></p>')
+    if warning := report_warning(report_schedule(store), last or {}, resolve_zone(zone), datetime.now(timezone.utc)):
+        result += f'<p class="folder-result" role="status">{escape(warning)}</p>'
     folder_notice = f'<p class="folder-result" role="status">{escape(folder_result)}</p>' if folder_result else ""
     run_time = field("csv-run", "Run time", f'<input type="time" name="run_time" value="{escape(schedule["run_time"])}" required>',
                      f"The daily export runs in {zone} time and covers the previous local calendar day.")
@@ -1549,12 +1576,15 @@ def backup_schedule_form(store: Store, csrf: str, zone: str, recovery_config: Re
     available = recovery_available(store, recovery_config)
     if recovery_error:
         available = {"available": False, "message": recovery_error}
-    run_time = field("backup-run", "Nightly run time",
+    interval = field("backup-interval", "Backup interval (days)",
+        f'<input type="number" name="interval_days" min="1" max="365" value="{escape(str(schedule["interval_days"]))}" required>',
+        "The default is 30 days. Enter 1 for daily backups or 7 for weekly backups.")
+    run_time = field("backup-run", "Scheduled run time",
         f'<input type="time" name="run_time" value="{escape(str(schedule["run_time"]))}" required>',
-        f"Default: 03:00 in {zone}. If nightly archiving is enabled, a scheduled backup waits for a successful archive that night. PlateLog checks every 30 seconds.")
+        f"The default run time is 03:00 in {zone}. If nightly archiving is enabled, a scheduled backup waits for a successful archive on the day it runs.")
     keep = field("backup-keep", "Keep successful backups",
         f'<input type="number" name="keep_count" min="1" max="365" value="{escape(str(schedule["keep_count"]))}" required>',
-        "Default: 7. Keep 1–365 successful full backups. Older backups created by this installation are removed only after a new backup is verified; unrelated files and failed attempts are retained.")
+        "The default is 7. Keep 1–365 verified full backups in the current destination. PlateLog checks for older eligible copies after verifying a new backup.")
     folder = field("backup-folder", "Destination folder",
         f'<input name="folder" value="{escape(str(schedule.get("folder") or ""))}" maxlength="1024" spellcheck="false">',
         "Enter an approved full server path or supported Windows UNC share. The PlateLog service identity needs permission to write, read and remove files. Test folder uses that identity and does not save settings. Store recovery copies separately from the live data and restrict access to administrators.", wide=True)
@@ -1572,7 +1602,7 @@ def backup_schedule_form(store: Store, csrf: str, zone: str, recovery_config: Re
         <p class="notice">Backups contain vehicle and person data, credentials and TLS private keys. ZIPs are not encrypted by PlateLog. Use approved restricted storage; do not send these files as diagnostics or publish them.</p>{warning}{hold}
         <form class="form-grid" method="post" action="/admin/backups"><input type="hidden" name="csrf" value="{escape(csrf)}">
         <label class="enable field-wide"><input type="checkbox" name="enabled" value="yes" {'checked' if schedule['enabled'] else ''}>Enable scheduled full backups</label>
-        {run_time}{keep}{folder}<p class="form-note">Scheduling starts off. Configure and test a destination before enabling it. Back up now uses the saved settings; save changes first.</p>
+        {interval}{run_time}{keep}{folder}<p class="form-note">Scheduling starts off. Configure and test a destination before enabling it. Back up now uses the saved settings; save changes first.</p>
         <div class="form-actions"><button type="submit">Save backup settings</button>
         <button class="secondary" type="submit" name="test_folder" value="yes" formnovalidate>Test folder</button></div></form>{notice}
         <form method="post" action="/admin/backups/run"><input type="hidden" name="csrf" value="{escape(csrf)}">
@@ -1597,7 +1627,7 @@ def backup_schedule_form(store: Store, csrf: str, zone: str, recovery_config: Re
         <p><a href="/admin/backups/restore-checksum" data-backup-restore-checksum{' hidden' if not has_receipt else ''}>Download latest verified checksum</a>
         <span data-backup-no-checksum{' hidden' if has_receipt else ''}>The checksum becomes available after the first verified backup.</span></p>
         <h4>Upload to this server for restore</h4>
-        <p>Use this on the destination server. The upload verifies the ZIP against the saved checksum and stages it for Windows Setup.</p>
+        <p>Use this on the destination server. The upload verifies the ZIP against the saved checksum and stages it for Windows Setup. For a large ZIP already on this server, open it directly in Windows Setup.</p>
         <form class="form-grid" data-restore-upload>
           <input type="hidden" name="csrf" value="{escape(csrf)}">
           {field("restore-upload-zip", "Backup ZIP", '<input type="file" name="backup" accept=".zip" required>',
@@ -1611,6 +1641,10 @@ def backup_schedule_form(store: Store, csrf: str, zone: str, recovery_config: Re
           <progress id="restore-upload-progress" max="100"></progress></div>
         </form>
         <p data-restore-message role="status" aria-live="polite"></p>
+        <div data-restore-interrupted hidden>
+          <p data-restore-interrupted-message></p>
+          <button type="button" class="secondary" data-restore-clear-interrupted hidden>Clear interrupted upload</button>
+        </div>
         <div data-restore-staged hidden>
           <p>Verified ZIP on this server: <code class="backup-file-reference" data-restore-path></code></p>
           <p>SHA-256: <code class="backup-file-reference" data-restore-hash></code></p>
@@ -2084,12 +2118,14 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             actions = f'<a class="camera-add" href="{IGNORED_URL}#ignored-editor">Add registration</a>'
         elif section == "axis-cameras":
             rows = store.cameras()
+            health = camera_health.states(store, time.time_ns() // 1_000_000, listener_online=camera_online)
             if camera_error:
                 camera_selection = camera_error.camera_id
             selected = next((row for row in rows if row["id"] == camera_selection), None)
             editor = ""
             if selected is not None:
-                editor = camera_form(csrf, selected["id"], selected["mode"], selected["username"], error=camera_error, production=production)
+                editor = camera_form(csrf, selected["id"], selected["mode"], selected["username"], error=camera_error, production=production,
+                                     silence_minutes=health.get(selected["id"], {}).get("silence_minutes", 0))
                 editor += regstat.admin_controls(selected["id"], csrf, regstat.load_settings(store, selected["id"]),
                     source_revision=(store.setting("camera_revision:" + selected["id"]) or "") if selected["id"] != TESTER_CAMERA else "")
             elif camera_selection == "" or camera_error:
@@ -2104,7 +2140,9 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             tester_available = camera_online and pilot_camera_transport == "https"
             production_note = '<p class="form-note">Camera authentication is required. Configure HTTP Basic over HTTPS, or disable the source.</p>' if production else ''
             kiosk_settings = {row["id"]: regstat.load_settings(store, row["id"]) for row in rows}
-            content = f'<p>{listener} {hint}</p>{production_note}{camera_table(rows, camera_selection, csrf, tester_available=tester_available, production=production, kiosk_settings=kiosk_settings)}{editor}'
+            content = f'<p>{listener} {hint}</p>{production_note}' + camera_table(
+                rows, camera_selection, csrf, tester_available=tester_available, production=production,
+                kiosk_settings=kiosk_settings, health=health, zone=zone) + editor
             actions = '<a class="camera-add" href="/admin?section=axis-cameras&amp;camera=#camera-editor">Add camera</a>'
         elif section == "registered-vehicles":
             refresh = registered_refresh_form(store, csrf, zone, draft=refresh_draft, notice=refresh_notice)
@@ -2798,9 +2836,28 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         require_restore_admin(request)
         try:
             staged = await run_in_threadpool(restore_inbox.staged_restore, store.database.parent)
+            interrupted = await run_in_threadpool(restore_inbox.interrupted_upload, store.database.parent)
         except (OSError, RecoveryError, restore_inbox.RestoreUploadError) as error:
             raise HTTPException(409, "PlateLog could not read its private restore inbox.") from error
-        return JSONResponse({"staged": staged}, headers={"Cache-Control": "no-store"})
+        data = {"staged": staged}
+        if interrupted is not None:
+            data["interrupted"] = interrupted
+        return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+    @app.post("/admin/backups/restore-inbox/clear-interrupted")
+    async def clear_interrupted_restore(request: Request):
+        require_restore_admin(request)
+        _, fields = await authorized_form(request)
+        try:
+            removed = await run_in_threadpool(restore_inbox.discard_interrupted, store.database.parent, fields.get("upload_id", ""))
+        except restore_inbox.RestoreUploadError as error:
+            raise HTTPException(409, str(error)) from error
+        except (OSError, RecoveryError) as error:
+            raise HTTPException(409, "PlateLog could not clear the interrupted upload.") from error
+        if not removed:
+            raise HTTPException(409, "The upload changed. Refresh before trying again.")
+        await run_in_threadpool(store.record_admin_activity, "Interrupted recovery upload cleared")
+        return JSONResponse({"cleared": True}, headers={"Cache-Control": "no-store"})
 
     @app.post("/admin/backups/restore-inbox")
     async def upload_restore_backup(request: Request):
@@ -2862,7 +2919,9 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
     @app.post("/admin/backups")
     async def save_backups(request: Request):
         csrf, fields = await authorized_form(request, limit=16_384)
+        current = backup_schedule(store)
         draft = {"enabled": fields.get("enabled") == "yes", "run_time": fields.get("run_time", ""),
+                 "interval_days": fields.get("interval_days", str(current["interval_days"])),
                  "folder": fields.get("folder", "").strip(), "keep_count": fields.get("keep_count", "7")}
         if fields.get("enabled", "") not in {"", "yes"}:
             return dashboard(csrf, "Choose whether scheduled full backups are enabled.", 400, backup_draft=draft)
@@ -2876,9 +2935,13 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
         if draft["enabled"] and not backup_recovery()["available"]:
             return dashboard(csrf, "Full backup unavailable. " + str(backup_recovery()["message"]), 400, backup_draft=draft)
         try:
+            if not re.fullmatch(r"[0-9]{1,3}", draft["interval_days"]):
+                raise ValueError("Enter a backup interval between 1 and 365 days.")
+            interval_days = int(draft["interval_days"])
             keep_count = int(draft["keep_count"])
             await run_in_threadpool(save_backup_schedule, store, enabled=draft["enabled"], run_time=draft["run_time"],
-                                    folder=draft["folder"], keep_count=keep_count, recovery_config=recovery_config)
+                                    interval_days=interval_days, folder=draft["folder"], keep_count=keep_count,
+                                    recovery_config=recovery_config)
         except (ValueError, OSError) as error:
             return dashboard(csrf, str(error), 400, backup_draft=draft)
         return RedirectResponse("/admin?section=backups&backups_saved=true#backup-settings", status_code=303)
@@ -2925,9 +2988,8 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
                 folder = str(report_folder(folder))
             except ValueError as exc:
                 return dashboard(csrf, str(exc), 400, section="csv-reports")
-        schedule = json.dumps({"enabled": enabled, "run_time": run_time, "folder": folder, "include_ignored": include_ignored})
-        activity = "Daily CSV schedule enabled" if enabled else "Daily CSV schedule disabled"
-        await run_in_threadpool(store.set_setting, "daily_csv_schedule", schedule, activity)
+        await run_in_threadpool(save_report_schedule, store, enabled=enabled, run_time=run_time,
+                                folder=folder, include_ignored=include_ignored)
         return RedirectResponse("/admin?csv_saved=true#csv-reports", status_code=303)
 
     @app.post("/admin/registered-refresh")
@@ -3047,10 +3109,15 @@ def admin_routes(app: FastAPI, store: Store, persistent: bool, allow_http_admin:
             return reject("Camera authentication is required. Choose HTTP Basic or Disabled.")
         if mode == "basic" and not re.fullmatch(r"[!-9;-~]{1,128}", username):
             return reject("Enter a camera username without spaces or colons.")
+        silence = fields.get("silence_minutes")
+        if silence is not None and (not re.fullmatch(r"[0-9]{1,4}", silence)
+                                    or int(silence) > camera_health.MAX_SILENCE_MINUTES):
+            return reject(f"Enter a camera warning interval from 0 to {camera_health.MAX_SILENCE_MINUTES} minutes.")
         try:
             async with password_check:
                 verifier = await run_in_threadpool(password_verifier, password) if password else ""
-            await run_in_threadpool(store.save_camera, camera_id, mode, username, verifier)
+            await run_in_threadpool(store.save_camera, camera_id, mode, username, verifier,
+                                    silence_minutes=int(silence) if silence is not None else None)
         except ValueError as exc:
             return reject(str(exc), password_invalid=True)
         return RedirectResponse(f'/admin?{urlencode({"camera_saved": camera_id})}#axis-cameras', status_code=303)
@@ -3422,7 +3489,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
     @app.get("/app.css")
     @app.get("/preview.css", include_in_schema=False)
     def stylesheet():
-        return Response(CSS + ADMIN_CSS + BLACKLIST_CSS + IGNORED_CSS + VEHICLE_HISTORY_CSS + MONITORING_CSS + POST_ACCOUNTS_CSS + admin_activity.CSS + directory_admin.CSS + team_vehicles_ui.CSS, media_type="text/css")
+        return Response(CSS + ADMIN_CSS + BLACKLIST_CSS + IGNORED_CSS + VEHICLE_HISTORY_CSS + MONITORING_CSS + POST_ACCOUNTS_CSS + admin_activity.CSS + directory_admin.CSS + team_vehicles_ui.CSS + operational_warnings.CSS, media_type="text/css")
 
     @app.get("/brand-mark.png")
     def brand_mark():
@@ -3485,7 +3552,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
             params["view"] = "search"
         return params
 
-    def clock_header(zone: timezone | ZoneInfo) -> str:
+    def clock_header(zone: timezone | ZoneInfo, *, live: bool) -> str:
         last_read = store.last_received_ms()
         server_ms = time.time_ns() // 1_000_000
 
@@ -3496,15 +3563,23 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
         last_time = clock_time("last-read", last_read) if last_read is not None else '<time data-last-read hidden></time>'
         hide_empty = " hidden" if last_read is not None else ""
         zone_label = escape(str(zone))
-        return f'''<dl id="register-clock" class="register-clock" title="{zone_label}"
+        return f'''<div class="clock-and-warnings"><dl id="register-clock" class="register-clock" title="{zone_label}"
             data-zone="{zone_label}" data-server-ms="{server_ms}">
             <div><dt>System time</dt><dd>{clock_time("system-time", server_ms)}</dd></div>
-            <div><dt>Last read received</dt><dd>{last_time}<span data-no-reads{hide_empty}>No reads yet</span></dd></div></dl>'''
+            <div><dt>Last read received</dt><dd>{last_time}<span data-no-reads{hide_empty}>No reads yet</span></dd></div></dl>
+            {operational_warnings.HEADER if live else ''}</div>'''
 
     @app.get("/register/status", dependencies=signed_in)
     def register_status():
         last_read = store.last_received_ms()
         return {"server_ms": time.time_ns() // 1_000_000, "last_read_ms": last_read, "zone": str(register_zone())}
+
+    @app.get("/register/warnings", dependencies=signed_in)
+    def register_warnings(request: Request):
+        data = operational_warnings.current(store, time.time_ns() // 1_000_000, register_zone(),
+                                            camera_online=camera_online, login_kind=request.state.auth_owner[0],
+                                            recovery_hold=recovery_hold)
+        return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
     @app.get("/register/audible-alerts", dependencies=signed_in)
     def audible_events(since: int | None = Query(None, ge=0, le=253402300799999),
@@ -3585,7 +3660,7 @@ def make_preview(data_dir: Path, allowed_host: str, display_zone: timezone | Zon
                              '<p id="search-progress" class="search-progress" role="status" aria-live="polite" hidden><span class="search-spinner" aria-hidden="true"></span>Searching vehicle records…</p>'
                              '<p id="search-status" role="status"></p><div class="export-progress"><p id="export-status" role="status"></p><button type="button" data-cancel-export hidden>Cancel export</button><progress id="export-progress" aria-label="Export preparation or download progress" hidden></progress></div>' +
                              f'<div id="register-results">{render_results(filters, page)}</div>',
-                             header_extra=clock_header(filters.zone))
+                             header_extra=clock_header(filters.zone, live=filters.view == "live"))
         if searching:
             record_post_activity(store, request, "search", "success")
         return result

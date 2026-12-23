@@ -22,11 +22,13 @@ if (!$Preview -and !$principal.IsInRole([Security.Principal.WindowsBuiltInRole]:
 
 $worker = Join-Path $PSScriptRoot 'Install-PlateLogOffline.ps1'
 $firewallHelper = Join-Path $PSScriptRoot 'PlateLogFirewall.ps1'
-if (!(Test-Path -LiteralPath $worker -PathType Leaf) -or !(Test-Path -LiteralPath $firewallHelper -PathType Leaf)) {
+$recoveryHelper = Join-Path $PSScriptRoot 'PlateLogSetupRecovery.ps1'
+if (@($worker,$firewallHelper,$recoveryHelper | Where-Object { !(Test-Path -LiteralPath $_ -PathType Leaf) }).Count) {
     [void][Windows.Forms.MessageBox]::Show('Extract the complete handover ZIP. Keep the setup scripts together.','PlateLog Setup')
     return
 }
 . $firewallHelper
+. $recoveryHelper
 
 function Get-SetupRestorePath([string]$Value, [string]$Description) {
     $value = $Value.Trim()
@@ -139,13 +141,13 @@ function Show-SetupRestore([string]$Worker) {
     }
 }
 
-function Show-SetupMenu {
+function Show-SetupMenu([bool]$Pending, [bool]$CanResume, [bool]$CanClean) {
     $menu = [Windows.Forms.Form]::new()
     $tips = [Windows.Forms.ToolTip]::new()
     try {
         $menu.Text = 'PlateLog Setup'
         $menu.StartPosition = 'CenterScreen'
-        $menu.ClientSize = [Drawing.Size]::new(510,304)
+        $menu.ClientSize = [Drawing.Size]::new(510,$(if ($Pending) { 408 } else { 304 }))
         $menu.FormBorderStyle = 'FixedDialog'
         $menu.MaximizeBox = $false
         $menu.AutoScaleMode = 'Dpi'
@@ -158,15 +160,22 @@ function Show-SetupMenu {
         $title.AutoSize = $true
         $menu.Controls.Add($title)
         $actions = @(
-            @{ Name='Install'; Label='Install PlateLog'; Top=77; Tip='Set up a fresh offline installation, choose certificates and configure startup.' }
-            @{ Name='Restore'; Label='Restore a backup'; Top=129; Tip='Verify a full recovery ZIP and restore it to a fresh folder on this server.' }
-            @{ Name='Repair'; Label='Repair and configure'; Top=181; Tip='Check or retry startup, configure Windows Firewall, renew the generated certificate or reset the PlateLog Admin passphrase.' }
-            @{ Name='Uninstall'; Label='Uninstall PlateLog'; Top=233; Tip='Remove PlateLog with a choice to keep or erase its data and settings.' }
+            @{ Name='Install'; Label='Install PlateLog'; Top=77; Enabled=(!$Pending); Tip='Set up a fresh offline installation, choose certificates and configure startup.' }
+            @{ Name='Restore'; Label='Restore a backup'; Top=129; Enabled=(!$Pending); Tip='Verify a full recovery ZIP and restore it to a fresh folder on this server.' }
+            @{ Name='Repair'; Label='Repair and configure'; Top=181; Enabled=(!$Pending); Tip='Check or retry startup, configure Windows Firewall, renew the generated certificate or reset the PlateLog Admin passphrase.' }
+            @{ Name='Uninstall'; Label='Uninstall PlateLog'; Top=233; Enabled=(!$Pending); Tip='Remove PlateLog with a choice to keep or erase its data and settings.' }
         )
+        if ($Pending) {
+            $actions += @(
+                @{ Name='Resume'; Label='Resume setup'; Top=285; Enabled=$CanResume; Tip='Recheck the staged installation and continue from the last verified step.' }
+                @{ Name='Cleanup'; Label='Clean up failed setup'; Top=337; Enabled=$CanClean; Tip='Review and move the failed setup folders aside, keeping Python and existing backups.' }
+            )
+        }
         foreach ($action in $actions) {
             $button = [Windows.Forms.Button]::new()
             $button.Text = $action.Label
             $button.Tag = $action.Name
+            $button.Enabled = $action.Enabled
             $button.Location = [Drawing.Point]::new(24,$action.Top)
             $button.Size = [Drawing.Size]::new(462,41)
             $button.AccessibleDescription = $action.Tip
@@ -186,6 +195,7 @@ function Show-SetupMenu {
     }
 }
 
+$resumeStaged = $null
 if (!$Preview) {
     $repair = Join-Path $PSScriptRoot 'Repair-PlateLogOffline.ps1'
     $reset = Join-Path $PSScriptRoot 'Reset-PlateLogAdmin.ps1'
@@ -194,14 +204,32 @@ if (!$Preview) {
         [void][Windows.Forms.MessageBox]::Show('Extract the entire PlateLog setup ZIP before opening setup.','PlateLog Setup')
         return
     }
-    $action = Show-SetupMenu
+    $attempt = $null
+    try {
+        if (Test-Path -LiteralPath (Join-Path (Get-SetupJournalRoot) 'pending.json')) {
+            $lock = Open-SetupJournalLock
+            try { $attempt = Get-SetupAttempt }
+            finally { $lock.Dispose() }
+        }
+    } catch {
+        [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'PlateLog Setup')
+        return
+    }
+    $action = Show-SetupMenu ([bool]$attempt) ($attempt.Phase -cin 'Staged','Configured','Starting','Verified') ($attempt -and $attempt.Phase -cne 'Verified')
+    if ($action -eq 'Resume' -and $attempt.Phase -eq 'Staged') {
+        $resumeStaged = $attempt
+    } elseif ($action -in 'Resume','Cleanup') {
+        $arguments = '-NoProfile -ExecutionPolicy RemoteSigned -File "{0}" -{1} -KeepConsole' -f $worker,$action
+        Start-Process -FilePath $powershell -ArgumentList $arguments -WindowStyle Normal
+        return
+    }
     if ($action -eq 'Restore') {
         $restoreWorker = Join-Path $PSScriptRoot 'Restore-PlateLog.ps1'
         if (Test-Path -LiteralPath $restoreWorker -PathType Leaf) { Show-SetupRestore $restoreWorker }
         else { [void][Windows.Forms.MessageBox]::Show('Extract the complete Windows Setup ZIP to use Restore a backup.','PlateLog Setup') }
         return
     }
-    if ($action -ne 'Install') {
+    if ($action -notin 'Install','Resume') {
         $arguments = switch ($action) {
             'Repair' { '-NoProfile -ExecutionPolicy RemoteSigned -File "{0}"' -f $repair }
             'Uninstall' { '-NoProfile -ExecutionPolicy RemoteSigned -File "{0}" -Elevated' -f $uninstall }
@@ -523,7 +551,7 @@ $timer.Add_Tick({
         if ($result -and $result.Result -eq 'Failed' -and [int]$result.Step -le 1) {
             foreach ($control in $inputs) { $control.Enabled = $true }
             Update-FirewallFields
-            $install.Text = 'Install'
+            $install.Text = if ($resumeStaged) { 'Resume setup' } else { 'Install' }
             $install.Tag = $null
         } else {
             $install.Text = 'Close'
@@ -583,6 +611,7 @@ $install.Add_Click({
         $inputValues | Export-Clixml -LiteralPath $state.Request
         $inputValues.AdminPassword = $null
         $args = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "{0}" -RequestPath "{1}"' -f $worker,$state.Request
+        if ($resumeStaged) { $args += ' -Resume' }
         $state.Process = Start-Process -FilePath $powershell -ArgumentList $args -WindowStyle Normal -PassThru
         $pass.Clear(); $confirm.Clear()
         foreach ($control in $inputs) { $control.Enabled = $false }
@@ -606,6 +635,20 @@ $form.Add_FormClosing({
     }
 })
 $form.Add_Load({
+    if ($resumeStaged) {
+        $site.Text = $resumeStaged.SiteName
+        $dataPath.Text = $resumeStaged.DataDirectory
+        $dataPath.ReadOnly = $true
+        $managedOption.Checked = $resumeStaged.CertificateMode -eq 'ITManaged'
+        $selfSignedOption.Checked = !$managedOption.Checked
+        $staffFirewall.Checked = [bool]@($resumeStaged.StaffFirewallAddresses | Where-Object { $_ }).Count
+        $cameraFirewall.Checked = [bool]@($resumeStaged.CameraFirewallAddresses | Where-Object { $_ }).Count
+        if ($staffFirewall.Checked) { $staffScope.Text = $resumeStaged.StaffFirewallAddresses -join ', ' }
+        if ($cameraFirewall.Checked) { $cameraScope.Text = $resumeStaged.CameraFirewallAddresses -join ', ' }
+        Update-FirewallFields
+        $status.Text = 'Confirm your setup details and re-enter the Admin passphrase.'
+        $install.Text = 'Resume setup'
+    }
     $workArea = [Windows.Forms.Screen]::FromControl($form).WorkingArea
     if ($form.Height -gt $workArea.Height) { $form.Height = $workArea.Height }
     if ($form.Width -gt $workArea.Width) { $form.Width = $workArea.Width }

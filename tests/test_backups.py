@@ -159,6 +159,64 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(backups.backup_status(self.store)['last_success'], previous)
         self.assertEqual(backups.request_backup(self.store, self.profile)['result'], 'queued')
 
+    def test_interrupted_backup_discards_owned_scratch_and_retries_without_touching_verified_copy(self):
+        first = self.run_backup()
+        verified = self.artifact(first)
+        job = 'a' * 32
+        data_dir = self.store.database.parent
+        scratch = data_dir / '.backup-staging' / job
+        scratch.mkdir(parents=True)
+        (scratch / 'database.sqlite3').write_bytes(b'snapshot')
+        partial = verified.parent / ('.partial-' + job + '.zip')
+        partial.write_bytes(b'incomplete')
+        status = {'result': 'verifying', 'job_id': job, 'last_success': first['last_success'],
+                  'scratch': {'stage': backups._scratch_identity(scratch, directory=True),
+                              'partial': backups._scratch_identity(partial),
+                              'data_dir': str(data_dir), 'data_identity': backups._scratch_identity(data_dir, directory=True),
+                              'destination': str(self.destination)}}
+        backups._save(self.store, 'backup_status', status)
+        with backups._file_lock(data_dir, job=True) as active:
+            self.assertTrue(active)
+            self.assertIsNone(backups.backup_due(self.store, timezone.utc, self.profile))
+            self.assertTrue(partial.exists())
+        self.assertIsNone(backups.backup_due(self.store, timezone.utc, self.profile))
+        self.assertFalse(scratch.exists())
+        self.assertFalse(partial.exists())
+        interrupted = backups.backup_status(self.store)
+        self.assertEqual(interrupted['phase'], 'interrupted')
+        self.assertEqual(interrupted['last_success'], first['last_success'])
+        self.assertEqual(backups._hash(verified), first['sha256'])
+        self.assertEqual(backups.request_backup(self.store, self.profile)['result'], 'queued')
+        retried = backups.backup_due(self.store, timezone.utc, self.profile)
+        self.assertEqual(retried['result'], 'written')
+        self.assertNotEqual(retried['job_id'], job)
+        self.assertTrue(verified.is_file())
+
+    def test_interrupted_backup_preserves_replaced_zip_and_unexpected_scratch_file(self):
+        first = self.run_backup()
+        verified = self.artifact(first)
+        job = 'c' * 32
+        data_dir = self.store.database.parent
+        scratch = data_dir / '.backup-staging' / job
+        scratch.mkdir(parents=True)
+        unrelated = scratch / 'unrelated.txt'
+        unrelated.write_bytes(b'keep me')
+        partial = verified.parent / ('.partial-' + job + '.zip')
+        partial.write_bytes(b'incomplete')
+        status = {'result': 'running', 'job_id': job, 'last_success': first['last_success'],
+                  'scratch': {'stage': backups._scratch_identity(scratch, directory=True),
+                              'partial': backups._scratch_identity(partial),
+                              'data_dir': str(data_dir), 'data_identity': backups._scratch_identity(data_dir, directory=True),
+                              'destination': str(self.destination)}}
+        backups._save(self.store, 'backup_status', status)
+        partial.rename(partial.with_suffix('.retained'))
+        partial.write_bytes(b'someone else')
+        self.assertIsNone(backups.backup_due(self.store, timezone.utc, self.profile))
+        self.assertEqual(unrelated.read_bytes(), b'keep me')
+        self.assertEqual(partial.read_bytes(), b'someone else')
+        self.assertEqual(backups._hash(verified), first['sha256'])
+        self.assertIn('IT review', backups.backup_status(self.store)['message'])
+
     def test_concurrent_intake_expiry_and_archiving_do_not_change_backup_snapshot(self):
         self.event(200)
         self.event()
@@ -325,7 +383,8 @@ class BackupTests(unittest.TestCase):
     def test_schedule_once_daily_retry_and_backward_clock_use_persistent_claim(self):
         self.event()
         archives.save_archive_schedule(self.store, enabled=False, live_days=90, run_time='02:00', folder='')
-        backups.save_backup_schedule(self.store, enabled=True, run_time='03:00', folder=str(self.destination), keep_count=7)
+        backups.save_backup_schedule(self.store, enabled=True, run_time='03:00',
+                                     folder=str(self.destination), keep_count=7, interval_days=1)
         zone = ZoneInfo('Australia/Sydney')
         due = datetime(2026, 12, 11, 3, 0, tzinfo=zone)
         self.assertIsNone(backups.backup_due(self.store, zone, self.profile, due.replace(hour=2, minute=59)))
@@ -338,13 +397,53 @@ class BackupTests(unittest.TestCase):
         self.assertIsNone(backups.backup_due(self.store, zone, self.profile, next_day.replace(minute=4)))
         self.assertEqual(backups.backup_due(self.store, zone, self.profile, next_day.replace(minute=5))['result'], 'written')
 
+    def test_default_interval_runs_every_30_local_days_and_manual_backup_does_not_reset_it(self):
+        self.assertEqual(backups.backup_schedule(Store(self.root / 'fresh'))['interval_days'], 30)
+        archives.save_archive_schedule(self.store, enabled=False, live_days=90, run_time='02:00', folder='')
+        schedule = backups.save_backup_schedule(self.store, enabled=True, run_time='03:00',
+                                                folder=str(self.destination), keep_count=7)
+        self.assertEqual(schedule['interval_days'], 30)
+        zone = ZoneInfo('Australia/Sydney')
+        first = datetime(2026, 10, 2, 3, 0, tzinfo=zone)
+        self.assertEqual(backups.backup_due(self.store, zone, self.profile, first)['result'], 'written')
+        first_claim = self.store.setting('backup_last_attempt')
+        backups.request_backup(self.store, self.profile)
+        self.assertEqual(backups.backup_due(self.store, zone, self.profile, first + timedelta(days=10))['result'], 'written')
+        self.assertEqual(self.store.setting('backup_last_attempt'), first_claim)
+        self.assertIsNone(backups.backup_due(self.store, zone, self.profile, first + timedelta(days=29)))
+
+        # The two local due times fall on different UTC offsets.
+        next_run = first + timedelta(days=30)
+        self.assertNotEqual(first.utcoffset(), next_run.utcoffset())
+        self.assertIsNone(backups.backup_due(self.store, zone, self.profile, next_run - timedelta(minutes=1)))
+        with patch.object(backups, '_write_zip', side_effect=OSError('Synthetic disk full')):
+            self.assertEqual(backups.backup_due(self.store, zone, self.profile, next_run)['result'], 'error')
+        self.assertIsNone(backups.backup_due(self.store, zone, self.profile, next_run + timedelta(minutes=4)))
+        self.assertEqual(backups.backup_due(self.store, zone, self.profile, next_run + timedelta(minutes=5))['result'], 'written')
+        self.assertIsNone(backups.backup_due(self.store, zone, self.profile, next_run + timedelta(days=1)))
+
+    def test_legacy_saved_interval_preserves_daily_and_validates_new_interval(self):
+        legacy = backups.backup_schedule(self.store)
+        legacy.pop('interval_days')
+        backups._save(self.store, 'backup_schedule', legacy)
+        self.assertEqual(backups.backup_schedule(self.store)['interval_days'], 1)
+        settings = dict(enabled=False, run_time='03:00', folder=str(self.destination), keep_count=7)
+        self.assertEqual(backups.save_backup_schedule(self.store, **settings)['interval_days'], 1)
+        for invalid in (0, 366, True, '30'):
+            with self.subTest(invalid=invalid), self.assertRaises(backups.BackupUnavailable):
+                backups.save_backup_schedule(self.store, interval_days=invalid, **settings)
+        self.assertEqual(backups.backup_schedule(self.store)['interval_days'], 1)
+        backups.save_backup_schedule(self.store, interval_days=365, **settings)
+        self.assertEqual(backups.backup_schedule(self.store)['interval_days'], 365)
+
     def test_scheduled_backup_waits_for_tonights_archive_when_both_are_due_after_restart(self):
         older = self.event(180)
         zone = ZoneInfo('Australia/Sydney')
         self.store.set_setting('display_timezone', zone.key, 'Test site timezone')
         previous_night = datetime(2026, 12, 11, 2, 0, tzinfo=zone)
         self.assertEqual(archives.archive_due(self.store, timezone.utc, previous_night)['result'], 'written')
-        backups.save_backup_schedule(self.store, enabled=True, run_time='03:00', folder=str(self.destination), keep_count=7)
+        backups.save_backup_schedule(self.store, enabled=True, run_time='03:00',
+                                     folder=str(self.destination), keep_count=7, interval_days=1)
         previous = backups.backup_due(self.store, timezone.utc, self.profile, previous_night.replace(hour=3))
         self.assertEqual(previous['result'], 'written')
         previous_claim = self.store.setting('backup_last_attempt')
@@ -409,7 +508,7 @@ class BackupTests(unittest.TestCase):
         due = datetime(2026, 12, 11, 3, 0, tzinfo=zone)
         self.assertEqual(archives.archive_due(self.store, zone, due.replace(hour=2))['result'], 'written')
         schedule = backups.save_backup_schedule(self.store, enabled=True, run_time='03:00',
-                                                folder=str(self.destination), keep_count=7)
+                                                folder=str(self.destination), keep_count=7, interval_days=1)
         previous = backups.backup_due(self.store, zone, self.profile, due)
         self.assertEqual(previous['result'], 'written')
 

@@ -13,7 +13,8 @@ from zoneinfo import ZoneInfo
 from platelog.axis import parse_event
 from platelog.import_review import review_content, skipped_csv
 from platelog.register_stats import DAY_MS, HOUR_MS, render_stats
-from platelog.registered_refresh import refresh_due_registrations, refresh_schedule, refresh_status, save_refresh_schedule
+from platelog.registered_refresh import (refresh_due_registrations, refresh_schedule, refresh_status,
+                                         refresh_warning, save_refresh_schedule)
 from platelog.simulator import payload
 from platelog.store import RegistrationChanged, Store
 from platelog.vehicle_import import OFFICE_NS, PACKAGE_NS, SHEET_NS, ImportRejected, PlateImport, parse_plate_import, parse_plates
@@ -457,3 +458,44 @@ class RegistrationTests(unittest.TestCase):
         self.assertFalse(refresh_schedule(self.store)["enabled"])
         self.assertEqual(refresh_status(self.store), {})
         self.assertEqual(self.store.registration_import(original, False)["existing"], 1)
+
+    def test_truncated_scheduled_list_holds_current_directory_and_manual_replace_still_works(self):
+        original = {f"car{index:02d}": f"CAR{index:02d}" for index in range(20)}
+        self.store.registration_import(original, False, "")
+        source = self.store.database.with_name("registered.csv")
+        truncated = b"Plate\nCAR00\n"
+        source.write_bytes(truncated)
+        due = datetime(2027, 1, 5, 1, 15, tzinfo=timezone.utc)
+        save_refresh_schedule(self.store, True, str(source), "01:15", now=due - timedelta(hours=1))
+        refresh_due_registrations(self.store, timezone.utc, due)
+
+        held = refresh_status(self.store)
+        self.assertEqual(self.store.directory_counts()["total"], 20)
+        self.assertNotIn("last_success", held)
+        self.assertTrue(held["last_attempt"]["review_required"])
+        self.assertIn("down from 20", held["last_attempt"]["error"])
+        self.assertIn("needs review", refresh_warning(refresh_schedule(self.store), held))
+
+        imported = parse_plate_import(truncated, "csv")
+        preview = self.store.registration_import(imported.plates, True, imported=imported)
+        self.store.registration_import(imported.plates, True, preview["revision"], imported=imported)
+        self.assertEqual(self.store.directory_counts()["total"], 1)
+
+        refresh_due_registrations(self.store, timezone.utc, due + timedelta(days=1))
+        self.assertIsNone(refresh_warning(refresh_schedule(self.store), refresh_status(self.store)))
+
+    def test_scheduled_cardholder_import_with_many_skips_is_held_even_when_it_would_grow(self):
+        self.store.registration_import({"keep1": "KEEP1"}, False, "")
+        source = self.store.database.with_name("registered.csv")
+        source.write_bytes(b"Vehicle,Cardholder Authorised\nNEW01,Yes\nNEW02,Yes\nBAD/1,Yes\nBAD/2,Yes\nBAD/3,Yes\n")
+        due = datetime(2027, 1, 5, 1, 15, tzinfo=timezone.utc)
+        save_refresh_schedule(self.store, True, str(source), "01:15", now=due - timedelta(hours=1))
+        refresh_due_registrations(self.store, timezone.utc, due)
+
+        status = refresh_status(self.store)["last_attempt"]
+        self.assertTrue(status["review_required"])
+        self.assertIn("3 invalid or empty", status["error"])
+        self.assertEqual(self.store.directory_counts()["total"], 1)
+        run, rows, _, _ = self.store.registration_import_page(status["import_run"])
+        self.assertEqual(run["kind"], "scheduled")
+        self.assertEqual(len(rows), 3)

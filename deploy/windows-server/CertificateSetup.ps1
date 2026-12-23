@@ -186,6 +186,7 @@ function Set-PlateLogCertificateConfiguration {
     param([string]$ConfigurationDirectory,[string]$PythonPath,[string]$Validator,[string]$ServerName,
           [Security.Principal.SecurityIdentifier]$RuntimeSid,[string]$Mode,[int]$Days=365,[int]$DefaultDays=365,
           [string[]]$AdditionalName=@(),[string]$CertificatePath,[string]$PrivateKeyPath,[string]$TrustBundlePath,[string[]]$DisallowedDirectory=@(),
+          [ValidatePattern('^[0-9a-f]{32}$')][string]$SetupAttemptId,
           [switch]$Replace,[switch]$NonInteractive)
     $root = Get-PlateLogFullPath $ConfigurationDirectory
     $name = Get-PlateLogServerName $ServerName
@@ -194,8 +195,10 @@ function Set-PlateLogCertificateConfiguration {
     $marker = Join-Path $root 'certificate-setup.json'
     if (!(Test-Path -LiteralPath $root)) {
         $null = New-PlateLogOwnedDirectory $root $RuntimeSid
+        if ($SetupAttemptId) { Write-PlateLogJson (Join-Path $root 'setup-attempt.json') @{Id=$SetupAttemptId} }
         Write-PlateLogJson $marker @{Owner='PlateLog certificate setup';SchemaVersion=1}
     } else {
+        if ($SetupAttemptId) { throw 'The configuration directory already exists. Setup did not claim it.' }
         $null = Get-PlateLogFullPath $currentPath
         $null = Get-PlateLogFullPath $marker
         if (!(Test-Path -LiteralPath $marker -PathType Leaf)) { throw 'Use a new dedicated configuration folder; setup will not change an existing unrecognised folder.' }
