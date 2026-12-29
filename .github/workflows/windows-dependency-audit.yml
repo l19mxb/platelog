@@ -30,7 +30,10 @@ jobs:
           inventory=deploy/windows-server/windows-x64-cp315.tsv
           requirements="$RUNNER_TEMP/windows-audit-requirements.txt"
           git rev-parse HEAD
+          git show "HEAD:$inventory" | cmp - "$inventory"
           sha256sum "$inventory"
+          echo 'Inventory SHA-256 with Windows Git CRLF conversion'
+          git -c core.autocrlf=true archive --format=tar HEAD "$inventory" | tar -xOf - "$inventory" | sha256sum
           python deploy/windows-server/audit_requirements.py > "$requirements"
           cat "$requirements"
           python -m pip_audit --requirement "$requirements" --no-deps --disable-pip --strict --vulnerability-service osv --progress-spinner off
