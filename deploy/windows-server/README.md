@@ -78,3 +78,9 @@ python deploy/windows-server/build_offline.py --wheels C:\Staging\wheels --outpu
 ```
 
 The builder freezes one committed revision and writes a complete manifest, source/runtime inventory and companion checksum. Existing release files are never overwritten. Legacy deployment scripts and historical security reports remain in the source repository; they are excluded from this production package. Retain the acceptance evidence matching the delivered build.
+
+### Audit the release dependencies
+
+[Windows dependency audit](https://github.com/l19mxb/platelog/actions/workflows/windows-dependency-audit.yml) runs weekly against the Windows wheel inventory on the default branch. It checks all 16 exact package versions used in the offline ZIP against the OSV advisory database.
+
+Before publishing a Windows release, push the candidate's `wizard-*` tag to run the audit for that commit. You can also run the workflow manually against the candidate branch or tag. Publish the draft only after the audit passes and its commit and inventory SHA-256 match `SOURCE-REVISION.json` in the application ZIP. Investigate any reported advisory or scan failure before publication. GitHub runs the check online, so the Windows installer and target server can stay offline.
