@@ -3,9 +3,19 @@ name: Windows dependency audit
 'on':
   schedule:
     - cron: '23 17 * * 0'
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      expected_commit:
+        description: Optional full source commit SHA for the release candidate
+        type: string
+        required: false
   push:
+    branches: [main]
     tags: ['wizard-*']
+    paths:
+      - '.github/workflows/windows-dependency-audit.yml'
+      - 'deploy/windows-server/audit_requirements.py'
+      - 'deploy/windows-server/windows-x64-cp315.tsv'
 
 permissions:
   contents: read
@@ -26,10 +36,17 @@ jobs:
         run: python -m pip install --disable-pip-version-check --only-binary=:all: pip-audit==2.10.1
       - name: Audit the offline wheel inventory
         shell: bash
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
         run: |
           inventory=deploy/windows-server/windows-x64-cp315.tsv
           requirements="$RUNNER_TEMP/windows-audit-requirements.txt"
-          git rev-parse HEAD
+          revision=$(git rev-parse HEAD)
+          if [ -n "$EXPECTED_COMMIT" ] && [ "$revision" != "$EXPECTED_COMMIT" ]; then
+            echo 'The checked-out commit differs from the expected release commit.' >&2
+            exit 1
+          fi
+          echo "$revision"
           git show "HEAD:$inventory" | cmp - "$inventory"
           sha256sum "$inventory"
           echo 'Inventory SHA-256 with Windows Git CRLF conversion'
